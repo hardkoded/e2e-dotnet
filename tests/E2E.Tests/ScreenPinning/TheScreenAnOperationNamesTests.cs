@@ -21,7 +21,7 @@ public sealed class TheScreenAnOperationNamesTests
     private static async Task<IReadOnlyList<FakeOperation>> DriveScreenAndApp(FakeEngineBehavior behavior)
     {
         var fake = new FakeScreensEngine(behavior);
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         await session.Screen.NavigateAsync("/");
         await session.Screen.GetByRole("button").TapAsync();
         await session.Screen.TreeAsync();
@@ -68,7 +68,7 @@ public sealed class TheScreenAnOperationNamesTests
     {
         var judge = new ScriptedModel(_ => ModelResponses.Judgment("holds", "the button is there"));
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Screens = true, Fixtures = true });
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle, judge);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine, judge);
 
         await session.Agent.AssertAsync("a Submit button is on the screen");
         var fromAgent = fake.Operations.Where(operation => operation.Origin == OperationOrigin.Agent).ToList();

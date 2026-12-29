@@ -16,18 +16,16 @@ public sealed class TargetIdentityTests
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "e2e-target-identity");
 
     /// <summary>An engine standing in for web() or mobile(): its name, version, platform, and app identity reach the key.</summary>
-    private static EngineHandle IdentityEngine(string name, string platform, string? appIdentity = null) =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                Name = name,
-                Version = "1.2.3",
-                Platform = platform,
-                AppIdentity = (_, _) => appIdentity ?? name,
-            }
-        );
+    private static Engine<object> IdentityEngine(string name, string platform, string? appIdentity = null) =>
+        new()
+        {
+            Name = name,
+            Version = "1.2.3",
+            Platform = platform,
+            AppIdentity = (_, _) => appIdentity ?? name,
+        };
 
-    private static SessionIdentity IdentityOf(string targetJson, EngineHandle engine)
+    private static SessionIdentity IdentityOf(string targetJson, Engine<object> engine)
     {
         var target = E2EConfig.Parse($$"""{ "targets": [{{targetJson}}] }""", Root).Target;
         TargetApps.CheckTargetApp(target, engine);
@@ -128,15 +126,13 @@ public sealed class TargetIdentityTests
     [InlineData(null)]
     public void Partial_rejects_an_engine_whose_appIdentity_returns_no_non_empty_string(string? identity)
     {
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                Name = "x",
-                Version = "1",
-                Platform = "toy",
-                AppIdentity = (_, _) => identity!,
-            }
-        );
+        var engine = new Engine<object>
+        {
+            Name = "x",
+            Version = "1",
+            Platform = "toy",
+            AppIdentity = (_, _) => identity!,
+        };
         var error = Assert.Throws<ConfigurationException>(() =>
             TargetApps.ResolveTargetIdentity("x", engine, Root, null, new AppConfig())
         );

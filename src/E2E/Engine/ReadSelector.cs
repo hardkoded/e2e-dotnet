@@ -46,6 +46,9 @@ internal static partial class ReadSelector
         );
     }
 
+    /// <summary>Playwright selector engine name of <see cref="CollectSelectorEngineSource"/>. .NET-only.</summary>
+    public const string CollectSelectorEngine = "e2e-collect";
+
     /// <summary>
     /// Whether <paramref name="expression"/> filters on <c>checked</c> or <c>selected</c> with a raw <c>role=</c> selector that Playwright
     /// can match away from the page's main world, in a part or inside a quoted nested selector body. Where <c>e2e-read</c> runs in the main
@@ -66,6 +69,35 @@ internal static partial class ReadSelector
     /// the chain ends, including a base that <c>Filter</c>, <c>Or</c> or a position wraps. .NET-only.
     /// </summary>
     public static bool ReadsOffPage(LocatorExpression expression) => NoCapture(expression, terminal: true);
+
+    /// <summary>
+    /// <paramref name="expression"/> without the <c>*</c> of each capture that ends its selector chain, which captures what the query
+    /// already answers (<see cref="ReadsOffPage"/>): with <c>e2e-collect</c> appended it would no longer be last. .NET-only.
+    /// </summary>
+    public static LocatorExpression WithoutLastCapture(LocatorExpression expression)
+    {
+        var stripped = expression with
+        {
+            Source = expression.Source is { } source ? WithoutLastCapture(source) : null,
+            Left = expression.Left is { } left ? WithoutLastCapture(left) : null,
+            Right = expression.Right is { } right ? WithoutLastCapture(right) : null,
+        };
+        if (
+            expression is not { Kind: "custom", Type: "selector" }
+            || expression.CustomValue?.AsString() is not { } selector
+        )
+        {
+            return stripped;
+        }
+
+        var last = WebLocators.SelectorParts(selector)[^1];
+        return last.TrimStart().StartsWith('*')
+            ? stripped with
+            {
+                CustomValue = selector.Remove(selector.Length - last.TrimStart().Length, 1),
+            }
+            : stripped;
+    }
 
     // Whether no selector in the expression has a capture that something follows. A selector's parent is earlier in its chain, so a
     // capture in the parent's last part is followed by this selector; a filter's has and hasNot are their own locators.
@@ -898,25 +930,6 @@ internal static partial class ReadSelector
         }
         """;
 
-    /// <summary>
-    /// Reads elements a query already returned, for a locator that <see cref="FiltersNativeState"/>: the same reader as the engine's, run
-    /// in the main world over the handles in <c>elements</c>, in one task. Evaluated on the first handle, so it runs in the frame the
-    /// handles belong to.
-    /// </summary>
-    public static readonly string ReadElementsFunction = $$"""
-        (first, arg) => {
-          const readerOf = () => {
-        {{ReadSemantics.EscapedAttributeKey}}
-        {{ReadSemantics.Prelude}}
-        {{ReadSemantics.NodeMode}}
-            return nodeOf;
-          };
-          // One reader for the elements of one read, and with it one label index.
-          const read = readerOf();
-          return arg.elements.map((element) => read(element, arg.testIdAttribute));
-        }
-        """;
-
     // A JavaScript condition, true in a main world that recorded a closed shadow root and has no bridge to the utility world.
     private static string UnbridgedClosedShadowRoots =>
         $$"""
@@ -939,25 +952,54 @@ internal static partial class ReadSelector
     public static readonly string HasClosedShadowRootsFrameFunction = $$"""() => {{UnbridgedClosedShadowRoots}}""";
 
     /// <summary>
-    /// <see cref="ReadElementsFunction"/> for the matches of a utility-world query where <c>e2e-read</c> runs in the main world (Firefox and
-    /// WebKit; on Chromium it reads in the query itself): null, which sends the locate to the main-world path,
-    /// when the page removed a match between the query and this read, or when the document recorded a closed shadow root the utility
-    /// world has no bridge to see (an older document). .NET-only.
+    /// The engine behind <c>e2e-collect=&lt;json&gt;</c>, for the matches of a utility-world query where <c>e2e-read</c> runs in the main
+    /// world (Firefox and WebKit; on Chromium it reads in the query itself). It reads each root in the task that matches it, as
+    /// <c>e2e-read</c> does, but as a content script, so no getter or built-in the page defines answers. Playwright for .NET evaluates
+    /// no function in that world, so the reads leave it as the text of a detached element: the body's <c>take</c> form returns that
+    /// element, holding <c>{ bridged, reads }</c> for the token. A locator that unions it with the query (<c>Or</c>) reads the matches
+    /// in one call, the matching part answering nothing; <c>keep</c> makes it answer its roots, for a caller that needs handles and
+    /// takes the reads in a second call. <c>bridged</c> says this world hears of the document's closed shadow roots. .NET-only:
+    /// upstream evaluates <c>takeReadsFunction</c> in its isolated world.
     /// </summary>
-    public static readonly string ReadOffPageFunction = $$"""
-        (first, arg) => {
-          if ({{UnbridgedClosedShadowRoots}}) return null;
-          if (!arg.elements.every((element) => element.isConnected)) return null;
-          // Each element keeps the mark e2e-read leaves on the ones it read.
-          const key = Symbol.for({{JsonSerializer.Serialize(ReadsKey)}});
-          for (const element of arg.elements) {
-            if (!Object.prototype.hasOwnProperty.call(element, key)) {
-              Object.defineProperty(element, key, { value: new Map(), enumerable: false, configurable: false, writable: false });
+    public static readonly string CollectSelectorEngineSource = $$"""
+        () => {
+        {{PageScript.IsolatedClosedShadowHelpersSource}}
+          const readerOf = () => {
+        {{ReadSemantics.EscapedAttributeKey}}
+        {{ReadSemantics.Prelude}}
+        {{ReadSemantics.NodeMode}}
+            return nodeOf;
+          };
+        {{ReaderPerQuery}}
+          const collected = new Map();
+          const queryAll = (root, selector) => {
+            const body = JSON.parse(selector);
+            if (body.take === true) {
+              const carrier = document.createElement("e2e-reads");
+              const bridged = roots !== undefined && (roots.bridged === true || roots.hooked === true);
+              carrier.textContent = JSON.stringify({ bridged, reads: collected.get(body.token) ?? [] });
+              collected.delete(body.token);
+              return [carrier];
             }
-          }
-          return ({{ReadElementsFunction}})(first, arg);
+            if (root.nodeType !== 1) return [];
+            let reads = collected.get(body.token);
+            if (reads === undefined) {
+              // A locate abandoned between its two calls never takes its reads: keep the latest ones only.
+              if (collected.size >= 32) collected.delete(collected.keys().next().value);
+              collected.set(body.token, (reads = []));
+            }
+            reads.push(readerFor(selector)(root, body.testIdAttribute));
+            return body.keep === true ? [root] : [];
+          };
+          return { queryAll, query: (root, selector) => queryAll(root, selector)[0] ?? null };
         }
         """;
+
+    /// <summary>The <c>e2e-collect</c> selector of one locate, under its <paramref name="token"/>. .NET-only.</summary>
+    public static string Collect(string token, string testIdAttribute, bool keep = false, bool take = false) =>
+        CollectSelectorEngine
+        + "="
+        + JsonSerializer.Serialize(new CollectSelectorBody(token, testIdAttribute, keep, take), Json);
 
     // Where the engine records reads on an element: a Map from locate token to read under a registry symbol, like the observation's ref
     // stamp: no attribute, nothing a key listing shows, not removable by application code, and gone with the element. The take function
@@ -1015,6 +1057,8 @@ internal static partial class ReadSelector
 
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).
     private sealed record ReadSelectorBody(string Token, string TestIdAttribute, string SecureFieldSelector);
+
+    private sealed record CollectSelectorBody(string Token, string TestIdAttribute, bool Keep, bool Take);
 
     // What the e2e-role-name selector body carries into the page: the role whose accessible name to read, a string or regular-expression
     // pattern, the raw selector's operator and case sensitivity, and whether hidden content counts (upstream's queryRole options).

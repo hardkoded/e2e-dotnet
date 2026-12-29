@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -55,10 +56,226 @@ public sealed partial class WebEngineAdapter
             }
         }
 
+        /// <summary>The tab's history of a crashed page, which the browser still holds (.NET-only, <see cref="RestoreHistoryAsync"/>).</summary>
+        private sealed record TabHistory(IReadOnlyList<string> Urls, int Index);
+
+        /// <summary>The attribute of a document that stands in for a history entry until the entry is loaded.</summary>
+        private const string StandInAttribute = "data-e2e-restored";
+
+        private async Task<TabHistory?> TabHistoryAsync(IPage page, OperationBudget budget)
+        {
+            if (_options.BrowserName != BrowserName.Chromium)
+            {
+                return null;
+            }
+
+            try
+            {
+                var session = await HistorySessionAsync(page, budget).ConfigureAwait(false);
+                var history = await budget
+                    .WithinAsync(session.SendAsync("Page.getNavigationHistory"))
+                    .ConfigureAwait(false);
+                string[] urls =
+                [
+                    .. history!
+                        .Value.GetProperty("entries")
+                        .EnumerateArray()
+                        .Select(static entry => entry.GetProperty("url").GetString() ?? ""),
+                ];
+                return new TabHistory(urls, history.Value.GetProperty("currentIndex").GetInt32());
+            }
+            catch (PlaywrightException)
+            {
+                // The tab is recovered all the same, with an empty history.
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// .NET-only: gives a new page the history of the crashed one it replaces, so back and forward go where the tab's would
+        /// (upstream's CDP page keeps its own). Each entry is visited with an empty stand-in document answered by the engine, past
+        /// any service worker, so the app gets no request and its documents run no script; the context's init scripts run in each.
+        /// An entry loads when a move lands on it. The stand-ins' requests are left out of the tab's network events. An entry added
+        /// by <c>pushState</c> comes back as a document of its own, without its state. It takes at most half of
+        /// <paramref name="budget"/>; a history that does not come back in that time is dropped, so the navigation still recovers
+        /// the tab.
+        /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A rewind step onto an entry that cannot load still moves to it, so there is nothing to handle"
+        )]
+        private async Task RestoreHistoryAsync(IPage page, TabHistory history, OperationBudget budget)
+        {
+            static Task StandIn(IRoute route) =>
+                route.FulfillAsync(
+                    new RouteFulfillOptions
+                    {
+                        ContentType = "text/html",
+                        // Not cached, so a move to the entry asks the app.
+                        Headers = new Dictionary<string, string> { ["cache-control"] = "no-store" },
+                        Body = $"<!doctype html><html {StandInAttribute}></html>",
+                    }
+                );
+
+            var restoring = budget.WithTimeout(TimeSpan.FromTicks(budget.Left.Ticks / 2));
+            ICDPSession? session = null;
+            Network.Silence(page);
+            try
+            {
+                await restoring.WithinAsync(page.RouteAsync("**/*", StandIn)).ConfigureAwait(false);
+                session = await HistorySessionAsync(page, restoring).ConfigureAwait(false);
+                await restoring.WithinAsync(session.SendAsync("Network.enable")).ConfigureAwait(false);
+                await BypassServiceWorkerAsync(session, true, restoring).ConfigureAwait(false);
+                for (var index = 0; index < history.Urls.Count; index++)
+                {
+                    var url = history.Urls[index];
+
+                    // A new page starts on an about:blank entry, which is the first entry of a tab the attempt opened.
+                    if (index == 0 && url == "about:blank")
+                    {
+                        continue;
+                    }
+
+                    if (index > 0 && url == history.Urls[index - 1])
+                    {
+                        // A navigation to the shown URL replaces its entry.
+                        await restoring
+                            .WithinAsync(page.EvaluateAsync("() => history.pushState(null, '')"))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+
+                    await AddHistoryEntryAsync(page, url, index, restoring).ConfigureAwait(false);
+
+                    // A tab the app opened has no about:blank entry: drop the new page's.
+                    if (index == 0)
+                    {
+                        await restoring
+                            .WithinAsync(session.SendAsync("Page.resetNavigationHistory"))
+                            .ConfigureAwait(false);
+                    }
+                }
+
+                for (var index = history.Urls.Count - 1; index > history.Index; index--)
+                {
+                    try
+                    {
+                        await restoring
+                            .WithinAsync(
+                                page.GoBackAsync(new PageGoBackOptions { Timeout = restoring.FullPlaywrightTimeout })
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (PlaywrightException)
+                    {
+                        // An entry whose document cannot load: the move to it still happened.
+                    }
+                }
+            }
+            catch (Exception ex)
+                when (ex is PlaywrightException or System.TimeoutException
+                    || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
+                )
+            {
+                // A history that is only partly back would send a move to the wrong page: keep the shown entry alone.
+                if (session is not null)
+                {
+                    await budget
+                        .WithinAsync((Task)session.SendAsync("Page.resetNavigationHistory"))
+                        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+            }
+            finally
+            {
+                if (session is not null)
+                {
+                    await BypassServiceWorkerAsync(session, false, budget)
+                        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+
+                await page.UnrouteAsync("**/*", StandIn).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                Network.Unsilence(page);
+            }
+        }
+
+        // A service worker answers its page's requests before a route sees them.
+        private static Task BypassServiceWorkerAsync(ICDPSession session, bool bypass, OperationBudget budget) =>
+            budget.WithinAsync(
+                session.SendAsync(
+                    "Network.setBypassServiceWorker",
+                    new Dictionary<string, object> { ["bypass"] = bypass }
+                )
+            );
+
+        // One entry for url, so the entries after it keep their places.
+        private async Task AddHistoryEntryAsync(IPage page, string url, int index, OperationBudget budget)
+        {
+            var errorPages = ErrorDocumentsOf(page);
+            var before = errorPages.Count;
+            try
+            {
+                await budget
+                    .WithinAsync(page.GotoAsync(url, new PageGotoOptions { Timeout = budget.FullPlaywrightTimeout }))
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException)
+            {
+                // A URL that fails to load commits an error page, which is the entry; a download commits nothing.
+                var started = Stopwatch.GetTimestamp();
+                while (errorPages.Count == before && Stopwatch.GetElapsedTime(started) < TimeSpan.FromMilliseconds(500))
+                {
+                    await budget.WithinAsync(Task.Delay(10, budget.CancellationToken)).ConfigureAwait(false);
+                }
+
+                if (errorPages.Count == before)
+                {
+                    await budget
+                        .WithinAsync(
+                            page.GotoAsync(
+                                "about:blank#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                new PageGotoOptions { Timeout = budget.FullPlaywrightTimeout }
+                            )
+                        )
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Loads the entry a restored tab shows when it is still its stand-in: a move between entries of one document, such as two
+        /// fragments of a URL, requests nothing.
+        /// </summary>
+        private static async Task LoadStandInAsync(IPage page, WaitUntilState waitUntil, OperationBudget budget)
+        {
+            if (
+                await budget
+                    .WithinAsync(
+                        page.EvaluateAsync<bool>(
+                            "name => document.documentElement.hasAttribute(name)",
+                            StandInAttribute
+                        )
+                    )
+                    .ConfigureAwait(false)
+            )
+            {
+                await budget
+                    .WithinAsync(
+                        NavigationError.RaiseAsync(
+                            page.ReloadAsync(
+                                new PageReloadOptions { WaitUntil = waitUntil, Timeout = budget.FullPlaywrightTimeout }
+                            ),
+                            page.Url,
+                            budget
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+        }
+
         /// <summary>
         /// .NET-only: Playwright cannot navigate a crashed page again, where upstream's CDP page navigates the same target, so the tab gets
-        /// a new page of the same context before a navigation or a reload. The new page has an empty history and session storage (issue
-        /// #4770). Returns the URL a reload has to load: the one the tab showed when it crashed, while no navigation has committed since;
+        /// a new page of the same context before a navigation, a reload or a history move. The new page gets the crashed one's history
+        /// (<see cref="RestoreHistoryAsync"/>) and an empty session storage. Returns the URL a reload has to load: the one the tab showed when it crashed, while no navigation has committed since;
         /// else null. The caller then takes a new <see cref="TabTarget"/> for the tab.
         /// </summary>
         private async Task<string?> ReplaceCrashedPageAsync(OperationBudget budget, CancellationToken cancellationToken)
@@ -73,6 +290,7 @@ public sealed partial class WebEngineAdapter
             var url = tab.CrashedUrl ?? crashed.Url;
             var context = RequireContext();
             var generation = Token();
+            var history = await TabHistoryAsync(crashed, budget).ConfigureAwait(false);
             var page = await CreatePageAsync(context).ConfigureAwait(false);
             var shown = false;
             var replaced = false;
@@ -87,6 +305,11 @@ public sealed partial class WebEngineAdapter
                 await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
                     false
                 );
+                if (history is not null)
+                {
+                    await RestoreHistoryAsync(page, history, budget).ConfigureAwait(false);
+                }
+
                 var target = _persistent is null ? null : await TargetIdentityAsync(page).ConfigureAwait(false);
                 Check(generation);
                 cancellationToken.ThrowIfCancellationRequested();

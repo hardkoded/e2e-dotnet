@@ -20,7 +20,7 @@ public sealed class E2ESessionCleanupTests
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = engine.Handle,
+                    Definition = engine.Engine,
                     TestTitle = "cleanup > case",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Target),
                 }
@@ -38,51 +38,49 @@ public sealed class E2ESessionCleanupTests
 
         public int Disposed { get; set; }
 
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine =>
+            TestEngines.Of(
+                "document",
+                () =>
                 {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "document",
-                    Version = "test",
-                    Platform = "document",
-                    Observe = (context, options) =>
-                        Task.FromResult(
-                            new EngineSnapshot(
-                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                                new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
-                            )
-                        ),
-                    Artifacts = new EngineArtifactsSpec
+                    Volatile.Write(ref _disposedLatch, 0);
+                    return new EngineSessionHandle
                     {
-                        Screenshot = (_, context) =>
-                            Task.FromException<Blob>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "screenshots is not supported by this engine."
+                        Observe = (_, _) =>
+                            Task.FromResult(
+                                new EngineSnapshot(
+                                    new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                    new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
                                 )
                             ),
-                        StartVideo = context =>
-                            Task.FromException(new InvalidOperationException("the video would not start")),
-                        StopVideo = context => Task.FromResult<IReadOnlyList<VideoSegment>>([]),
-                    },
-                    StartAttempt = context =>
-                    {
-                        Volatile.Write(ref _disposedLatch, 0);
-                        return Task.CompletedTask;
-                    },
-                    EndAttempt = context =>
-                    {
-                        // The session this stands for was disposed once, however the cleanup endings repeat.
-                        if (Interlocked.Exchange(ref _disposedLatch, 1) == 0)
+                        Artifacts = new EngineArtifacts
                         {
-                            Disposed++;
-                        }
+                            Screenshot = (_, _) =>
+                                Task.FromException<Blob>(
+                                    new EngineException(
+                                        "UNSUPPORTED_CAPABILITY",
+                                        "screenshots is not supported by this engine."
+                                    )
+                                ),
+                            StartVideo = _ =>
+                                Task.FromException(new InvalidOperationException("the video would not start")),
+                            StopVideo = _ => Task.FromResult<IReadOnlyList<VideoSegment>>([]),
+                        },
+                        Dispose = _ =>
+                        {
+                            // The session this stands for was disposed once, however the cleanup endings repeat.
+                            if (Interlocked.Exchange(ref _disposedLatch, 1) == 0)
+                            {
+                                Disposed++;
+                            }
 
-                        return Task.CompletedTask;
-                    },
-                }
+                            return Task.CompletedTask;
+                        },
+                    };
+                },
+                platform: "document",
+                version: "test"
             );
     }
 }

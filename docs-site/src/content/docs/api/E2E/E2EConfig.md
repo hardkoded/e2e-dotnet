@@ -310,6 +310,22 @@ that is refused (upstream checks only the one that is used). Throws `INVALID_CON
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2EConfig_PollIntervals_"></a>
+<a id="E2E_E2EConfig_PollIntervals"></a>
+
+### PollIntervals
+
+
+```csharp
+public IReadOnlyList<TimeSpan> PollIntervals { get; }
+```
+
+
+Upstream's `expect.poll.intervals` (`ResolvedConfig.pollIntervals`): the pauses an `expect.poll` call starts from,
+100, 250, 500, and 1000 ms by default. Each is a positive whole number of milliseconds, and the last pause repeats.
+
+**Value:** [IReadOnlyList&lt;TimeSpan&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_E2EConfig_ProjectRoot_"></a>
 <a id="E2E_E2EConfig_ProjectRoot"></a>
 

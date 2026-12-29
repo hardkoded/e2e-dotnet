@@ -85,7 +85,7 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new FakeVideoEngine().Handle,
+                Definition = new FakeVideoEngine().Engine,
                 TestTitle = "taps a node",
                 Video = video,
                 Attempt = 1,
@@ -123,64 +123,51 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
 
     private sealed class FakeVideoEngine
     {
-        private string? _artifactsDir;
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine => TestEngines.Of("fake", Open, version: "test");
 
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
+        private static EngineSessionHandle Open() =>
+            new()
+            {
+                Observe = (_, _) =>
+                    Task.FromResult(
+                        new EngineSnapshot(
+                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                            new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
+                        )
+                    ),
+                Artifacts = new EngineArtifacts
                 {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "test",
-                    Platform = "fake",
-                    Observe = (context, options) =>
-                        Task.FromResult(
-                            new EngineSnapshot(
-                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                                new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
+                    Screenshot = (_, _) =>
+                        Task.FromException<Blob>(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "screenshots is not supported by this engine."
                             )
                         ),
-                    Artifacts = new EngineArtifactsSpec
+                    StartVideo = _ => Task.CompletedTask,
+                    StopVideo = _ =>
                     {
-                        Screenshot = (_, context) =>
-                            Task.FromException<Blob>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "screenshots is not supported by this engine."
-                                )
-                            ),
-                        StartVideo = context => Task.CompletedTask,
-                        StopVideo = context =>
-                        {
-                            Directory.CreateDirectory(Path.Combine(_artifactsDir!, "engine", "video"));
-                            File.WriteAllText(Path.Combine(_artifactsDir!, "engine", "video", "fake.webm"), "fake-vid");
-                            IReadOnlyList<VideoSegment> segments =
-                            [
-                                new VideoLink
-                                {
-                                    Url = Hosted,
-                                    MediaType = "video/mp4",
-                                    StartedAt = "2026-09-28T10:00:00.000Z",
-                                },
-                                new VideoFile
-                                {
-                                    Data = Blob.OpenAsBlob(
-                                        Path.Combine(_artifactsDir!, "engine", "video", "fake.webm"),
-                                        "video/webm"
-                                    ),
-                                    StartedAt = "2026-09-28T10:00:00.000Z",
-                                },
-                            ];
-                            return Task.FromResult(segments);
-                        },
+                        var directory = Directory.CreateTempSubdirectory("e2e-fake-video-").FullName;
+                        var file = Path.Combine(directory, "fake.webm");
+                        File.WriteAllText(file, "fake-vid");
+                        IReadOnlyList<VideoSegment> segments =
+                        [
+                            new VideoLink
+                            {
+                                Url = Hosted,
+                                MediaType = "video/mp4",
+                                StartedAt = "2026-09-28T10:00:00.000Z",
+                            },
+                            new VideoFile
+                            {
+                                Data = Blob.OpenAsBlob(file, "video/webm"),
+                                StartedAt = "2026-09-28T10:00:00.000Z",
+                            },
+                        ];
+                        return Task.FromResult(segments);
                     },
-                    StartAttempt = context =>
-                    {
-                        _artifactsDir = context.ArtifactsDir;
-                        return Task.CompletedTask;
-                    },
-                }
-            );
+                },
+            };
     }
 }

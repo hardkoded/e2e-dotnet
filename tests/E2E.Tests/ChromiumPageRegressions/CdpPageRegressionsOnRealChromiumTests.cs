@@ -31,12 +31,52 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
 
     private TinySite _site = null!;
 
-    public async Task InitializeAsync() => _site = await TinySite.StartAsync(RespondAsync);
+    public async Task InitializeAsync() => _site = await TinySite.StartAsync(RespondAsync, extraHosts: ["localhost"]);
 
     public Task DisposeAsync()
     {
         _site.Dispose();
         return Task.CompletedTask;
+    }
+
+    // Upstream's 'captures a page whose out-of-process frame crashed and fails locators into that frame at once, until it reloads', in part.
+    // Playwright takes a crashed iframe for a crashed page and refuses every call on it, so the port cannot capture the page or keep its
+    // other frames, and recovers on the page's reload instead of the frame's (COMPATIBILITY.md, issue #4771).
+    [Fact]
+    public async Task Fails_locators_into_a_crashed_out_of_process_frame_at_once_until_the_page_reloads()
+    {
+        await using var chrome = await RemoteChrome.LaunchAsync(["--site-per-process"]);
+        await using var session = await new WebEngineAdapter(
+            new WebEngineOptions
+            {
+                Headless = true,
+                Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>(chrome.Endpoint) },
+            }
+        ).StartAsync(
+            new EngineStartOptions { BaseUrl = _site.Url, ActionTimeout = TimeSpan.FromSeconds(5) },
+            CancellationToken.None
+        );
+        await session.OpenAsync("/crashing-frame", CancellationToken.None);
+        var field = WebLocators.FrameNode("iframe", WebLocators.SelectorNode("input"));
+        Task<IReadOnlyList<SemanticNode>> FieldAsync() =>
+            session.LocateAsync(field, TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.Single(await FieldAsync());
+
+        var page = await WebEngineAdapter.EnsurePageAsync(session);
+        var frame = Assert.Single(page.Frames, candidate => candidate != page.MainFrame);
+        var devtools = await page.Context.NewCDPSessionAsync(frame);
+        var crashed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Crash += (_, _) => crashed.TrySetResult();
+        _ = devtools.SendAsync("Page.crash").ContinueWith(static task => task.Exception, TaskScheduler.Default);
+        await crashed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var failure = Assert.IsType<EngineException>(await Record.ExceptionAsync(FieldAsync));
+        Assert.Equal(EngineErrorCodes.EngineFailure, failure.Code);
+        Assert.False(failure.Retryable);
+        Assert.Contains("crashed", failure.Message, StringComparison.Ordinal);
+
+        await ((IBrowserSession)session).ReloadAsync(CancellationToken.None);
+        Assert.Single(await FieldAsync());
     }
 
     [Fact]
@@ -328,6 +368,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             path switch
             {
                 "/plain" => "<!doctype html><body><p>Plain</p></body>",
+                "/crashing-frame" =>
+                    $"""<!doctype html><body style="margin:0"><iframe src="http://localhost:{context.Request.LocalEndPoint.Port}/frame-secret" style="display:block;width:300px;height:100px;border:0"></iframe></body>""",
+                "/frame-secret" =>
+                    """<!doctype html><body style="margin:0"><input type="password" value="hunter2" style="position:absolute;left:0;top:0;width:200px;height:50px;border:0;padding:0;background:red;color:red"></body>""",
                 "/open-frame" =>
                     "<!doctype html><body><iframe></iframe><script>frames[0].document.open(); frames[0].document.write('<p>Invoice #42</p>');</script></body>",
                 "/filters" =>
@@ -1586,6 +1630,22 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         }
 
         Assert.Equal(cases.Select(each => each.Expected), results);
+    }
+
+    [Fact]
+    public async Task Taps_a_button_below_the_fold_in_a_rotateY_card_that_skips_its_content_with_contentVisibility_auto()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = '<div id="pane" style="overflow:auto;width:420px;height:360px;perspective:900px"></div><p id="out"></p>';
+              for (let i = 1; i < 7; i++) pane.innerHTML += '<article style="height:220px;margin:16px;padding:12px;transform:rotateY(50deg);content-visibility:auto"><h3>Deal ' + i + '</h3><button onclick="out.textContent = this.textContent">Order ' + i + '</button></article>';
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync(ByRole("button", "Order 3")), new LocatorAction.Tap(), 3_000);
+        Assert.Equal("Order 3", await own.Page.InnerTextAsync("#out"));
     }
 
     [Fact]

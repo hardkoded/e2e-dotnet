@@ -194,7 +194,7 @@ public abstract class E2EFixture
                 ToolFactories = factories,
             },
         };
-        return HostTestFilters.Resolve(Config, [], agents, DeclaredTarget);
+        return HostTestFilters.Resolve(HostedConfig, [], agents, DeclaredTarget);
     }
 
     /// <summary><c>agents.default.system</c>: text appended to the act rules.</summary>
@@ -217,9 +217,6 @@ public abstract class E2EFixture
     /// (<see cref="E2EConfig.WithArtifactStore"/> sets it on the config, or override this).
     /// </summary>
     protected virtual IArtifactStore? ArtifactStore => Config.ArtifactStore;
-
-    /// <summary>Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).</summary>
-    protected virtual bool TargetScopedResults => false;
 
     /// <summary>
     /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
@@ -1197,7 +1194,6 @@ public abstract class E2EFixture
                         ResolveTarget = ResolveSessionTarget,
                         ReserveHost = Reservations.Reserve,
                         RunEnvironment = runEnvironment,
-                        TargetScopedResults = TargetScopedResults,
                         Repeat = repeat,
                         Model = defaultModel,
                         Judge = defaultJudge,

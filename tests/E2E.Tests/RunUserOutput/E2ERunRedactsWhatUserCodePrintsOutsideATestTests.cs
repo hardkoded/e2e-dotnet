@@ -22,7 +22,8 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
     private const string Token = "run-output-token-42";
 
     /// <summary>
-    /// Partial: the in-memory run loads no config code, and what runs after its process is done is not redacted (#4758). An agent tool factory
+    /// Partial: the in-memory run loads no config code, and the unfinished line upstream's process prints as it exits cannot be seen from inside
+    /// the test process. A reporter's task stands for the <c>beforeExit</c> handler, and an agent tool factory
     /// stands for the config's code: it runs before any session opens, so only the run's configured secrets can redact what it prints.
     /// </summary>
     [Fact]
@@ -278,6 +279,14 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
     [Fact]
     public async Task Partial_Prints_output_itself_the_write_that_broke_it_included_once_the_interactive_reporter_throws()
     {
+        var mirrored = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var mirror = new ActingReporter("mirror", runEvent =>
+        {
+            if (runEvent.Fact is OutputEvent { Target: null } said)
+            {
+                mirrored.Enqueue(said.Text);
+            }
+        });
         var broken = new ActingReporter(
             "broken-view",
             runEvent =>
@@ -290,7 +299,7 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
             interactive: true
         );
 
-        var (outcome, stdout, stderr) = await ReportedRun.RunAsync([broken], Token, _ =>
+        var (outcome, stdout, stderr) = await ReportedRun.RunAsync([broken, mirror], Token, _ =>
         {
             Console.Write($"test file top level: {Token}\n");
             Console.Write($"test body: {Token}\n");
@@ -303,6 +312,10 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
             stderr,
             StringComparison.Ordinal
         );
+        // Upstream writes the warning through its captured output, so the run's reporters are told it.
+        Assert.Contains(mirrored, text =>
+            text.StartsWith("e2e: reporter \"broken-view\" threw", StringComparison.Ordinal)
+        );
         Assert.Contains("test file top level: <secret:apiToken>\n", stderr, StringComparison.Ordinal);
         Assert.Contains("test body: <secret:apiToken>\n", stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("test body", stdout, StringComparison.Ordinal);
@@ -313,6 +326,8 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
     private static async Task RedactsWhatAReporterPrintsAsync()
     {
         var timer = new TaskCompletionSource();
+        var runOver = new TaskCompletionSource();
+        Task? leftRunning = null;
         var chatty = new ActingReporter(
             "chatty",
             runEvent =>
@@ -335,18 +350,33 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
                     Console.Error.WriteLine($"reporter timer: {Token}");
                     timer.SetResult();
                 });
+                leftRunning ??= Task.Run(async () =>
+                {
+                    await runOver.Task;
+                    Console.Write("after the run: run-output-");
+                    Console.Write("token-42\n");
+                });
             }
         );
 
+        var failing = new ActingReporter("failing", onRunFinished: () =>
+            throw new InvalidOperationException($"upload refused {Token}")
+        );
+
         var (outcome, stdout, stderr) = await ReportedRun.RunAsync(
-            [chatty],
+            [chatty, failing],
             Token,
             _ =>
             {
                 Console.WriteLine($"test body: {Token}");
                 return Task.CompletedTask;
             },
-            () => timer.Task
+            () => timer.Task,
+            () =>
+            {
+                runOver.SetResult();
+                return leftRunning!;
+            }
         );
 
         Assert.Equal(0, outcome.ExitCode);
@@ -360,6 +390,8 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
                 "reporter unfinished: <secret:apiToken>",
                 "test body: <secret:apiToken>",
                 "reporter timer: <secret:apiToken>",
+                "after the run: <secret:apiToken>",
+                "e2e: reporter \"failing\" failed: upload refused <secret:apiToken>",
             }
         )
         {

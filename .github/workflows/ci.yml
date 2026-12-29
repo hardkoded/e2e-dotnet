@@ -96,10 +96,37 @@ jobs:
           dotnet pack src/E2E.Desktop.NUnit/E2E.Desktop.NUnit.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Desktop.XUnit.V3/E2E.Desktop.XUnit.V3.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Desktop.TUnit/E2E.Desktop.TUnit.csproj -c Release --no-build -o artifacts --nologo
+          dotnet pack src/E2E.MobileExperimental/E2E.MobileExperimental.csproj -c Release --no-build -o artifacts --nologo
+          dotnet pack src/E2E.MobileExperimental.NUnit/E2E.MobileExperimental.NUnit.csproj -c Release --no-build -o artifacts --nologo
+          dotnet pack src/E2E.MobileExperimental.XUnit.V3/E2E.MobileExperimental.XUnit.V3.csproj -c Release --no-build -o artifacts --nologo
+          dotnet pack src/E2E.MobileExperimental.TUnit/E2E.MobileExperimental.TUnit.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Electron/E2E.Electron.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Electron.NUnit/E2E.Electron.NUnit.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Electron.XUnit.V3/E2E.Electron.XUnit.V3.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Electron.TUnit/E2E.Electron.TUnit.csproj -c Release --no-build -o artifacts --nologo
+
+  # The port of upstream's crates/e2e-desktop-napi macOS tests, which upstream's `crates` job runs on a Mac: they call
+  # the accessibility and CoreGraphics APIs, so the Linux shards skip them.
+  desktop-macos:
+    name: desktop-macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Test on macOS
+        run: >-
+          dotnet test tests/E2E.Desktop.Tests -f net10.0 --filter "FullyQualifiedName~E2E.Desktop.Tests.MacOsDriver"
+          --blame-hang-timeout 5m --logger "console;verbosity=normal"
 
   # The tests run in shards. E2E.Tests and E2E.NUnit.Tests take most of the time, so each has shards of its own,
   # and "rest" runs every other project. Each shard builds the whole solution, because tests use other projects' output.

@@ -790,7 +790,7 @@ internal sealed class StepTraceSession
         {
             var hint =
                 reason == "no-entry"
-                    ? ". If a live run saved nothing, check its cache detail for an incomplete accessibility tree or missing checks"
+                    ? ". If a read-write run saved nothing, check its cache detail for an incomplete accessibility tree or missing checks"
                     : "";
             throw new AgentException(
                 "REPLAY_MISSING",

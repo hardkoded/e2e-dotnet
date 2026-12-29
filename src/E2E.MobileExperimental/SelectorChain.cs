@@ -50,7 +50,7 @@ internal static partial class SelectorChains
 
     private static readonly HashSet<string> s_textEntryKinds = ["text-field", "text-view", "search", "combobox"];
 
-    private static readonly HashSet<string> s_tabSubroles = ["_UITabButton", "UITabBarButton"];
+    private static readonly HashSet<string> s_tabButtons = ["_UITabButton", "UITabBarButton"];
 
     private static readonly string[] s_packages =
     [
@@ -351,70 +351,12 @@ internal static partial class SelectorChains
 
         try
         {
-            return new Regex(
-                FromJavaScript(
-                    pattern,
-                    flags.Contains('m', StringComparison.Ordinal),
-                    flags.Contains('s', StringComparison.Ordinal)
-                ),
-                options,
-                s_patternTimeout
-            );
+            return new Regex(FromJavaScript(pattern, flags), options, s_patternTimeout);
         }
         catch (ArgumentException cause)
         {
             throw new FormatException($"the pattern {value} does not compile: {cause.Message}", cause);
         }
-    }
-
-    /// <summary>
-    /// .NET-only: a JavaScript pattern's source with the constructs .NET reads differently spelled out. <c>\d</c> and <c>\w</c>
-    /// are ASCII, <c>.</c> stops at every line terminator, and <c>$</c> does not match before a final newline.
-    /// </summary>
-    private static string FromJavaScript(string pattern, bool multiline, bool dotAll)
-    {
-        var translated = new StringBuilder(pattern.Length);
-        var inClass = false;
-        for (var at = 0; at < pattern.Length; at++)
-        {
-            var c = pattern[at];
-            if (c == '\\' && at + 1 < pattern.Length)
-            {
-                var escaped = pattern[++at];
-                translated.Append(
-                    escaped switch
-                    {
-                        'd' => inClass ? "0-9" : "[0-9]",
-                        'D' when !inClass => "[^0-9]",
-                        'w' => inClass ? "A-Za-z0-9_" : "[A-Za-z0-9_]",
-                        'W' when !inClass => "[^A-Za-z0-9_]",
-                        _ => $"\\{escaped}",
-                    }
-                );
-                continue;
-            }
-
-            if (inClass)
-            {
-                inClass = c != ']';
-                translated.Append(c);
-                continue;
-            }
-
-            inClass = c == '[';
-            translated.Append(
-                c switch
-                {
-                    '.' when !dotAll => @"[^\n\r\u2028\u2029]",
-                    '$' when multiline => @"(?=[\n\r\u2028\u2029]|\z)",
-                    '$' => @"\z",
-                    '^' when multiline => @"(?<=\A|[\n\r\u2028\u2029])",
-                    _ => c.ToString(),
-                }
-            );
-        }
-
-        return translated.ToString();
     }
 
     private static string? Quoted(string value)
@@ -534,9 +476,19 @@ internal static partial class SelectorChains
         var full = FoldedRole(RoleOrElement(node));
         var name = platform == Platform.Android ? full[(full.LastIndexOf('.') + 1)..] : full;
         var kind = platform == Platform.Android && name == "textview" ? "text" : s_classKinds.GetValueOrDefault(name);
+        if (node.Subrole == Nodes.FloatingTabBar)
+        {
+            return "tab-bar";
+        }
+
+        if (node.Subrole == Nodes.FloatingTab)
+        {
+            return "tab";
+        }
+
         return
             kind == "button"
-            && ((node.Subrole is not null && s_tabSubroles.Contains(node.Subrole)) || SitsInTabs(nodes, position))
+            && ((node.Subrole is not null && s_tabButtons.Contains(node.Subrole)) || SitsInTabs(nodes, position))
             ? "tab"
             : kind;
     }

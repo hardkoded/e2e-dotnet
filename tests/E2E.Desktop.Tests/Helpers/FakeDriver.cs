@@ -156,6 +156,9 @@ internal sealed class FakeDriver : IDesktopDriver
     /// <summary>Holds <c>processesCarrying</c>, the lookup a quit makes before it kills any process, until the task completes.</summary>
     public Task? HoldProcessesCarrying { get; set; }
 
+    /// <summary>Answers <c>processesCarrying</c> itself. Upstream's <c>vi.spyOn(fake, 'processesCarrying')</c>.</summary>
+    public Func<Task<IReadOnlyList<int>?>>? CarryingLookup { get; set; }
+
     /// <summary>Whether <c>processStarted</c> cannot tell when any process started.</summary>
     public bool StartsUnreadable { get; set; }
 
@@ -236,6 +239,11 @@ internal sealed class FakeDriver : IDesktopDriver
     public async Task<IReadOnlyList<int>?> ProcessesCarryingAsync(string token)
     {
         Calls.Add(new FakeCall("processesCarrying", [token]));
+        if (CarryingLookup is { } lookup)
+        {
+            return await lookup();
+        }
+
         if (HoldProcessesCarrying is { } held)
         {
             await held;
@@ -358,6 +366,18 @@ internal sealed class FakeDriver : IDesktopDriver
         PointerOptions.Add((inputId, timeoutMs, target));
         return AnswerAsync<Nothing>("pointer", [x, y, kind], Answer.Of(null));
     }
+
+    public Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request) =>
+        AnswerAsync<Nothing>("mouseMove", [request], Answer.Of(null));
+
+    public Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request) =>
+        AnswerAsync<Nothing>("mouseDown", [request], Answer.Of(null));
+
+    public Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request) =>
+        AnswerAsync<Nothing>("mouseUp", [request], Answer.Of(null));
+
+    public Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder) =>
+        AnswerAsync<ReleasedPointer>("releasePointer", [holder], Answer.Of(new ReleasedPointer(0)));
 
     public Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request) =>
         AnswerAsync<ScreenshotResult>("screenshot", [request], Answer.Of(new { scale_factor = 1 }));

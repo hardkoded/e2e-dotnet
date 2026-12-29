@@ -66,9 +66,6 @@ internal sealed class PageWorld
 
     private static readonly ConditionalWeakTable<IFrame, FrameState> s_frameStates = new();
 
-    // Upstream's `FrameState.functions`: the functions installed in a frame's document, by source.
-    private static readonly ConditionalWeakTable<IFrame, ConcurrentDictionary<string, IJSHandle>> s_functions = new();
-
     private readonly IPage _page;
 
     private readonly SemaphoreSlim _targetGate = new(1, 1);
@@ -652,146 +649,6 @@ internal sealed class PageWorld
     }
 
     /// <summary>
-    /// <see cref="ElementEvaluateAsync{T}"/> on the first of <paramref name="elements"/> for a large script run over and over in the main
-    /// world (Firefox and WebKit): the function is compiled once in the elements' frame and then called through its handle, as upstream's
-    /// <c>installed</c> in <c>chromium/page.ts</c> calls a function by its object id. The handle stays in the driver, out of the page's
-    /// reach. A handle a navigation left behind is installed again.
-    /// </summary>
-    public static async Task<T> InstalledElementsFunctionAsync<T>(
-        IReadOnlyList<IElementHandle> elements,
-        string script,
-        object arg
-    )
-    {
-        const string Call = "(run, arg) => run(arg.elements[0], arg)";
-        IFrame? frame;
-        try
-        {
-            frame = await elements[0].OwnerFrameAsync().ConfigureAwait(false);
-        }
-        catch (PlaywrightException)
-        {
-            // The page or the frame went away: the direct evaluation reports it.
-            frame = null;
-        }
-
-        if (frame is null)
-        {
-            return await ElementEvaluateAsync<T>(elements[0], script, arg).ConfigureAwait(false);
-        }
-
-        // ElementEvaluateAsync's two forms: by text in a configured context, else as written.
-        var byText = ReadsByText(frame.Page.Context);
-        var source = byText ? OwnBuiltins.WithKeptBuiltins(AsText(script)) : script;
-        var channel = byText ? MainWorldChannel.For(frame.Page.Context) : null;
-        if (channel is not null && channel.IsActive(frame))
-        {
-            return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
-        }
-
-        var functions = s_functions.GetValue(frame, _ => new(StringComparer.Ordinal));
-        while (true)
-        {
-            var cached = functions.TryGetValue(source, out var run);
-            if (run is null)
-            {
-                IJSHandle made;
-                try
-                {
-                    made = await frame.EvaluateHandleAsync("() => (" + source + ")").ConfigureAwait(false);
-                }
-                catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
-                {
-                    channel.Activate(frame);
-                    return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
-                }
-
-                run = functions.GetOrAdd(source, made);
-                if (!ReferenceEquals(run, made))
-                {
-                    WebSupport.DisposeQuietly(made);
-                }
-            }
-
-            try
-            {
-                return byText
-                    ? await ByTextAsync<T>(Call, call => run.EvaluateHandleAsync(call, arg)).ConfigureAwait(false)
-                    : await run.EvaluateAsync<T>(Call, arg).ConfigureAwait(false);
-            }
-            catch (PlaywrightException ex) when (cached)
-            {
-                if (functions.TryRemove(new(source, run)))
-                {
-                    WebSupport.DisposeQuietly(run);
-                }
-
-                if (channel is not null && WebErrors.IsPageUtilityFailure(ex))
-                {
-                    channel.Activate(frame);
-                    return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
-                }
-            }
-            catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
-            {
-                channel.Activate(frame);
-                return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
-            }
-        }
-    }
-
-    // Compiles the script once in the frame's main world through the channel, then calls it with the element list as upstream's
-    // installed does. .NET-only.
-    private static async Task<T> InstalledViaChannelAsync<T>(
-        MainWorldChannel channel,
-        IFrame frame,
-        string source,
-        object arg
-    )
-    {
-        const string Call = "(run, arg) => run(arg.elements[0], arg)";
-        var functions = s_functions.GetValue(frame, _ => new(StringComparer.Ordinal));
-        while (true)
-        {
-            var cached = functions.TryGetValue(source, out var run);
-            if (run is not WorldHandle { Channel: var owner } || !ReferenceEquals(owner, channel))
-            {
-                if (run is not null)
-                {
-                    functions.TryRemove(new(source, run));
-                    WebSupport.DisposeQuietly(run);
-                }
-
-                cached = false;
-                run = null;
-            }
-
-            if (run is null)
-            {
-                var made = await channel.FrameHandleAsync(frame, "() => (" + source + ")", null).ConfigureAwait(false);
-                run = functions.GetOrAdd(source, made);
-                if (!ReferenceEquals(run, made))
-                {
-                    WebSupport.DisposeQuietly(made);
-                }
-            }
-
-            try
-            {
-                var text = await channel.InvokeTextAsync(frame, Call, [run, arg]).ConfigureAwait(false);
-                return ParseText<T>(text);
-            }
-            catch (PlaywrightException) when (cached)
-            {
-                if (functions.TryRemove(new(source, run)))
-                {
-                    WebSupport.DisposeQuietly(run);
-                }
-            }
-        }
-    }
-
-    /// <summary>
     /// Runs an element script in the page's main world, for the engine's code upstream keeps there (a custom element's own
     /// <c>focus()</c>, which only its own world sees). On Chromium it runs over CDP so deleted page built-ins do not break it.
     /// </summary>
@@ -1141,20 +998,41 @@ internal sealed class PageWorld
     public static bool IsTracked(IElementHandle element) =>
         s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page);
 
-    /// <summary>A file input of the engine world, by its CDP object (the <c>input</c> of upstream's <c>attach</c>, <c>actions.ts</c>).</summary>
-    public sealed record FileInput(IFrame Frame, string ObjectId, int ContextId);
-
-    /// <summary>The tracked <paramref name="element"/> as a <see cref="FileInput"/>, usable while the handle is.</summary>
-    public static async Task<FileInput> FileInputAsync(IElementHandle element)
+    /// <summary>A file input <c>attach</c> sets (the <c>input</c> of upstream's <c>attach</c>, <c>actions.ts</c>).</summary>
+    public abstract record FileInput
     {
-        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
-        var objectId = await elementRef.World.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
-        return new FileInput(elementRef.Frame, objectId, elementRef.EngineContextId);
+        /// <summary>Whether the engine's scripts run apart from the page's (upstream's <c>isolatedEngine</c>).</summary>
+        public bool IsolatedEngine => this is IsolatedFileInput;
     }
 
-    /// <summary>Runs an element script on a file input in the engine world.</summary>
-    public static async Task<T> FileInputEvaluateAsync<T>(FileInput input, string script, object? arg = null)
+    /// <summary>A file input of the engine world, by its CDP object.</summary>
+    public sealed record IsolatedFileInput(IFrame Frame, string ObjectId, int ContextId) : FileInput;
+
+    /// <summary>A file input of a page without an engine world, as on Firefox and WebKit, by its Playwright handle.</summary>
+    public sealed record MainWorldFileInput(IElementHandle Element) : FileInput;
+
+    /// <summary><paramref name="element"/> as a <see cref="FileInput"/>, usable while the handle is.</summary>
+    public static async Task<FileInput> FileInputAsync(IElementHandle element)
     {
+        if (!IsTracked(element))
+        {
+            return new MainWorldFileInput(element);
+        }
+
+        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
+        var objectId = await elementRef.World.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        return new IsolatedFileInput(elementRef.Frame, objectId, elementRef.EngineContextId);
+    }
+
+    /// <summary>Runs an element script on a file input, in the engine world where the page has one.</summary>
+    public static async Task<T> FileInputEvaluateAsync<T>(FileInput file, string script, object? arg = null)
+    {
+        if (file is MainWorldFileInput main)
+        {
+            return await ElementEvaluateAsync<T>(main.Element, script, arg).ConfigureAwait(false);
+        }
+
+        var input = (IsolatedFileInput)file;
         var world = For(input.Frame.Page);
         var target = await world.TargetForAsync(input.Frame).ConfigureAwait(false);
         return await world
@@ -1166,7 +1044,11 @@ internal sealed class PageWorld
     /// Runs an element script on a file input in the page's main world, without binding built-ins to <c>globalThis</c> (upstream's
     /// <c>callOnMainWorldNode</c> for <c>SET_RELATIVE_PATHS</c>).
     /// </summary>
-    public static async Task<T> FileInputEvaluateMainWorldAsync<T>(FileInput input, string script, object? arg = null)
+    public static async Task<T> FileInputEvaluateMainWorldAsync<T>(
+        IsolatedFileInput input,
+        string script,
+        object? arg = null
+    )
     {
         var world = For(input.Frame.Page);
         var target = await world.TargetForAsync(input.Frame).ConfigureAwait(false);
@@ -1188,7 +1070,7 @@ internal sealed class PageWorld
     /// </summary>
     [SlopwatchSuppress("SW003", "Listeners went away with their document, so there is none to remove")]
     public static async Task SetFileInputFilesAsync(
-        FileInput input,
+        IsolatedFileInput input,
         IReadOnlyList<string> paths,
         bool directory,
         OperationBudget budget
@@ -1425,7 +1307,7 @@ internal sealed class PageWorld
             var objectId = resolved?.GetProperty("object").GetProperty("objectId").GetString() ?? throw StaleElement();
             try
             {
-                await budget.WithinAsync(use(new FileInput(frame, objectId, contextId))).ConfigureAwait(false);
+                await budget.WithinAsync(use(new IsolatedFileInput(frame, objectId, contextId))).ConfigureAwait(false);
             }
             finally
             {

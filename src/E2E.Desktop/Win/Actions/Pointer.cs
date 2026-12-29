@@ -67,20 +67,7 @@ internal static unsafe partial class Actions
             window = WindowList.Find(target.Pid, target.Window);
             guard.Go("point");
             BringForward(window, guard);
-            // Windows reports the window in front before it shows above the window that was there: the point is given
-            // a moment to become its own before the check below refuses it.
-            Until(Instant.Min(Instant.Now + TimeSpan.FromMilliseconds(500), guard.Deadline), () =>
-            {
-                try
-                {
-                    Over(x, y, target, window);
-                    return true;
-                }
-                catch (Failure)
-                {
-                    return false;
-                }
-            });
+            AwaitOver(x, y, target, window, guard);
         }
 
         // The point must still be the target window's, and the run still going, when the pointer moves there; and, when
@@ -214,4 +201,230 @@ internal static unsafe partial class Actions
                 Codes.ActionFailed,
                 $"what is under the point could not be read, so no click was sent: {message}"
             );
+
+    /// <summary>Checks during a drag that the point lies on a window of the target's app, not of another.</summary>
+    private static void AppOver(double x, double y, PointTarget target)
+    {
+        var root = WindowList.Root(Native.WindowFromPoint(PointOf(x, y)));
+        if (WindowList.OwnerPid(root) != target.Pid)
+        {
+            throw Failure.Refused(Codes.ActionFailed, "another app's window is over the point");
+        }
+    }
+
+    /// <summary>
+    /// Windows reports the window in front before it shows above the window that was there: the point is given a moment to become
+    /// its own before the caller's check refuses it.
+    /// </summary>
+    private static void AwaitOver(double x, double y, PointTarget target, nint window, Guard guard) =>
+        Until(Instant.Min(Instant.Now + TimeSpan.FromMilliseconds(500), guard.Deadline), () =>
+        {
+            try
+            {
+                Over(x, y, target, window);
+                return true;
+            }
+            catch (Failure)
+            {
+                return false;
+            }
+        });
+
+    /// <summary>Moves the real pointer to a point on screen, interpolating steps while dragging or when <paramref name="steps"/> is given.</summary>
+    public static void MouseMove(
+        double x,
+        double y,
+        int? steps,
+        uint holder,
+        uint? inputId,
+        Instant deadline,
+        PointTarget? target
+    )
+    {
+        var to = Mouse.FinitePoint(x, y);
+        using var guard = new Guard(inputId, deadline);
+        var (drag, from) = Mouse.Snapshot(holder);
+        var points = Mouse.Waypoints(from, to, steps, drag is not null);
+        nint window = 0;
+        if (target is not null)
+        {
+            window = WindowList.Find(target.Pid, target.Window);
+            guard.Go("mouse move");
+            if (drag is null)
+            {
+                BringForward(window, guard);
+                AwaitOver(to.X, to.Y, target, window, guard);
+                Over(to.X, to.Y, target, window);
+            }
+            else
+            {
+                AppOver(to.X, to.Y, target);
+            }
+        }
+
+        var sent = false;
+        for (var index = 0; index < points.Count; index++)
+        {
+            var (px, py) = points[index];
+            try
+            {
+                if (target is not null)
+                {
+                    if (drag is not null)
+                    {
+                        AppOver(px, py, target);
+                    }
+                    else
+                    {
+                        Over(px, py, target, window);
+                    }
+                }
+
+                guard.Go("mouse move");
+                // The tracker is held across the last cancel check, the drag check, the move, and the last point, so a timed-out
+                // drag waypoint cannot run after `mouseUp`.
+                Mouse.WithTracker(tracker =>
+                {
+                    guard.Go("mouse move");
+                    if (drag is not null && tracker.ActiveDrag(holder) != drag)
+                    {
+                        throw Failure.Refused(Codes.ActionFailed, "the held mouse button was released while dragging");
+                    }
+
+                    Input.MoveTo(px, py);
+                    tracker.SetLastPoint(holder, (px, py));
+                    return 0;
+                });
+            }
+            catch (Failure failure) when (sent)
+            {
+                throw failure.Delivered();
+            }
+
+            sent = true;
+            Thread.Sleep(index == points.Count - 1 ? 20 : 8);
+        }
+    }
+
+    /// <summary>Presses a button down at a point without releasing it, and records it under <paramref name="holder"/>.</summary>
+    public static void MouseDown(
+        double x,
+        double y,
+        string button,
+        uint holder,
+        uint? inputId,
+        Instant deadline,
+        PointTarget? target
+    )
+    {
+        var to = Mouse.FinitePoint(x, y);
+        var pressed = Mouse.ParseButton(button);
+        Failure AlreadyDown() =>
+            Failure.Refused(
+                Codes.ActionFailed,
+                $"the {Mouse.NameOf(pressed)} mouse button is already down; release it with screen.mouse.up() first"
+            );
+        if (Mouse.IsHeld(holder, pressed))
+        {
+            throw AlreadyDown();
+        }
+
+        using var guard = new Guard(inputId, deadline);
+        var dragging = Mouse.Snapshot(holder).Drag is not null;
+        nint window = 0;
+        if (target is not null)
+        {
+            window = WindowList.Find(target.Pid, target.Window);
+            guard.Go("mouse down");
+            if (!dragging)
+            {
+                BringForward(window, guard);
+                AwaitOver(to.X, to.Y, target, window, guard);
+            }
+
+            // Every press checks the window, so a second button cannot land on an overlay window.
+            Over(to.X, to.Y, target, window);
+        }
+
+        guard.Go("mouse down");
+        Input.MoveTo(to.X, to.Y);
+        // Checked again after the move: a popup the move opened, or the user's own movement, must not take the press. The move
+        // reached the app, so a failure from here counts as delivered.
+        try
+        {
+            if (target is not null)
+            {
+                Over(to.X, to.Y, target, window);
+            }
+
+            Input.CursorAt(to.X, to.Y);
+            // The tracker is held across the last cancel check, the press, and the state change, so a concurrent release never
+            // finds it empty before a timed-out press posts.
+            Mouse.WithTracker(tracker =>
+            {
+                if (tracker.IsHeld(holder, pressed))
+                {
+                    throw AlreadyDown();
+                }
+
+                guard.Go("mouse down");
+                var eventNumber = tracker.AllocEventNumber();
+                Input.ButtonDown(pressed);
+                tracker.Press(holder, pressed, eventNumber, to);
+                return 0;
+            });
+        }
+        catch (Failure failure)
+        {
+            throw failure.Delivered();
+        }
+
+        Thread.Sleep(20);
+    }
+
+    /// <summary>Releases a button <paramref name="holder"/> has down where the pointer is; one it does not hold posts nothing.</summary>
+    public static void MouseUp(string button, uint holder, uint? inputId, Instant deadline)
+    {
+        var released = Mouse.ParseButton(button);
+        using var guard = new Guard(inputId, deadline);
+        var posted = Mouse.WithTracker(tracker =>
+        {
+            if (tracker.HeldButtonOf(holder, released) is null)
+            {
+                return false;
+            }
+
+            guard.Go("mouse up");
+            Input.ButtonUp(released);
+            tracker.ReleaseOne(holder, released, null);
+            return true;
+        });
+        if (posted)
+        {
+            Thread.Sleep(20);
+        }
+    }
+
+    /// <summary>Releases every button <paramref name="holder"/> has down, newest first, and forgets its pointer state.</summary>
+    public static int ReleasePointer(uint holder)
+    {
+        var released = Mouse.WithTracker(tracker =>
+        {
+            var (held, _) = tracker.HeldAll(holder);
+            foreach (var item in held)
+            {
+                Input.ButtonUp(item.Button);
+                tracker.ReleaseOne(holder, item.Button, null);
+            }
+
+            tracker.ClearHolder(holder);
+            return held.Count;
+        });
+        if (released > 0)
+        {
+            Thread.Sleep(20);
+        }
+
+        return released;
+    }
 }

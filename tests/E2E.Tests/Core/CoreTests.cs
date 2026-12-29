@@ -146,13 +146,8 @@ public sealed class CoreTests : IAsyncLifetime
     public async Task Opens_a_launched_context_whose_engine_members_are_named_like_core_ones()
     {
         var extendCalls = 0;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
+        var engine = TestEngines.Of("fake", () => new EngineSessionHandle
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "fake",
                 Observe = (_, _) =>
                     Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
                 Extend = (_, _) =>
@@ -160,8 +155,7 @@ public sealed class CoreTests : IAsyncLifetime
                     extendCalls++;
                     return new EngineExtension { Context = new CoreNamedMembers() };
                 },
-            }
-        );
+            });
         var context = await Launch.LaunchAsync(
             engine,
             new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
@@ -407,7 +401,7 @@ public sealed class CoreTests : IAsyncLifetime
             }
         );
         var opened = await Launch.LaunchAsync(
-            fake.Handle,
+            fake.Engine,
             new LaunchOptions
             {
                 App = FakeApp,
@@ -440,7 +434,7 @@ public sealed class CoreTests : IAsyncLifetime
         var worker = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = fake.Handle,
+                Definition = fake.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _dir,
             },
@@ -450,7 +444,7 @@ public sealed class CoreTests : IAsyncLifetime
         {
             ResultsDirectory = Path.Combine(_dir, "results"),
             TargetName = "kiosk",
-            EngineHandle = fake.Handle,
+            Definition = fake.Engine,
             CacheEnabled = false,
             TestTitle = "retire",
         };
@@ -473,7 +467,7 @@ public sealed class CoreTests : IAsyncLifetime
         var fake = new FakeScreensEngine();
         var artifactsDir = Path.Combine(_dir, "kept");
         await using var runtime = Launch.Prepare(
-            fake.Handle,
+            fake.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -507,7 +501,7 @@ public sealed class CoreTests : IAsyncLifetime
             onEndAttempt: () => throw new InvalidOperationException("isolation did not close")
         );
         var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
-            Launch.LaunchAsync(fake.Handle, new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() })
+            Launch.LaunchAsync(fake.Engine, new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() })
         );
         Assert.Contains("launch broke", failure.Message);
         Assert.Contains("isolation did not close", failure.Message);
@@ -522,7 +516,7 @@ public sealed class CoreTests : IAsyncLifetime
     {
         var fake = new LaunchFailureEngine();
         var context = await Launch.LaunchAsync(
-            fake.Handle,
+            fake.Engine,
             new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
         );
         _hosts.Add(context);
@@ -709,7 +703,7 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     // Partial: C# types an engine and an app, so a non-engine and an app key the config does not take cannot be passed. Checked: a missing engine,
-    // and a relative ArtifactsDir resolving from Cwd.
+    // an engine with no platform, and a relative ArtifactsDir resolving from Cwd.
     [Fact]
     public async Task Partial_Refuses_what_is_not_an_engine_and_a_relative_artifactsDir_resolves_from_cwd()
     {
@@ -719,6 +713,19 @@ public sealed class CoreTests : IAsyncLifetime
         var missingHandle = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchAsync((EngineHandle)null!));
         Assert.Equal("INVALID_ARGUMENT", missingHandle.Code);
         Assert.Contains("launch takes an engine", missingHandle.Message, StringComparison.Ordinal);
+        var blank = await Assert.ThrowsAsync<TestException>(() =>
+            Launch.LaunchAsync(
+                new Engine<object>
+                {
+                    Name = "toy",
+                    Version = "1.0.0",
+                    Platform = "",
+                    AppIdentity = (_, _) => "toy",
+                }
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", blank.Code);
+        Assert.Contains("engine \"toy\": platform must be a non-empty string", blank.Message, StringComparison.Ordinal);
 
         var badEnvironment = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(

@@ -30,6 +30,7 @@ public static partial class SnapshotProjection
     private static readonly Dictionary<string, string> RoleMap = new(StringComparer.Ordinal)
     {
         ["button"] = "button",
+        ["pop-up-button"] = "button",
         ["link"] = "link",
         ["text-field"] = "textbox",
         ["textfield"] = "textbox",
@@ -351,11 +352,11 @@ public static partial class SnapshotProjection
             // the app declared, and iOS had no trait for it. Only an `Other` carries that encoding; a
             // native control's value is its own.
             var spelled = android || kind != "other" ? null : ReactNativeValue(source.Value);
+            var typeRole = IsMenuTrigger(source, parent)
+                ? "group"
+                : MauiIosRole(source, android) ?? RoleOf(kind, android, ContainerKind(parent));
             var role = EditableRole(
-                spelled?.Role
-                    ?? DescribedRole(source, echoedTexts.Contains(position))
-                    ?? MauiIosRole(source, android)
-                    ?? RoleOf(kind, android, ContainerKind(parent)),
+                spelled?.Role ?? DescribedRole(source, echoedTexts.Contains(position)) ?? typeRole,
                 source.Editable
             );
             var editable = source.Editable == true || (role is not null && TextInputRoles.Contains(role));
@@ -1139,6 +1140,27 @@ public static partial class SnapshotProjection
     /// <summary>True when a raw type is a qualified Android class name.</summary>
     private static bool IsAndroidClass(string? type) =>
         type is not null && type.Contains('.', StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether a node is the unnamed button a SwiftUI <c>Menu</c> (<c>PopUpButton</c>) holds, the one a tap has to land on to
+    /// open the menu. Upstream's <c>isMenuTrigger</c>.
+    /// </summary>
+    private static bool IsMenuTrigger(RawNode source, ProjectedNode? parent) =>
+        parent?.Kind == "pop-up-button"
+        && !IsAndroidClass(source.Type)
+        && KindOf(source) == "button"
+        && RawName(source) is null
+        && NonEmpty(source.Identifier) is null;
+
+    /// <summary>The button inside a SwiftUI <c>Menu</c> that a tap on the menu presses, else null. Upstream's <c>menuTriggerOf</c>.</summary>
+    internal static ProjectedNode? MenuTriggerOf(ProjectedNode entry, IReadOnlyList<ProjectedNode> index) =>
+        entry.Kind != "pop-up-button"
+            ? null
+            : index.FirstOrDefault(candidate =>
+                ReferenceEquals(candidate.Parent, entry)
+                && candidate.Ref.Length > 0
+                && IsMenuTrigger(candidate.Raw, entry)
+            );
 
     /// <summary>
     /// The kind of the nearest ancestor that is not an <c>Other</c> wrapper. XCTest can nest a tab bar's

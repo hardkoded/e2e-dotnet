@@ -42,7 +42,7 @@ public sealed class ContextCreateOnAnEngineWithNoRoomForAnotherHandleTests
                                 throw;
                             }
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                 }
             );
 

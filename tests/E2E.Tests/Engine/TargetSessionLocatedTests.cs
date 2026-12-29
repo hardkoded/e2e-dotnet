@@ -29,19 +29,16 @@ public sealed class TargetSessionLocatedTests
             Locate = _ => locate(),
             Perform = (node, _) => performed.Add(node.Name ?? ""),
         };
-        await engine.Handle.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "attempt-1",
-                ArtifactsDir = Path.GetTempPath(),
-                ResolveSecret = (_, _) => Task.FromResult(""),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
+        var worker = await EngineManifest.StartAsync(
+            engine.Engine,
+            new EngineStartOptions<object> { OnEvent = _ => { } }
         );
         return EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = EngineHandleBridge.ToSessionHandle(engine.Handle), TargetName = "t" }
+            new EngineSessionOptions
+            {
+                Engine = await worker.Open(new EngineOpenOptions { AttemptId = "attempt-1", OnEvent = _ => { } }),
+                TargetName = "t",
+            }
         );
     }
 

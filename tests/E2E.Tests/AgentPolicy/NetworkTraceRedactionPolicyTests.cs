@@ -85,7 +85,7 @@ public sealed class NetworkTraceRedactionPolicyTests
                                 .That(session.Screen.GetByRole("button", new() { Name = "Submit" }))
                                 .ToHaveCountAsync(2, TimeSpan.FromMilliseconds(100));
                         })],
-                    EngineHandle = engine,
+                    EngineDefinition = engine,
                     BaseUrl = NetworkEmittingEngine.FakeAppUrl,
                     Config = $$"""
                     { "secrets": { "tenant": "{{tenant}}", "apiKey": "{{apiKey}}", "webhook": "{{webhookUrl}}" }, "actionTimeout": 300 }
@@ -174,7 +174,7 @@ public sealed class NetworkTraceRedactionPolicyTests
                             await session.App.OpenAsync();
                             await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
                         })],
-                    EngineHandle = engine,
+                    EngineDefinition = engine,
                     BaseUrl = NetworkEmittingEngine.FakeAppUrl,
                 }
             );

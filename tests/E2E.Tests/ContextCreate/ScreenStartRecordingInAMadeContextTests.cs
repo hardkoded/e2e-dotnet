@@ -29,7 +29,7 @@ public sealed class ScreenStartRecordingInAMadeContextTests
             new RunProjectOptions
             {
                 Tests = [Recorded],
-                EngineHandle = engine.Handle,
+                EngineDefinition = engine.Engine,
                 // The test's video is off for this test, whatever the config says.
                 Config = """{ "video": "off", "cleanupTimeout": 2000 }""",
             }

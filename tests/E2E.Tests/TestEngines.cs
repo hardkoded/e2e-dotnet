@@ -23,6 +23,19 @@ internal static class TestEngines
         string version = "1",
         Func<EngineAppDeclaration, string, string>? appIdentity = null,
         Action<EngineAppDeclaration, EngineValidateOptions>? validate = null
+    ) => Of(name, _ => open(), platform, version, appIdentity, validate);
+
+    /// <summary>
+    /// <see cref="Of(string, Func{EngineSessionHandle}, string, string, Func{EngineAppDeclaration, string, string}?, Action{EngineAppDeclaration, EngineValidateOptions}?)"/> for a
+    /// fake that reads the options the handle opened with, such as the events it reports.
+    /// </summary>
+    public static Engine<object> Of(
+        string name,
+        Func<EngineOpenOptions, EngineSessionHandle> open,
+        string platform = "fake",
+        string version = "1",
+        Func<EngineAppDeclaration, string, string>? appIdentity = null,
+        Action<EngineAppDeclaration, EngineValidateOptions>? validate = null
     ) =>
         new()
         {
@@ -35,9 +48,9 @@ internal static class TestEngines
                 Task.FromResult(
                     new EngineWorker
                     {
-                        Open = _ =>
+                        Open = options =>
                         {
-                            var handle = open();
+                            var handle = open(options);
                             return Task.FromResult(
                                 handle with
                                 {

@@ -421,12 +421,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ?? options.ArtifactSegments?.Invoke(attemptId)
                 ?? ArtifactPaths.AttemptSegments(
                     options.RerunDir,
-                    AttemptReport.ResultSegmentOf(
-                        options.TestFile,
-                        options.TestTitle,
-                        options.TargetScopedResults ? targetName : null,
-                        options.Repeat
-                    ),
+                    AttemptReport.ResultSegmentOf(options.TestFile, options.TestTitle, targetName, options.Repeat),
                     options.Attempt - 1
                 ),
         ]);
@@ -773,7 +768,6 @@ public sealed class E2ESession : IAsyncDisposable
                 EnginePlatform = options.EnginePlatform,
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
-                TargetScopedResults = options.TargetScopedResults,
                 Repeat = options.Repeat,
                 EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
@@ -1372,6 +1366,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Step = options.OffersGuests ? session.AttemptStep : null,
                         ToPass = options.Config?.ToPass,
                         AssertionTimeout = options.AssertionTimeout,
+                        PollIntervals = options.Config?.PollIntervals,
                         RecordSecondaryError = session.RecordSecondaryError,
                         IsRuntimeSkip = session.IsSkipOfTest,
                         Budget = budget,
@@ -2087,15 +2082,13 @@ public sealed class E2ESession : IAsyncDisposable
         // A failure outranks the skip; the reason stays beside it (upstream keeps the runtime skip on a failed attempt).
         if (status == AttemptStatus.Skipped || (failed && RuntimeSkip is not null))
         {
-            var failedIndex = _serialMembers.FindIndex(entry =>
+            // The failed member this one skipped for, when the group recorded it, so the reason names its test (upstream's
+            // `predecessorFailed(member)`; here the failed member is the one the group already recorded).
+            var failedMember = _serialMembers.Find(entry =>
                 entry.Member.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped)
             );
             skip = predecessorFailed
-                ? (
-                    failedIndex < 0
-                        ? new ReportSkip("serial-predecessor-failed", "a previous test of the serial group failed")
-                        : Serial.PredecessorFailed(failedIndex)
-                )
+                ? Serial.PredecessorFailed(failedMember?.Title)
                 : new ReportSkip(
                     Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
                     TextRules.RecordedText(
@@ -2108,7 +2101,7 @@ public sealed class E2ESession : IAsyncDisposable
 
         var testId = _scope.TestFile is { Length: > 0 } file
             ? Ids.TestId(file, [method ?? title])
-            : AttemptReport.ResultId(null, title);
+            : Ids.Sha256Hex(title);
         var member = new ReportSerialMember
         {
             Id = _scope.AttemptId + ":member:" + index.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -3838,12 +3831,6 @@ internal sealed record E2ESessionOptions
 
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }
-
-    /// <summary>
-    /// The result id and artifact directory include <see cref="TargetName"/> (.NET-only: for a multi-target run, so two targets' attempts of one test keep
-    /// apart on disk as upstream's result id keeps them apart).
-    /// </summary>
-    internal bool TargetScopedResults { get; init; }
 
     /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
     internal int Repeat { get; init; }

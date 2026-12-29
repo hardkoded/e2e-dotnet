@@ -7,14 +7,13 @@ using E2E.MobileExperimental.Core.IosXctest;
 
 namespace E2E.MobileExperimental.Core.IosSim;
 
-// What a simulator needs from this Mac, checked one part at a time. Upstream's `ios_sim/probe.rs`. The checks of a booted
-// device's accessibility, screen, and input come with what they check (#4733, #4734).
+// What a simulator needs from this Mac, checked one part at a time. Upstream's `ios_sim/probe.rs`.
 
 internal static class Probe
 {
     private const string Info = "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist";
 
-    public static IReadOnlyList<DoctorCheck> Run(string? deviceId)
+    public static IReadOnlyList<DoctorCheck> Run(string? deviceId, Call call)
     {
         var checks = new List<DoctorCheck> { Xcode() };
         Simulators simulators;
@@ -72,7 +71,7 @@ internal static class Probe
                 return checks;
             }
 
-            DeviceChecks(device, checks);
+            DeviceChecks(device, call, checks);
         }
 
         return checks;
@@ -150,16 +149,78 @@ internal static class Probe
             };
     }
 
-    private static void DeviceChecks(Device device, List<DoctorCheck> checks)
+    private static void DeviceChecks(Device device, Call call, List<DoctorCheck> checks)
     {
         var name = $"{device.Name()}, {device.RuntimeName()}";
-        checks.Add(
-            device.IsBooted()
-                ? Check("Device", DoctorStatus.Pass, name)
-                : Check("Device", DoctorStatus.Warn, $"{name}, is not booted") with
+        if (!device.IsBooted())
+        {
+            checks.Add(
+                Check("Device", DoctorStatus.Warn, $"{name}, is not booted") with
                 {
                     Hint = $"boot it with `xcrun simctl boot {device.Udid()}`",
                 }
-        );
+            );
+            return;
+        }
+
+        checks.Add(Check("Device", DoctorStatus.Pass, name));
+        Add("Accessibility", () =>
+        {
+            var started = Call.Now;
+            var step = call.Capped(TimeSpan.FromSeconds(10));
+            var accessibility = Accessibility.Connect(device);
+            var app = accessibility.Front(step);
+            var elements = accessibility.ElementsOf(app, null, step)
+                ?? throw new DriverFailureException(DriverFailure.Engine("the app in front did not answer"));
+            var root = elements.List.Count > 0 ? Tree.Name(elements.List[0].Kind) : "nothing";
+            var took = (Call.Now - started).TotalMilliseconds;
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"read {elements.List.Count} elements under {root} in {took:F0} ms"
+            );
+        });
+        Add("Screen", () =>
+        {
+            var started = Call.Now;
+            using var screen = Screen.Connect(device, call.Capped(TimeSpan.FromSeconds(10)));
+            var frame = screen.CaptureFrame();
+            var took = (Call.Now - started).TotalMilliseconds;
+            return string.Create(CultureInfo.InvariantCulture, $"{frame.Width}x{frame.Height} in {took:F0} ms");
+        });
+        try
+        {
+            // Only a session tests it, since that shows on the screen.
+            checks.Add(
+                Hid.IsSuspect(device, call.Capped(TimeSpan.FromSeconds(10)))
+                    ? FromFailure("Input", Hid.TakenOver(device)) with
+                    {
+                        Status = DoctorStatus.Warn,
+                    }
+                    : Check("Input", DoctorStatus.Pass, "ready")
+            );
+        }
+        catch (DriverFailureException failure)
+        {
+            checks.Add(FromFailure("Input", failure.Failure));
+        }
+
+        void Add(string checkName, Func<string> step)
+        {
+            string? detail = null;
+            DriverFailure? failure = null;
+            try
+            {
+                detail = step();
+            }
+            catch (DriverFailureException raised)
+            {
+                failure = raised.Failure;
+            }
+
+            call.Check();
+            checks.Add(
+                failure is not null ? FromFailure(checkName, failure) : Check(checkName, DoctorStatus.Pass, detail!)
+            );
+        }
     }
 }

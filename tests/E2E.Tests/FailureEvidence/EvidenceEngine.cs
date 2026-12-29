@@ -16,20 +16,56 @@ internal sealed class EvidenceEngine
 {
     private readonly string[] _buttons;
     private readonly List<string> _operations = [];
-    private EngineHandle? _handle;
-    private string? _artifactsDir;
+    private Engine<object>? _engine;
 
     public EvidenceEngine(params string[] buttons) => _buttons = buttons;
 
     // Built on first use: <see cref="CapturesPixels"/> is set by an initializer, which runs after the constructor.
-    public EngineHandle Handle => _handle ??= BuildHandle();
+    public Engine<object> Engine => _engine ??= TestEngines.Of("fake", Open, version: "0");
 
-    private async Task<EngineSnapshot> ObserveCore(OperationContext context)
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, call) => ObserveCore(call.Signal),
+            Locate = async (expression, call) =>
+            {
+                var observed = await ObserveCore(call.Signal).ConfigureAwait(false);
+                return E2E.LocatorResolver.Resolve(
+                    new Observation { Route = Route, Roots = [observed.Root] },
+                    expression,
+                    expression.IncludeHidden
+                );
+            },
+            Perform = (_, _, _) => Task.CompletedTask,
+            Actions = new EngineActions
+            {
+                Kinds =
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+            Artifacts = CapturesPixels
+                ? new EngineArtifacts
+                {
+                    Screenshot = (_, _) =>
+                    {
+                        Note("screenshot");
+                        var png = ImageOps.EncodePng(new RgbaImage(80, 40, new byte[80 * 40 * 4]));
+                        return Task.FromResult(Blob.FromBytes(png, "image/png"));
+                    },
+                }
+                : null,
+        };
+
+    private async Task<EngineSnapshot> ObserveCore(CancellationToken signal)
     {
         Note("observe");
         if (OnObserve is { } before)
         {
-            await before(context.Signal).ConfigureAwait(false);
+            await before(signal).ConfigureAwait(false);
         }
 
         return new EngineSnapshot(
@@ -49,51 +85,6 @@ internal sealed class EvidenceEngine
             Location = Route,
         };
     }
-
-    private EngineHandle BuildHandle() =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "0",
-                Platform = "fake",
-                Observe = (context, options) => ObserveCore(context),
-                Locate = async (expression, context) =>
-                {
-                    var observed = await ObserveCore(context).ConfigureAwait(false);
-                    return E2E.LocatorResolver.Resolve(
-                        new Observation { Route = Route, Roots = [observed.Root] },
-                        expression,
-                        expression.IncludeHidden
-                    );
-                },
-                Perform = (nodeRef, action, context) => Task.CompletedTask,
-                Actions =
-                [
-                    .. EngineActionKinds.Locator.Where(kind =>
-                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
-                    ),
-                ],
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                Artifacts = CapturesPixels
-                    ? new EngineArtifactsSpec
-                    {
-                        Screenshot = (_, _) =>
-                        {
-                            Note("screenshot");
-                            var png = ImageOps.EncodePng(new RgbaImage(80, 40, new byte[80 * 40 * 4]));
-                            return Task.FromResult(Blob.FromBytes(png, "image/png"));
-                        },
-                    }
-                    : null,
-                StartAttempt = context =>
-                {
-                    _artifactsDir = context.ArtifactsDir;
-                    return Task.CompletedTask;
-                },
-            }
-        );
 
     public const string Route = "http://127.0.0.1:4599/";
 

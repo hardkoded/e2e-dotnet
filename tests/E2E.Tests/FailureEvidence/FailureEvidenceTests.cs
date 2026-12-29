@@ -198,17 +198,21 @@ public sealed class FailureEvidenceTests : IDisposable
     public void Gives_a_title_with_a_separator_in_it_another_id_than_the_same_text_split_into_file_and_title()
     {
         Assert.NotEqual(
-            AttemptReport.ResultId("Shop.CartTests", "same title"),
-            AttemptReport.ResultId(null, "Shop.CartTests::same title")
+            AttemptReport.ResultId("Shop.CartTests", "same title", "web"),
+            AttemptReport.ResultId(null, "Shop.CartTests::same title", "web")
         );
         Assert.NotEqual(
-            AttemptReport.ResultId("Shop", "CartTests::same"),
-            AttemptReport.ResultId("Shop::CartTests", "same")
+            AttemptReport.ResultId("Shop", "CartTests::same", "web"),
+            AttemptReport.ResultId("Shop::CartTests", "same", "web")
         );
-        Assert.NotEqual(AttemptReport.ResultId("Shop", "cart"), AttemptReport.ResultId(null, "Shop::cart"));
+        Assert.NotEqual(
+            AttemptReport.ResultId("Shop", "cart", "web"),
+            AttemptReport.ResultId(null, "Shop::cart", "web")
+        );
+        Assert.NotEqual(AttemptReport.ResultId("Shop", "cart", "web"), AttemptReport.ResultId("Shop", "cart", "other"));
         Assert.Equal("caf%C3%A9", E2E.Internal.Ids.EncodeTitle("cafe\u0301"));
         Assert.Equal("Shop::a%3A%3Ab%20c", E2E.Internal.Ids.TestId("Shop", ["a::b c"]));
-        Assert.Equal(AttemptReport.ResultId(null, "title"), AttemptReport.ResultId("", "title"));
+        Assert.Equal(AttemptReport.ResultId(null, "title", "web"), AttemptReport.ResultId("", "title", "web"));
     }
 
     [Fact]
@@ -267,7 +271,7 @@ public sealed class FailureEvidenceTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 TestTitle = title,
                 TestFile = file,
                 BaseUrl = "http://127.0.0.1:4599",
@@ -297,7 +301,7 @@ public sealed class FailureEvidenceTests : IDisposable
         return new Attempt(
             session,
             error,
-            Path.Combine(results, AttemptReport.ResultSegmentOf(file, title), "attempt-1"),
+            Path.Combine(results, AttemptReport.ResultSegmentOf(file, title, "fake"), "attempt-1"),
             observedBefore
         );
     }

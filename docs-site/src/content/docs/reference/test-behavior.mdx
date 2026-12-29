@@ -255,6 +255,9 @@ A task the test body starts and never awaits fails the test when it faults, as u
   shadow root renders is included, after the host's own children, as
   Playwright's `ToHaveText` reads it; a closed root's text is not. An icon-only
   button reads `""`. Check a label with `ToHaveAccessibleNameAsync`.
+  On the web, an `<input>` of type `submit`, `button`, or `reset` reads its
+  `value`, the caption it shows, as `GetByText` and Playwright's `ToHaveText`
+  read it.
 - `AllTextContentsAsync()` reads every current match without waiting; zero
   matches is an empty list. Scope the read to the list or table you are
   checking: a single read covers the whole list only if all rows are present
@@ -555,8 +558,11 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   `attachShadow` (a raw selector still searches the light DOM and open roots
   only). A page that replaces or deletes the browser's own prototype getters
   before the in-page engine runs can still change the match. On Firefox and
-  WebKit a query whose matches change between its query and read falls back to
-  the page's main world, where such getters decide it.
+  WebKit a query is matched and read apart from the page's scripts, and falls
+  back to the page's main world, where such getters decide it, only for a closed
+  shadow root that world cannot search, or when the page takes a new document
+  while a locate that needs element handles (in a frame, `displayValue`, an
+  exact label) is reading.
   `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
   `FillAsync` on a locator.
 - **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe

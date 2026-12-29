@@ -57,7 +57,7 @@ public sealed class ContextCreateTests
                             }
 
                             throw new InvalidOperationException("navigation still ran");
-                        })], EngineHandle = engine.Handle }
+                        })], EngineDefinition = engine.Engine }
             );
 
             var attempt = RunProject.ResultByTitle(outcome, "restores a blob").Attempts[0];
@@ -213,7 +213,7 @@ public sealed class ContextCreateTests
                                 await guest.Agent.ActAsync("increment the counter");
                                 await Expect.That(guest.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                             })],
-                        EngineHandle = engine.Handle,
+                        EngineDefinition = engine.Engine,
                         Config = """{ "cache": { "mode": "read-write" } }""",
                         Agents = new Dictionary<string, AgentOptions>
                         {
@@ -306,9 +306,9 @@ public sealed class ContextCreateTests
                                 }) { Targets = [parent] }],
                             TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                             {
-                                ["shop"] = new(Handle: strictCache ? upgraded.Handle : site.Handle),
-                                ["admin"] = new(Handle: site.Handle),
-                                ["phone"] = new(Handle: phone.Handle),
+                                ["shop"] = new(Definition: strictCache ? upgraded.Engine : site.Engine),
+                                ["admin"] = new(Definition: site.Engine),
+                                ["phone"] = new(Definition: phone.Engine),
                             },
                             Config = """
                             {

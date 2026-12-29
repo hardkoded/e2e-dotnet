@@ -58,17 +58,17 @@ public abstract class SessionFixtureBase : E2ETest
 
     internal static StateSpyEngine Spy { get; set; } = null!;
 
-    protected override IEngine CreateEngine() => Spy;
+    protected override IEngineDefinition? CreateEngineDefinition() => Spy.Engine;
 
     protected async Task SignInAsync(string value)
     {
         await Screen.NavigateAsync("/browser");
-        await BrowserCore.SetCookiesAsync([
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "account",
                 Value = value,
-                Url = await BrowserCore.UrlAsync(),
+                Url = await WebContext.UrlAsync(),
             },
         ]);
     }
@@ -76,7 +76,7 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task<string?> SignedInAsync()
     {
         await Screen.NavigateAsync("/browser");
-        return (await BrowserCore.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
+        return (await WebContext.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
     }
 }
 
@@ -147,6 +147,8 @@ public sealed class InitFactsFixture : SessionFixtureBase
     /// through <see cref="AppContext"/> data, as upstream's fixtures reach it through <c>globalThis</c>.
     /// </summary>
     internal const string InitsKey = "e2e.init-facts.inits";
+
+    protected override IEngineDefinition? CreateEngineDefinition() => null;
 
     protected override IEngine CreateEngine() =>
         throw new InvalidOperationException("this fixture hands the runner an engine handle");

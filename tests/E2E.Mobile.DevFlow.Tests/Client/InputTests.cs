@@ -232,6 +232,17 @@ public sealed class InputTests
     }
 
     [Fact]
+    public async Task The_keyboard_status_is_unsupported_so_Enter_goes_through_the_keyboard_command()
+    {
+        var (client, agent) = await DevFlow.ReadAsync();
+
+        var error = await client.FailureAsync(DeviceMethods.CommandKeyboard, """{"action":"status"}""");
+
+        Assert.Equal("UNSUPPORTED_OPERATION", error.Code);
+        Assert.DoesNotContain(agent.Calls, call => call.Route.EndsWith("/key", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_screen_scroll_moves_the_finger_the_other_way_across_half_the_viewport()
     {
         var (client, agent) = await DevFlow.ReadAsync();

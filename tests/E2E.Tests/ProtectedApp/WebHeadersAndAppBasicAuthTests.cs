@@ -32,13 +32,21 @@ public sealed class WebHeadersAndAppBasicAuthTests
             new WebEngineOptions
             {
                 Headless = true,
-                Headers = new Dictionary<string, string> { ["X-Fixture-Header"] = "let-me-in" },
+                Headers = new Dictionary<string, string>
+                {
+                    ["X-Fixture-Header"] = "let-me-in",
+                    ["Sec-GPC"] = "1",
+                    ["DNT"] = "1",
+                },
             }
         );
 
         Assert.Equal("let-me-in", await HeadingAtAsync(session, app.Url + "headers"));
+        Assert.Equal("1", await HeadingAtAsync(session, app.Url + "headers?name=sec-gpc"));
+        Assert.Equal("1", await HeadingAtAsync(session, app.Url + "headers?name=dnt"));
         // Another port on the same host, and a third-party site, get the request without them.
         Assert.Equal("none", await HeadingAtAsync(session, otherPort.Url + "headers"));
+        Assert.Equal("none", await HeadingAtAsync(session, otherSite.Url + "headers?name=sec-gpc"));
         Assert.Equal("none", await HeadingAtAsync(session, otherSite.Url + "headers"));
         // A state reset replaces the context; the headers come along.
         await session.ClearStateAsync(CancellationToken.None);

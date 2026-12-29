@@ -15,7 +15,7 @@ public sealed class LaunchTests
     {
         public string? Variable(string name) => name == "E2E_IOS_TEAM_ID" ? team : null;
 
-        public IReadOnlyList<Identity> Identities() => [];
+        public IReadOnlyList<E2E.MobileExperimental.Core.IosXctest.Identity> Identities() => [];
 
         public IReadOnlyList<Profile> Profiles() => [];
     }

@@ -353,7 +353,8 @@ internal sealed class AppProcess(IAppProcessHost host)
         CancellationToken signal,
         int timeoutMs,
         Func<Exception> refusal,
-        CancellationToken timeoutSignal = default
+        CancellationToken timeoutSignal = default,
+        Func<Task<Action?>>? beforeQuit = null
     ) =>
         Serially(async () =>
         {
@@ -362,7 +363,16 @@ internal sealed class AppProcess(IAppProcessHost host)
                 throw refusal();
             }
 
-            await QuitNowAsync(signal, timeoutMs, timeoutSignal: timeoutSignal).ConfigureAwait(false);
+            var finish = beforeQuit is null ? null : await beforeQuit().ConfigureAwait(false);
+            try
+            {
+                await QuitNowAsync(signal, timeoutMs, timeoutSignal: timeoutSignal).ConfigureAwait(false);
+            }
+            finally
+            {
+                finish?.Invoke();
+            }
+
             return 0;
         });
 

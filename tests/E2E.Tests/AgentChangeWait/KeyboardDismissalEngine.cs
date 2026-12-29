@@ -12,7 +12,7 @@ namespace E2E.Tests.AgentChangeWait;
 /// is dismissed. <see cref="Captures"/> counts the observations taken after dismissal, before the tap lands; <see cref="TappedY"/>
 /// is where the tap at the Save button landed.
 /// </summary>
-internal sealed class KeyboardDismissalEngine(bool? initial, IReadOnlyList<bool?>? reports = null) : IEngine
+internal sealed class KeyboardDismissalEngine(bool? initial, IReadOnlyList<bool?>? reports = null)
 {
     private const long RenderDelayMs = 400;
 
@@ -47,23 +47,45 @@ internal sealed class KeyboardDismissalEngine(bool? initial, IReadOnlyList<bool?
         }
     }
 
-    public string Platform => "custom";
+    /// <summary>The engine whose handle drives this app.</summary>
+    public Engine<object> Engine => TestEngines.Of("fake", Open, "custom", appIdentity: (_, _) => "fake");
 
-    public string Version => "1";
-
-    public string Name => "fake";
-
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Keyboard;
-
-    public IReadOnlyCollection<string> PointerActionKinds => ["tap"];
-
-    public bool CanDismissKeyboard => true;
-
-    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "fake";
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(this));
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
+            Locate = (expression, _) =>
+                Task.FromResult<IReadOnlyList<SemanticNode>>([
+                    .. E2E.LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden),
+                ]),
+            Perform = (_, _, _) => Task.CompletedTask,
+            Actions = new EngineActions
+            {
+                Kinds =
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+            },
+            PerformAt = (point, _, _) =>
+            {
+                TapAt(point.Y);
+                return Task.CompletedTask;
+            },
+            PointerActions = new EnginePointerActions { Kinds = ["tap"] },
+            Navigate = (_, _) => Task.CompletedTask,
+            Keyboard = new EngineKeyboard
+            {
+                Dismiss = _ =>
+                {
+                    Dismiss();
+                    return Task.CompletedTask;
+                },
+                Type = (_, _) => Task.CompletedTask,
+                Press = (_, _) => Task.CompletedTask,
+            },
+        };
 
     private Observation Observe()
     {
@@ -121,52 +143,5 @@ internal sealed class KeyboardDismissalEngine(bool? initial, IReadOnlyList<bool?
         {
             _tappedY = y;
         }
-    }
-
-    private sealed class Session(KeyboardDismissalEngine owner) : IEngineSession
-    {
-        public string Route => LateRenderingEngine.EditorRoute;
-
-        public IReadOnlyCollection<string> PointerActionKinds => ["tap"];
-
-        public bool CanDismissKeyboard => true;
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken).ConfigureAwait(false),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(owner.Observe());
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public Task PerformAtAsync(Point point, PointerAction action, CancellationToken cancellationToken)
-        {
-            owner.TapAt(point.Y);
-            return Task.CompletedTask;
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task TypeTextAsync(string text, bool replace, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task DismissKeyboardAsync(CancellationToken cancellationToken)
-        {
-            owner.Dismiss();
-            return Task.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

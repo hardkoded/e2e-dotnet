@@ -54,23 +54,55 @@ internal static class WebDefinition
         ArgumentNullException.ThrowIfNull(options);
         _ = adapter.ContextSettings(options.Overrides);
         await adapter.ProvisionAsync(options.ProjectRoot, options.Headed, options.Signal).ConfigureAwait(false);
-        if (options.LeasesPerAttempt)
-        {
-            return new EnginePrepareResult<WebResource>
-            {
-                Workers =
-                [
-                    // It carries no environment: a later attempt on a kept engine is handed this same entry, and leases with its own.
-                    new WebResource(options.RunId, options.TargetName, 0, 1) { LeasesPerAttempt = true },
-                ],
-            };
-        }
-
         // Two hosts of one target must never read each other's leases.
         var hostId = Guid.NewGuid().ToString("n");
         // The run's own environment (LaunchOptions.Env, RunOptions.Env, E2EFixture.RunEnvironment), or the process environment when it sets none,
         // as upstream's process.env.
         var environment = options.Env ?? WebEngineAdapter.ProcessEnvironment();
+        if (options.LeasesPerAttempt)
+        {
+            if (options.MaxWorkers == 0)
+            {
+                return new EnginePrepareResult<WebResource>();
+            }
+
+            // Each attempt's worker leases when its attempt opens; the run's finish sweeps what a release it could not make left open.
+            if (adapter.LeasesBrowsers)
+            {
+                adapter.TrackPerAttemptLeases(options.TargetName);
+            }
+
+            return new EnginePrepareResult<WebResource>
+            {
+                Workers =
+                [
+                    // It carries no environment: a later attempt on a kept engine is handed this same entry, and leases with its own.
+                    new WebResource(options.RunId, options.TargetName, 0, 1)
+                    {
+                        HostId = hostId,
+                        LeasesPerAttempt = true,
+                        ReservedResources = options.ReservedResources,
+                    },
+                ],
+                Dispose = adapter.LeasesBrowsers
+                    ? dispose =>
+                        adapter.FinishAsync(
+                            new EngineFinishInfo
+                            {
+                                RunId = options.RunId,
+                                TargetName = options.TargetName,
+                                HostId = hostId,
+                                Env = environment,
+                                CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
+                                Log = line => options.OnEvent(new EngineEvent.Notice(line)),
+                                Signal = dispose.Signal,
+                            },
+                            dispose.Signal
+                        )
+                    : null,
+            };
+        }
+
         var prepared = await adapter
             .PrepareForDefinitionAsync(
                 new EnginePrepareInfo

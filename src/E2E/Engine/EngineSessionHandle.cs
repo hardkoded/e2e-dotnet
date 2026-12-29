@@ -390,6 +390,20 @@ public sealed record EngineOpenOptions
     /// The engine-specific settings for this client alone, as upstream's <c>EngineLaunchOptions.overrides</c>.
     /// </summary>
     public object? Overrides { get; init; }
+
+    /// <summary>
+    /// Takes one completed phase in milliseconds, named with a fixed <c>mobile.*</c>-style label, when the run is debugging
+    /// (<c>E2E_DEBUG</c>, the port's <c>--debug</c>). Null otherwise. Upstream's <c>EngineLaunchOptions.onTiming</c>. Keep arguments and
+    /// app content out of phase names.
+    /// </summary>
+    public Action<string, double>? OnTiming { get; init; }
+
+    /// <summary>
+    /// The budget of a call that brings none of its own, the config's <c>actionTimeout</c> or <c>launch</c>'s <c>Timeout</c>; null when
+    /// core opened no attempt. .NET-only: upstream gives every call its <c>operation.timeoutMs</c>, and the port's browser members pass
+    /// the web session a token alone, so the session takes the budget as it opens.
+    /// </summary>
+    internal TimeSpan? ActionTimeout { get; init; }
 }
 
 /// <summary>One worker or host scope, as <see cref="Engine{TWorkerData}.Start"/> returns it (upstream's <c>EngineWorker</c>).</summary>

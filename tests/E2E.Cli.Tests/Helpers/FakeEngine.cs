@@ -19,13 +19,12 @@ internal sealed class FakeEngine
     private int _performed;
     private int _observed;
     private readonly List<string> _operations = [];
-    private EngineHandle? _handle;
+    private Engine<object>? _engine;
     private bool _launched;
     private bool _recording;
     private string _route = "/";
-    private string? _artifactsDir;
     private Action<string>? _workerLog;
-    private readonly List<EngineInitInfo> _inits = [];
+    private readonly List<EngineStartOptions<object>> _starts = [];
 
     /// <summary>The platform the engine reports. Upstream's <c>createFakeEngine</c> takes a <c>platform</c> too.</summary>
     public string PlatformName { get; init; } = "web";
@@ -63,17 +62,17 @@ internal sealed class FakeEngine
     /// <summary>Capabilities the engine declares beyond the base four.</summary>
     public EngineCapabilities Also { get; init; }
 
-    /// <summary>With <see cref="Device"/>, a line <c>restart</c> logs through <c>init</c>'s <c>Log</c>, as an engine says how it opened the app. Upstream's <c>restartLog</c>.</summary>
+    /// <summary>With <see cref="Device"/>, a line <c>restart</c> logs through the worker's notice, as an engine says how it opened the app. Upstream's <c>restartLog</c>.</summary>
     public string? RestartLog { get; init; }
 
-    /// <summary>What each worker's <c>init</c> was given, oldest first. Upstream's <c>inits</c>.</summary>
-    public IReadOnlyList<EngineInitInfo> Inits
+    /// <summary>What each worker's <c>Start</c> was given, oldest first. Upstream's <c>starts</c>.</summary>
+    public IReadOnlyList<EngineStartOptions<object>> Starts
     {
         get
         {
-            lock (_inits)
+            lock (_starts)
             {
-                return [.. _inits];
+                return [.. _starts];
             }
         }
     }
@@ -85,7 +84,7 @@ internal sealed class FakeEngine
     public Action? OnObserve { get; init; }
 
     /// <summary>Captures a screenshot when the engine declares the screenshot capability; null keeps the unsupported refusal.</summary>
-    public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? OnScreenshot { get; init; }
+    public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? OnScreenshot { get; init; }
 
     /// <summary>Runs on every navigation; the navigation waits for the task it returns.</summary>
     public Func<Task>? OnNavigate { get; init; }
@@ -93,7 +92,7 @@ internal sealed class FakeEngine
     /// <summary>Runs when a device launches its app; the launch waits for the task it returns.</summary>
     public Func<CancellationToken, Task>? OnRestart { get; init; }
 
-    /// <summary>Runs when an attempt's engine session is disposed; the dispose waits for the task it returns.</summary>
+    /// <summary>Runs when an attempt's handle is disposed; the dispose waits for the task it returns.</summary>
     public Func<Task>? OnDispose { get; init; }
 
     /// <summary>When set, answers a locator, given the budget left; otherwise the engine resolves it over its observation.</summary>
@@ -121,255 +120,248 @@ internal sealed class FakeEngine
         | (Device ? EngineCapabilities.PinnedApp : 0);
 
     // Built on first use: the initializers above run after the constructor.
-    public EngineHandle Handle =>
-        _handle ??= EngineManifest.DefineEngine(
-            new EngineSpec
+    public Engine<object> Engine =>
+        _engine ??= new Engine<object>
+        {
+            AppIdentity = (app, _) => app.BundleId ?? "test-app",
+            Name = PlatformName,
+            Version = "1.0.0",
+            Platform = PlatformName,
+            Start = options =>
             {
-                AppIdentity = (app, _) => app.BundleId ?? "test-app",
-                Name = PlatformName,
-                Version = "1.0.0",
-                Platform = PlatformName,
-                Init = info =>
+                lock (_starts)
                 {
-                    lock (_inits)
+                    _starts.Add(options);
+                }
+
+                _workerLog = line => options.OnEvent(new EngineEvent.Notice(line));
+                return Task.FromResult(new EngineWorker { Open = OpenAsync, Dispose = _ => Task.CompletedTask });
+            },
+        };
+
+    private async Task<EngineSessionHandle> OpenAsync(EngineOpenOptions open)
+    {
+        open.Signal.ThrowIfCancellationRequested();
+        OnStart?.Invoke();
+        Interlocked.Increment(ref _started);
+        _launched = false;
+        _recording = false;
+        Volatile.Write(ref _disposedLatch, 0);
+        _route = "/";
+        return await Task.FromResult(Handle());
+    }
+
+    private EngineSessionHandle Handle() =>
+        new()
+        {
+            Observe = (options, _) =>
+            {
+                Interlocked.Increment(ref _observed);
+                OnObserve?.Invoke();
+                if (Device)
+                {
+                    Record("observe");
+                    if (!_launched)
                     {
-                        _inits.Add(info);
+                        throw new EngineException("APP_NOT_OPEN", "the app is not open");
+                    }
+                }
+
+                var snapshot = SnapshotOf(Observed());
+                if (
+                    options?.Pixels == true
+                    && Capabilities.HasFlag(EngineCapabilities.Screenshot)
+                    && OnScreenshot is not null
+                )
+                {
+                    snapshot = snapshot with { Pixels = new ObservationPixels(new byte[24], "image/png", 0, 0, 1) };
+                }
+
+                return Task.FromResult(snapshot);
+            },
+            Locate = (expression, call) =>
+            {
+                OnLocate?.Invoke(call.Origin);
+                if (Locate is { } locate)
+                {
+                    return Task.FromResult<IReadOnlyList<SemanticNode>>([.. locate(expression, call.Timeout)]);
+                }
+
+                Interlocked.Increment(ref _observed);
+                OnObserve?.Invoke();
+                if (Device)
+                {
+                    Record("observe");
+                    if (!_launched)
+                    {
+                        throw new EngineException("APP_NOT_OPEN", "the app is not open");
+                    }
+                }
+
+                return Task.FromResult<IReadOnlyList<SemanticNode>>(
+                    ExpressionResolution.ResolveExpression(expression, Observed().Roots)
+                );
+            },
+            Perform =
+                DeclaredKinds().Length == 0
+                    ? null
+                    : (_, _, _) =>
+                    {
+                        Interlocked.Increment(ref _performed);
+                        return Task.CompletedTask;
+                    },
+            Actions = DeclaredKinds().Length == 0 ? null : new EngineActions { Kinds = DeclaredKinds() },
+            PerformAt = Pointer.Count == 0 ? null : (_, _, _) => Task.CompletedTask,
+            PointerActions = Pointer.Count == 0 ? null : new EnginePointerActions { Kinds = [.. Pointer] },
+            Keyboard = new EngineKeyboard
+            {
+                Type = (_, _) =>
+                    Task.FromException(
+                        new EngineException("UNSUPPORTED_CAPABILITY", "keyboard input is not supported by this engine.")
+                    ),
+                Press = (_, _) => Task.CompletedTask,
+            },
+            Screens = Windowless
+                ? new EngineScreens
+                {
+                    List = _ => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
+                    Focus = (_, _) => Task.CompletedTask,
+                    Close = (_, _) => Task.CompletedTask,
+                }
+                : null,
+            Navigate = Capabilities.HasFlag(EngineCapabilities.PinnedApp)
+                ? null
+                : async (options, call) =>
+                {
+                    if (OnNavigate is { } navigate)
+                    {
+                        await navigate().WaitAsync(call.Signal).ConfigureAwait(false);
                     }
 
-                    _workerLog = info.Log;
-                    return Task.CompletedTask;
+                    _route = Routes(options.Url);
                 },
-                Observe = (context, options) =>
-                {
-                    Interlocked.Increment(ref _observed);
-                    OnObserve?.Invoke();
-                    if (Device)
-                    {
-                        Record("observe");
-                        if (!_launched)
-                        {
-                            throw new EngineException("APP_NOT_OPEN", "the app is not open");
-                        }
-                    }
-
-                    var snapshot = SnapshotOf(Observed());
-                    if (
-                        options?.Pixels == true
-                        && Capabilities.HasFlag(EngineCapabilities.Screenshot)
-                        && OnScreenshot is not null
+            OpenApp = Capabilities.HasFlag(EngineCapabilities.PinnedApp)
+                ? (_, call) => LaunchAppAsync(call.Signal)
+                : null,
+            Back = Capabilities.HasFlag(EngineCapabilities.History)
+                ? _ =>
+                    Task.FromException(
+                        new EngineException("UNSUPPORTED_CAPABILITY", "screen.back is not supported by this engine.")
                     )
-                    {
-                        snapshot = snapshot with { Pixels = new ObservationPixels(new byte[24], "image/png", 0, 0, 1) };
-                    }
-
-                    return Task.FromResult(snapshot);
-                },
-                Locate = (expression, context) =>
-                {
-                    OnLocate?.Invoke(context.Origin);
-                    if (Locate is { } locate)
-                    {
-                        return Task.FromResult<IReadOnlyList<SemanticNode>>([
-                            .. locate(expression, context.Timeout ?? TimeSpan.FromDays(1)),
-                        ]);
-                    }
-
-                    Interlocked.Increment(ref _observed);
-                    OnObserve?.Invoke();
-                    if (Device)
-                    {
-                        Record("observe");
-                        if (!_launched)
-                        {
-                            throw new EngineException("APP_NOT_OPEN", "the app is not open");
-                        }
-                    }
-
-                    return Task.FromResult<IReadOnlyList<SemanticNode>>(
-                        ExpressionResolution.ResolveExpression(expression, Observed().Roots)
-                    );
-                },
-                Perform =
-                    DeclaredKinds().Length == 0
-                        ? null
-                        : (nodeRef, action, context) =>
-                        {
-                            Interlocked.Increment(ref _performed);
-                            return Task.CompletedTask;
-                        },
-                Actions = DeclaredKinds().Length == 0 ? null : DeclaredKinds(),
-                PerformAt = Pointer.Count == 0 ? null : (point, action, context) => Task.CompletedTask,
-                PointerActions = Pointer.Count == 0 ? null : [.. Pointer],
-                Keyboard = new EngineKeyboardSpec
-                {
-                    Type = (text, replace, context) =>
+                : null,
+            Restart =
+                (Capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0
+                    ? call => LaunchAppAsync(call.Signal)
+                    : null,
+            Reset =
+                (Capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0
+                    ? _ =>
                         Task.FromException(
                             new EngineException(
                                 "UNSUPPORTED_CAPABILITY",
-                                "keyboard input is not supported by this engine."
+                                "app.clearState is not supported by this engine."
+                            )
+                        )
+                    : null,
+            Storage = Capabilities.HasFlag(EngineCapabilities.State)
+                ? new EngineStorage
+                {
+                    Get = _ =>
+                        Task.FromException<EngineStorageData>(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "capturing a state is not supported by this engine."
                             )
                         ),
-                    Press = (key, context) => Task.CompletedTask,
-                },
-                Screens = Windowless
-                    ? new EngineScreensSpec
-                    {
-                        List = context => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
-                        Activate = (id, context) => Task.CompletedTask,
-                        Close = (id, context) => Task.CompletedTask,
-                    }
-                    : null,
-                Session = new EngineSessionSpec
-                {
-                    // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
-                    Open = Capabilities.HasFlag(EngineCapabilities.PinnedApp)
-                        ? null
-                        : async (url, context) =>
-                        {
-                            if (OnNavigate is { } navigate)
-                            {
-                                await navigate().WaitAsync(context.Signal).ConfigureAwait(false);
-                            }
-
-                            _route = Routes(url);
-                        },
-                    Back = Capabilities.HasFlag(EngineCapabilities.History)
-                        ? context =>
-                            Task.FromException(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "screen.back is not supported by this engine."
-                                )
+                    Set = (_, _) =>
+                        Task.FromException(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "restoring a state is not supported by this engine."
                             )
+                        ),
+                }
+                : null,
+            Artifacts = Capabilities.HasFlag(EngineCapabilities.Screenshot)
+                ? new EngineArtifacts
+                {
+                    Screenshot = (options, call) =>
+                        OnScreenshot is { } screenshot
+                            ? screenshot(options, call)
+                            : Task.FromException<Blob>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "screenshots is not supported by this engine."
+                                )
+                            ),
+                    StartVideo = Capabilities.HasFlag(EngineCapabilities.Video)
+                        ? _ =>
+                        {
+                            Record("startVideo");
+                            _recording = true;
+                            return Task.CompletedTask;
+                        }
                         : null,
-                    Restart =
-                        (Capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0
-                            ? async context =>
+                    StopVideo = Capabilities.HasFlag(EngineCapabilities.Video)
+                        ? _ =>
+                        {
+                            Record("stopVideo");
+                            if (!_recording)
                             {
-                                if (!Device)
-                                {
-                                    throw new EngineException(
-                                        "UNSUPPORTED_CAPABILITY",
-                                        "this engine does not relaunch an app"
-                                    );
-                                }
-
-                                Record("restart");
-                                if (OnRestart is { } restart)
-                                {
-                                    await restart(context.Signal).ConfigureAwait(false);
-                                }
-
-                                _launched = true;
-                                if (RestartLog is { } line)
-                                {
-                                    _workerLog?.Invoke(line);
-                                }
+                                return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
                             }
-                            : null,
-                    Reset =
-                        (Capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0
-                            ? context =>
-                                Task.FromException(
-                                    new EngineException(
-                                        "UNSUPPORTED_CAPABILITY",
-                                        "app.clearState is not supported by this engine."
-                                    )
-                                )
-                            : null,
-                },
-                State = Capabilities.HasFlag(EngineCapabilities.State)
-                    ? new EngineStateSpec
-                    {
-                        Capture = context =>
-                            Task.FromException<EngineStorageData>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "capturing a state is not supported by this engine."
-                                )
-                            ),
-                        Restore = (state, context) =>
-                            Task.FromException(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "restoring a state is not supported by this engine."
-                                )
-                            ),
-                    }
-                    : null,
-                Artifacts = Capabilities.HasFlag(EngineCapabilities.Screenshot)
-                    ? new EngineArtifactsSpec
-                    {
-                        Screenshot = (options, context) =>
-                            OnScreenshot is { } screenshot
-                                ? screenshot(options, context)
-                                : Task.FromException<Blob>(
-                                    new EngineException(
-                                        "UNSUPPORTED_CAPABILITY",
-                                        "screenshots is not supported by this engine."
-                                    )
-                                ),
-                        StartVideo = Capabilities.HasFlag(EngineCapabilities.Video)
-                            ? context =>
-                            {
-                                Record("startVideo");
-                                _recording = true;
-                                return Task.CompletedTask;
-                            }
-                            : null,
-                        StopVideo = Capabilities.HasFlag(EngineCapabilities.Video)
-                            ? context =>
-                            {
-                                Record("stopVideo");
-                                if (!_recording)
-                                {
-                                    return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
-                                }
 
-                                _recording = false;
-                                var directory = Path.Combine(_artifactsDir!, "engine", "video");
-                                Directory.CreateDirectory(directory);
-                                File.WriteAllText(Path.Combine(directory, "fake.webm"), "video");
-                                return Task.FromResult<IReadOnlyList<VideoSegment>>([
-                                    new VideoFile
-                                    {
-                                        Data = Blob.OpenAsBlob(Path.Combine(directory, "fake.webm"), "video/webm"),
-                                        StartedAt = DateTimeOffset.UtcNow.ToString("O"),
-                                    },
-                                ]);
-                            }
-                            : null,
-                    }
-                    : null,
-                StartAttempt = context =>
+                            _recording = false;
+                            var directory = Directory.CreateTempSubdirectory("e2e-fake-video-").FullName;
+                            var file = Path.Combine(directory, "fake.webm");
+                            File.WriteAllText(file, "video");
+                            return Task.FromResult<IReadOnlyList<VideoSegment>>([
+                                new VideoFile
+                                {
+                                    Data = Blob.OpenAsBlob(file, "video/webm"),
+                                    StartedAt = DateTimeOffset.UtcNow.ToString("O"),
+                                },
+                            ]);
+                        }
+                        : null,
+                }
+                : null,
+            Dispose = async _ =>
+            {
+                // The session this stands for was disposed once, however the cleanup endings repeat.
+                if (Interlocked.Exchange(ref _disposedLatch, 1) != 0)
                 {
-                    context.Signal.ThrowIfCancellationRequested();
-                    OnStart?.Invoke();
-                    Interlocked.Increment(ref _started);
-                    _launched = false;
-                    _recording = false;
-                    Volatile.Write(ref _disposedLatch, 0);
-                    _route = "/";
-                    _artifactsDir = context.ArtifactsDir;
-                    return Task.CompletedTask;
-                },
-                EndAttempt = async context =>
+                    return;
+                }
+
+                if (OnDispose is { } dispose)
                 {
-                    // The session this stands for was disposed once, however the cleanup endings repeat.
-                    if (Interlocked.Exchange(ref _disposedLatch, 1) != 0)
-                    {
-                        return;
-                    }
+                    await dispose().ConfigureAwait(false);
+                }
 
-                    if (OnDispose is { } dispose)
-                    {
-                        await dispose().ConfigureAwait(false);
-                    }
+                Interlocked.Increment(ref _disposed);
+            },
+        };
 
-                    Interlocked.Increment(ref _disposed);
-                },
-            }
-        );
+    private async Task LaunchAppAsync(CancellationToken signal)
+    {
+        if (!Device)
+        {
+            throw new EngineException("UNSUPPORTED_CAPABILITY", "this engine does not relaunch an app");
+        }
+
+        Record("restart");
+        if (OnRestart is { } restart)
+        {
+            await restart(signal).ConfigureAwait(false);
+        }
+
+        _launched = true;
+        if (RestartLog is { } line)
+        {
+            _workerLog?.Invoke(line);
+        }
+    }
 
     private string[] DeclaredKinds()
     {

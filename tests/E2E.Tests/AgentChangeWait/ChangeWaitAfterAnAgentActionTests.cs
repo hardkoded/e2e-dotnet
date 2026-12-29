@@ -30,7 +30,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
         RecordedAction first
     )
     {
-        await ChangeWaitFixture.ReplayAndSaveAsync(fake, [first]);
+        await ChangeWaitFixture.ReplayAndSaveAsync(fake.Engine, [first]);
         return (fake.BetweenMs, fake.SawSavedBeforeFollowUp);
     }
 
@@ -47,7 +47,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
         var engine = new TabReplayEngine(initial, observed, popup, counts, loading);
         if (live)
         {
-            await LiveLookAfterAsync(engine, actions => actions.SwitchTabAsync(2));
+            await LiveLookAfterAsync(engine.Engine, actions => actions.SwitchTabAsync(2));
         }
         else
         {
@@ -80,13 +80,16 @@ public sealed class ChangeWaitAfterAnAgentActionTests
                     Summary = "switch to tab 2",
                 }
             );
-            await ChangeWaitFixture.ReplayAndSaveAsync(engine, actions);
+            await ChangeWaitFixture.ReplayAndSaveAsync(engine.Engine, actions);
         }
         return engine.Captures;
     }
 
     /// <summary>Runs one live step that observes, acts once, and observes again; returns the second look (upstream's <c>liveLookAfter</c>).</summary>
-    private static async Task<ExecutorObservation> LiveLookAfterAsync(IEngine engine, Func<IExecutorActions, Task> act)
+    private static async Task<ExecutorObservation> LiveLookAfterAsync(
+        Engine<object> engine,
+        Func<IExecutorActions, Task> act
+    )
     {
         ExecutorObservation? after = null;
         var executor = new TestExecutor("test", async (context, token) =>
@@ -260,7 +263,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
     )
     {
         var after = await LiveLookAfterAsync(
-            new LateRenderingEngine(new Field(Focused: true), action => action is LocatorAction.Press),
+            new LateRenderingEngine(new Field(Focused: true), action => action is LocatorAction.Press).Engine,
             actions => actions.PressAsync(new ExecutorTarget("editor"), key)
         );
         Assert.Contains("Saved", after.Text);
@@ -270,7 +273,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
     public async Task Still_waits_in_a_live_agent_step_for_a_delayed_render_after_a_tap_on_a_button()
     {
         var after = await LiveLookAfterAsync(
-            new LateRenderingEngine(new Field(Focused: true), action => action is LocatorAction.Tap),
+            new LateRenderingEngine(new Field(Focused: true), action => action is LocatorAction.Tap).Engine,
             actions => actions.TapAsync(new ExecutorTarget("save"))
         );
         Assert.Contains("Saved", after.Text);

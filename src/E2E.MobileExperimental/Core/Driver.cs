@@ -325,17 +325,14 @@ internal sealed record Backends
     public required IMobileBackend Apksim { get; init; }
 
     /// <summary>
-    /// Upstream's <c>Backends::default</c>. A backend that is not ported yet, or that needs a Mac on another system, stands in as
-    /// one that says so.
+    /// Upstream's <c>Backends::default</c>. A backend that needs a Mac on another system stands in as one that says so.
     /// </summary>
     public static Backends Default()
     {
         var mac = OperatingSystem.IsMacOS();
         return new Backends
         {
-            IosSim = new Unavailable(
-                mac ? "the iOS simulator backend is not ported yet" : "iOS simulators run on a Mac only"
-            ),
+            IosSim = mac ? new IosSim.IosSimBackend() : new Unavailable("iOS simulators run on a Mac only"),
             IosXctest = mac
                 ? new IosXctest.IosXctestBackend()
                 : new Unavailable("iPhones are driven from a Mac only, since Xcode runs nowhere else"),

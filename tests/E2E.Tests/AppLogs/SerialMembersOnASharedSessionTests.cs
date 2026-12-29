@@ -26,54 +26,63 @@ public sealed class SerialMembersOnASharedSessionTests
     [Fact]
     public async Task Gives_each_member_only_its_own_logs_and_errors_and_keeps_what_happens_between_members_for_the_trace_alone()
     {
-        EngineAttemptContext? started = null;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "logging",
-                Version = "1.0.0",
-                Platform = "custom",
-                Logs = true,
-                Errors = true,
-                Observe = (_, _) =>
-                    Task.FromResult(
-                        new EngineSnapshot(
-                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                            new E2E.Reports.ViewportSize { Width = 1280, Height = 720 }
-                        )
-                    ),
-                StartAttempt = attempt =>
-                {
-                    started = attempt;
-                    attempt.OnEvent?.Invoke(new EngineEvent.Console(E2E.AppLogLevel.Debug, "started"));
-                    attempt.OnEvent?.Invoke(new EngineEvent.System(E2E.AppLogLevel.Warning, "[engine] handle ready"));
-                    return Task.CompletedTask;
-                },
-                Session = new EngineSessionSpec
-                {
-                    Navigate = (options, _) =>
+        Action<EngineEvent>? started = null;
+        var engine = new Engine<object>
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "logging",
+            Version = "1.0.0",
+            Platform = "custom",
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
                     {
-                        var pathname = new Uri(new Uri("http://127.0.0.1:4599"), options.Url).AbsolutePath;
-                        started!.OnEvent?.Invoke(
-                            new EngineEvent.Console(E2E.AppLogLevel.Warning, $"opened {pathname}")
-                        );
-                        started.OnEvent?.Invoke(
-                            new EngineEvent.PageError(
-                                Text: $"failed {pathname}",
-                                Error: new ErrorParts("RangeError", $"failed {pathname}", "")
-                            )
-                        );
-                        return Task.CompletedTask;
-                    },
-                },
-            }
-        );
+                        Open = open =>
+                        {
+                            var emit = open.OnEvent!;
+                            started = emit;
+                            emit(new EngineEvent.Console(E2E.AppLogLevel.Debug, "started"));
+                            emit(new EngineEvent.System(E2E.AppLogLevel.Warning, "[engine] handle ready"));
+                            return Task.FromResult(
+                                new EngineSessionHandle
+                                {
+                                    Logs = true,
+                                    Errors = true,
+                                    Observe = (_, _) =>
+                                        Task.FromResult(
+                                            new EngineSnapshot(
+                                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                                new E2E.Reports.ViewportSize { Width = 1280, Height = 720 }
+                                            )
+                                        ),
+                                    Navigate = (options, _) =>
+                                    {
+                                        var pathname = new Uri(
+                                            new Uri("http://127.0.0.1:4599"),
+                                            options.Url
+                                        ).AbsolutePath;
+                                        emit(new EngineEvent.Console(E2E.AppLogLevel.Warning, $"opened {pathname}"));
+                                        emit(
+                                            new EngineEvent.PageError(
+                                                Text: $"failed {pathname}",
+                                                Error: new ErrorParts("RangeError", $"failed {pathname}", "")
+                                            )
+                                        );
+                                        return Task.CompletedTask;
+                                    },
+                                    Dispose = _ => Task.CompletedTask,
+                                }
+                            );
+                        },
+                        Dispose = _ => Task.CompletedTask,
+                    }
+                ),
+        };
 
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 TestTitle = "serial members",
                 BaseUrl = "http://127.0.0.1:4599",
                 SerialGroup = true,
@@ -87,8 +96,8 @@ public sealed class SerialMembersOnASharedSessionTests
             Assert.Equal(["RangeError: failed /one"], first.Errors);
 
             session.FinishSerialMember("first", "first", null, false, null, CancellationToken.None);
-            started!.OnEvent!.Invoke(new EngineEvent.Console(E2E.AppLogLevel.Warning, "between members"));
-            started.OnEvent!.Invoke(
+            started!.Invoke(new EngineEvent.Console(E2E.AppLogLevel.Warning, "between members"));
+            started.Invoke(
                 new EngineEvent.PageError(
                     Text: "between error",
                     Error: new ErrorParts("TypeError", "between error", "")

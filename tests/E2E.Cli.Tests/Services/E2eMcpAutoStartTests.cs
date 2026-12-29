@@ -87,8 +87,8 @@ public sealed partial class E2eMcpTests
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
                 LoadConfig = path => Task.FromResult(load(path)),
                 LoadEngineConfig = _ => throw new InvalidOperationException("no engine sessions here"),
-                CreateEngineHandle = (_, _) =>
-                    engineOf is null ? fake.Handle : engineOf(Interlocked.Increment(ref created) - 1).Handle,
+                CreateEngineDefinition = (_, _) =>
+                    engineOf is null ? fake.Engine : engineOf(Interlocked.Increment(ref created) - 1).Engine,
                 OnSessionEnd = onSessionEnd,
                 Headed = false,
                 MaxSessions = maxSessions,

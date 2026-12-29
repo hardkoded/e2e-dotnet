@@ -12,10 +12,8 @@ namespace E2E.Tests.AgentChangeWait;
 /// delayed "Saved" status renders once the wait reaches six captures. <see cref="Captures"/> is how many observations the wait took after
 /// the switch, before the Save button ended the flow.
 /// </summary>
-internal sealed class TabReplayEngine : IEngine
+internal sealed class TabReplayEngine
 {
-    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
     private const int DefaultTabs = 3;
 
     private readonly int? _initial;
@@ -55,19 +53,43 @@ internal sealed class TabReplayEngine : IEngine
         }
     }
 
-    public string Platform => "custom";
+    /// <summary>The engine whose handle drives this app.</summary>
+    public Engine<object> Engine => TestEngines.Of("fake", Open, "custom");
 
-    public string Version => "1";
-
-    public string Name => "fake";
-
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.SwitchTab;
-
-    bool IEngine.AddressesScreens => true;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(this));
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
+            Locate = (expression, _) =>
+                Task.FromResult<IReadOnlyList<SemanticNode>>([
+                    .. E2E.LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden),
+                ]),
+            Perform = (reference, _, _) =>
+            {
+                Perform(reference.Id);
+                return Task.CompletedTask;
+            },
+            Actions = new EngineActions
+            {
+                Kinds =
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+            Screens = new EngineScreens
+            {
+                List = _ => Task.FromResult(Screens()),
+                Focus = (_, _) =>
+                {
+                    Activate();
+                    return Task.CompletedTask;
+                },
+                Close = (_, _) => Task.CompletedTask,
+            },
+        };
 
     private int TabCount =>
         _counts is not null && _captures - 1 >= 0 && _captures - 1 < _counts.Count
@@ -121,11 +143,11 @@ internal sealed class TabReplayEngine : IEngine
         }
     }
 
-    private void Perform(SemanticNode node)
+    private void Perform(string nodeId)
     {
         lock (_gate)
         {
-            if (node.Ref.Id == "save")
+            if (nodeId == "save")
             {
                 _done = true;
             }
@@ -142,50 +164,4 @@ internal sealed class TabReplayEngine : IEngine
 
     private static IReadOnlyList<EngineScreen> Screens() =>
         [.. new[] { "one", "two", "three" }.Select((id, index) => new EngineScreen(id, id, index == 0, index == 0))];
-
-    private sealed class Session(TabReplayEngine owner) : IEngineSession
-    {
-        public string Route => LateRenderingEngine.EditorRoute;
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken).ConfigureAwait(false),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(owner.Observe());
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
-            owner.Perform(node);
-            return Task.CompletedTask;
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<IReadOnlyList<EngineScreen>> ScreensAsync(
-            OperationContext context,
-            CancellationToken cancellationToken
-        ) => Task.FromResult(Screens());
-
-        public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
-        {
-            owner.Activate();
-            return Task.CompletedTask;
-        }
-
-        public Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
 }

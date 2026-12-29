@@ -23,7 +23,7 @@ internal sealed class SessionContext : ISessionContext, IAsyncDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 TestTitle = "session context",
                 CacheEnabled = false,
                 CacheMode = CacheMode.Off,

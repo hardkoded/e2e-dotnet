@@ -34,6 +34,12 @@ public sealed record EngineSessionOptions
     /// session share this one.
     /// </summary>
     public PendingErrors? Pending { get; init; }
+
+    /// <summary>
+    /// .NET-only: hears the facts the handle's <see cref="EngineSessionHandle.Info"/> reports, so the harness can keep them with the
+    /// attempt's environment as upstream's <c>createHandleSession</c> keeps them in one place. Null drops them.
+    /// </summary>
+    internal Action<IReadOnlyDictionary<string, string>>? OnEnvironment { get; init; }
 }
 
 /// <summary>
@@ -359,6 +365,8 @@ public static class EngineSessionFactory
             }
         }
 
+        private readonly Action<IReadOnlyDictionary<string, string>>? _onEnvironment;
+
         internal EngineSession(EngineSessionOptions options, TimeProvider clock)
         {
             _engine = options.Engine;
@@ -369,6 +377,7 @@ public static class EngineSessionFactory
             _artifactsDir = options.ArtifactsDir;
             _redact = options.Redact;
             _clock = clock;
+            _onEnvironment = options.OnEnvironment;
             Verbs = DeclaredVerbs(_engine);
             Actions = new HashSet<string>(_engine?.Actions?.Kinds ?? [], StringComparer.Ordinal);
             PointerActions = new HashSet<string>(_engine?.PointerActions?.Kinds ?? [], StringComparer.Ordinal);
@@ -1123,6 +1132,7 @@ public static class EngineSessionFactory
                     )
                     .ConfigureAwait(false);
                 Environment.Push(facts);
+                _onEnvironment?.Invoke(facts);
             }
             catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
             {

@@ -28,7 +28,7 @@ internal sealed class PolicySession : IAsyncDisposable
             {
                 LocateConfig = _ => Path.Combine(_dir, "e2e.config.json"),
                 LoadConfig = _ => Task.FromResult(E2EConfig.Parse(config, _dir)),
-                CreateEngineHandle = (_, _) => engine.Handle,
+                CreateEngineDefinition = (_, _) => engine.Engine,
                 Log = (_, _) => { },
             }
         );

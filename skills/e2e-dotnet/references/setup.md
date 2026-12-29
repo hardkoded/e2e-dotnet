@@ -165,7 +165,9 @@ framework owns both).
   `INVALID_APP_URL`.
 - Defaults worth knowing: `timeout` 120000 per test, `launchTimeout` 60000,
   `actionTimeout` 30000, `expect.timeout` 5000 (older spelling
-  `assertionTimeout`), `retries` 0. Every
+  `assertionTimeout`), `expect.poll.intervals` `[100, 250, 500, 1000]` for the
+  pauses between `Expect.Poll` reads (a call's own `Intervals` wins),
+  `retries` 0. Every
   timeout is at most 2147483647 ms, else `INVALID_CONFIG`. `retries` is
   checked but not used: retries come from NUnit `[Retry]`.
 - `cache` is `read-write` by default; CI demotes it to `read-only`.
@@ -321,7 +323,7 @@ protected override IEngineDefinition? CreateEngineDefinition() => WebEngine.Crea
 });
 ```
 
-`CreateEngineDefinition()` takes any `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`; override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is. A web engine a fixture builds starts and ends with each attempt.
+A target engine, or one passed to `Launch.LaunchAsync` or `Launch.Prepare`, whose `Name`, `Version` or `Platform` is blank, or whose `AppIdentity` is null, is refused (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch). `CreateEngineDefinition()` takes any `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`; override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is. A web engine a fixture builds starts and ends with each attempt.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
 `Touchscreen = true` emulates a touchscreen on Chromium (touch taps and

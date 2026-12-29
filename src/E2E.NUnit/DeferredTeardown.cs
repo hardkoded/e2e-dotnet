@@ -107,23 +107,30 @@ public abstract partial class E2ETest
             foreach (var method in level)
             {
                 var timedOut = CancellationToken.None;
+                var polls = new PollScope("the afterEach hook");
                 try
                 {
                     using var hookBudget = session.EnterHookBudget(CancellationToken.None, out timedOut);
-                    var invoked = method.Invoke(method.IsStatic ? null : state.Fixture, null);
-                    Task awaiting = invoked switch
-                    {
-                        Task task => task,
-                        ValueTask valueTask => valueTask.AsTask(),
-                        _ => Task.CompletedTask,
-                    };
-                    await awaiting.WaitAsync(timedOut).ConfigureAwait(false);
+                    await PollScopes
+                        .RunInPollScope(polls, async () =>
+                        {
+                            var invoked = method.Invoke(method.IsStatic ? null : state.Fixture, null);
+                            Task awaiting = invoked switch
+                            {
+                                Task task => task,
+                                ValueTask valueTask => valueTask.AsTask(),
+                                _ => Task.CompletedTask,
+                            };
+                            await awaiting.WaitAsync(timedOut).ConfigureAwait(false);
+                        })
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                     when (timedOut.IsCancellationRequested
                         && (ex is OperationCanceledException || ex is E2EException { Code: "CANCELLED" })
                     )
                 {
+                    _ = polls.Close();
                     errors.Add(
                         new TeardownFailure(new TestException("TEST_TIMEOUT", $"{method.Name} timed out"), "afterEach")
                     );
@@ -133,7 +140,14 @@ public abstract partial class E2ETest
                 catch (Exception ex)
 #pragma warning restore CA1031
                 {
+                    _ = polls.Close();
                     errors.Add(new TeardownFailure(AsTeardownError(Unwrap(ex)), "afterEach"));
+                    break;
+                }
+
+                if (polls.Close() is { } notAwaited)
+                {
+                    errors.Add(new TeardownFailure(notAwaited, "afterEach"));
                     break;
                 }
             }

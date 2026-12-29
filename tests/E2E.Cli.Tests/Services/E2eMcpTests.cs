@@ -89,7 +89,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 _dir,
                 _ => null
             )
-            .WithTarget("fake", new FakeEngine().Handle)
+            .WithTarget("fake", new FakeEngine().Engine)
             .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
             .WithSecretProvider("apiKey", _ => Task.FromResult("api-key-value-1"))
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
@@ -194,7 +194,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         var config = E2EConfig.Parse(json.ToJsonString(), _dir, _ => null);
         foreach (var target in targets)
         {
-            config = config.WithTarget(target.Name, new FakeEngine().Handle);
+            config = config.WithTarget(target.Name, new FakeEngine().Engine);
         }
 
         foreach (var (name, service) in services)
@@ -727,7 +727,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
         if (held)
         {
-            config = config.WithTarget("independent", new FakeEngine().Handle);
+            config = config.WithTarget("independent", new FakeEngine().Engine);
         }
 
         var alpha = Logged("alpha", failing);
@@ -803,7 +803,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
                 LoadConfig = path => Task.FromResult(load(path)),
                 LoadEngineConfig = _ => throw new InvalidOperationException("no engine sessions here"),
-                CreateEngineHandle = (_, _) => fake.Handle,
+                CreateEngineDefinition = (_, _) => fake.Engine,
                 Headed = false,
                 MaxSessions = 2,
                 Idle = SessionHost.SessionIdle,

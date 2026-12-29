@@ -52,15 +52,13 @@ internal static class CounterPage
         return new ModelResponse
         {
             ToolCalls = calls
-                .Select(
-                    (call, index) =>
-                        new ModelToolCall
-                        {
-                            Id = "call_" + index.ToString(CultureInfo.InvariantCulture),
-                            Name = call.ToolCalls[0].Name,
-                            Arguments = call.ToolCalls[0].Arguments,
-                        }
-                )
+                .Select(call => new ModelToolCall
+                {
+                    // The call keeps its own id: the loop guard keeps what a result said by id.
+                    Id = call.ToolCalls[0].Id,
+                    Name = call.ToolCalls[0].Name,
+                    Arguments = call.ToolCalls[0].Arguments,
+                })
                 .ToList(),
         };
     }

@@ -43,6 +43,7 @@ session from a shell without an MCP client. Differences from the TypeScript
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |
 | Driving a browser, device, or Mac app from plain code, or from a test runner with no adapter (`Launch`) | `host` | [references/host.md](references/host.md) |
 | Testing an iOS or Android app (`MobileEngine`, `Device` context members, `MobileContext`, hosted devices; parallel `MobileAppTest` fixtures on `MobileOptions.Devices` lease one device each and swap a held device for the next free pool entry) | `mobile` | [references/mobile.md](references/mobile.md) |
+| Testing an iOS or Android app with the experimental managed engine (`E2E.MobileExperimental`, `E2E.MobileExperimental.NUnit`/`.XUnit.V3`/`.TUnit` `MobileAppTest`; no daemon, no Rust) | `mobile` (Mobile experimental section) | [references/mobile.md](references/mobile.md#mobile-experimental-e2emobileexperimental) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
@@ -55,7 +56,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written; what a reporter or test filter prints is redacted too, as an `OutputEvent` with no `Target`; `Reporter.OnSummaryAsync` runs last with every reporter's summary rows, and what it prints is redacted and stays on its stream, so a reporter can print a document to stdout), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written; what a reporter or test filter prints is redacted too, as an `OutputEvent` with no `Target`, as is the `reporter "…" threw` line; what a hook prints, what a reporter's timer or task prints after the run, and the warning for a failed hook are redacted and not told; `Reporter.OnSummaryAsync` runs last with every reporter's summary rows, and what it prints is redacted and stays on its stream, so a reporter can print a document to stdout), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -64,7 +65,10 @@ judgments), `features/project-tools`, `features/custom-executors`,
 Writing your own engine (`reference/engine`): a session is built over the
 `EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes
 that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
-with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
+with `EngineHandleBridge.ToSessionHandle`. A target or a launch refuses an
+engine whose `Name`, `Version`, or `Platform` is blank, or whose `AppIdentity` is
+null (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch).
+`EngineArtifacts.Screenshot` returns
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
@@ -153,12 +157,16 @@ of either cancels the other, is a run error, and no test runs.
 
 ## Rules
 
-- **Several targets:** a test class names its own by overriding `TargetName`.
-  A setup test and the tests that restore its session run on the same target,
-  or a selecting run fails with `COLLECTION_ERROR`. A run fixture
-  (`E2ERunFixture`) reads the target from an instance it builds, so keep the
-  constructor to no arguments or only interfaces (topic `writing-tests`, "Scope
-  a test to targets").
+- **Several targets:** a test class names its own by overriding `TargetName`,
+  or gets it from a constructor argument the framework passes it (NUnit's
+  `[TestFixture(...)]`/`[TestFixtureSource]`, TUnit's `[Arguments]` and data
+  sources, or the type a generic class was closed with), which runs the class
+  once per target. A setup test and the tests that restore its session run on
+  the same target, or a selecting run fails with `COLLECTION_ERROR`. Each
+  attempt's result row and artifact directory name its target, so a test on two
+  targets keeps two rows and two directories; a test left out on every target
+  has one skipped row per target (topic `writing-tests`, "Scope a test to
+  targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
@@ -235,7 +243,7 @@ of either cancels the other, is a run error, and no test runs.
   emulator or device, or a leased device whose `IDeviceProvider.Storage` is set) `GetAsync()` reads the app's persisted data and `SetAsync` replaces
   it, so `[E2ESetup]` and `[E2ESession]` work there (topic `mobile`, "Session storage"); a physical iOS device, a remote daemon, an attached
   session, and a provider without `Storage` fail with `UNSUPPORTED_CAPABILITY`.
-- **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` quits it and launches it again on the same data. `ElectronAppOpenOptions` also takes `LaunchArguments`, `Env` and `Cwd`, added to the target's for that one launch (the next launch uses the target's defaults); a running app refuses them without `Restart` with `INVALID_ARGUMENT`. A window whose page URL is already known and differs from `about:blank` is confirmed against `Target.getTargetInfo`; a window whose page URL is still blank is not checked, and a launch that fails before it opens keeps the last stderr line in its failure (only its length when it has no newline and another process still holds stderr open). On Electron, `FillAsync` on an element inside a `contenteditable` editor marked `aria-readonly="true"` fails with `it is read-only`.
+- **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` quits it and launches it again on the same data. `ElectronAppOpenOptions` also takes `LaunchArguments`, `Env` and `Cwd`, added to the target's for that one launch (the next launch uses the target's defaults); a running app refuses them without `Restart` with `INVALID_ARGUMENT`. A window that reads `about:blank` counts as loaded only once `Target.getTargetInfo` names that address too. A launch whose engine cannot attach to the app's windows fails at once with `ENGINE_FAILURE` (`could not attach to the app's windows: ...`), unless the window or app closed, which the app's quit reports. A launch that fails before it opens keeps the last stderr line in its failure (only its length when it has no newline and another process still holds stderr open). On Electron, `FillAsync` on an element inside a `contenteditable` editor marked `aria-readonly="true"` fails with `it is read-only`.
 - **Recording a span:** `Screen.StartRecordingAsync()` and `Screen.StopRecordingAsync()` record one span as video, with the test's `video` off. A stop fails with `ACTION_FAILED` when nothing was shown while recording.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. `Redirected` is true when at least one redirect hop was followed, even when a redirect loop returns to the requested URL. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. A `CancellationSignal` gives a cancel a reason: the aborted call's `InnerException` holds it by identity, and e2e's failure text and reports omit it (`APIRequestError.ToString()` can still show it). `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
@@ -290,8 +298,10 @@ of either cancels the other, is a run error, and no test runs.
   `Mouse`, whichever tab is active.
   A tab whose renderer crashed fails reads, actions, and input at once with
   "the page crashed" (`ACTION_MAY_HAVE_COMMITTED` for an interrupted input)
-  until `Screen.NavigateAsync()` or `ReloadAsync()`, which give it a new page:
-  history and session storage start empty, and back and forward fail before it.
+  until `Screen.NavigateAsync()` or `ReloadAsync()`, or on Chromium back or
+  forward. They give it a new page with the tab's history, but empty session
+  storage and no `history.state`. A crashed
+  cross-site iframe counts as a crashed tab: reload the page, not the frame.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes
@@ -321,7 +331,8 @@ of either cancels the other, is a run error, and no test runs.
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
-  its todo in its arrange block.
+  its todo in its arrange block. The exception is a state held between a
+  desktop `Mouse.DownAsync()` and `Mouse.UpAsync()`, such as a drag preview.
 - **Test isolation:** each test owns its starting state. Clean up shared
   server data in the framework's teardown, never at the end of a test body,
   and never chain tests across shared state.

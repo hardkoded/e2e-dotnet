@@ -7,7 +7,7 @@ using E2E.Tests.Core;
 
 namespace E2E.Tests.RunnerLifecycle;
 
-/// <summary>Upstream: packages/e2e/tests/integration/runner-lifecycle.test.ts, describe('runner lifecycle'). Partial: only the max-failures and repeat-each <c>it</c>s are ported here. The max-failures one leaves out its <c>onEvent</c> <c>run-stopped</c> check (the in-memory run has no events); both throw a <see cref="ConfigurationException"/> for an invalid count, where upstream reports a run error with exit code 2. The repeat-each one leaves out <c>--last-failed</c>, which the in-memory run does not port.</summary>
+/// <summary>Upstream: packages/e2e/tests/integration/runner-lifecycle.test.ts, describe('runner lifecycle'). Partial: the max-failures and repeat-each <c>it</c>s are ported here, and the serial-retry one ("counts a serial member executed when its body ran in an earlier group attempt"). The max-failures one leaves out its <c>onEvent</c> <c>run-stopped</c> check (the in-memory run has no events); both throw a <see cref="ConfigurationException"/> for an invalid count, where upstream reports a run error with exit code 2. The repeat-each one leaves out <c>--last-failed</c>, which the in-memory run does not port.</summary>
 public sealed class RunnerLifecycleTests
 {
     [Fact]
@@ -56,8 +56,8 @@ public sealed class RunnerLifecycleTests
                 results.Select(result => (result.TitlePath[^1], result.Repeat, result.Status)).ToList()
             );
             Assert.Equal(6, results.Select(result => result.Id).Distinct().Count());
-            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady"), results[0].Id);
-            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", repeat: 1), results[1].Id);
+            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", "web"), results[0].Id);
+            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", "web", repeat: 1), results[1].Id);
             var paths = results[4]
                 .Attempts[0]
                 .Artifacts.Where(artifact => artifact.Path is not null)
@@ -134,6 +134,59 @@ public sealed class RunnerLifecycleTests
             );
             Assert.Equal("INVALID_CONFIG", invalid.Code);
             Assert.Equal("maxFailures must be a positive safe integer, got 0", invalid.Message);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    // Upstream: runner-lifecycle.test.ts, describe('runner lifecycle'), "counts a serial member executed when its body ran in an earlier group
+    // attempt": a serial group with one retry, whose first member breaks on the retry and whose second breaks first, so the retry's second member
+    // skips and names the test that failed before it.
+    [Fact]
+    public async Task Counts_a_serial_member_executed_when_its_body_ran_in_an_earlier_group_attempt()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var scope = new InMemoryScope([], [], "wizard") { Serial = true };
+            var step1Runs = 0;
+            InMemoryTest[] tests = [new("step 1 breaks on the retry", _ =>
+                {
+                    step1Runs++;
+                    return step1Runs == 2
+                        ? throw new TestException("ASSERTION_FAILED", "step 1 broke")
+                        : Task.CompletedTask;
+                }) { Scopes = [scope] }, new("step 2 breaks first", _ => step1Runs == 1 ? throw new TestException("ASSERTION_FAILED", "step 2 broke") : Task.CompletedTask) { Scopes = [scope] }];
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    Config = """{ "cache": { "mode": "off" }, "retries": 1 }""",
+                    Tests = tests,
+                }
+            );
+
+            var group = Assert.Single(outcome.Report.Run.SerialGroups);
+            Assert.Equal(2, group.Attempts.Count);
+            Assert.Equal(
+                [AttemptStatus.Passed, AttemptStatus.Failed],
+                group.Attempts[0].Members.Select(member => member.Status)
+            );
+            Assert.Equal(
+                [AttemptStatus.Failed, AttemptStatus.Skipped],
+                group.Attempts[1].Members.Select(member => member.Status)
+            );
+            var step2 = RunProject.ResultByTitle(outcome, "step 2 breaks first");
+            Assert.Equal(E2E.Reports.ResultStatus.Skipped, step2.Status);
+            Assert.Equal(SkipCause.SerialPredecessorFailed, step2.Skip!.Cause);
+            Assert.Equal("\"step 1 breaks on the retry\" failed in this group attempt", step2.Skip!.Reason);
+            Assert.Equal(2, outcome.Report.Run.Summary.Selected);
+            Assert.Equal(2, outcome.Report.Run.Summary.Executed);
+            Assert.Equal(1, outcome.Report.Run.Summary.Failed);
+            Assert.Equal(1, outcome.Report.Run.Summary.Skipped);
         }
         finally
         {

@@ -124,7 +124,7 @@ Every action on a node pins its ref to the capture that issued it, so a ref a ne
 - After a gesture that can leave the screen scrolling (a swipe, `Screen.ScrollUntilVisibleAsync()`, `ScrollIntoViewAsync()` when it scrolled, or a `position` tap, click, or locator screenshot that scrolled its target into view), the next action on a control runs the same check for up to about 2 seconds. `ScrollToAsync()` does not trigger it.
 - Live agent steps skip these waits and use `MobileOptions.Settle` instead. Replayed actions use the same waits as test actions.
 
-Test steps don't settle, except `Screen.BackAsync` and `scrollIntoView` drags. `Expect` verifies the other steps, and the waits above handle controls that are still arriving. A screen swipe in a test waits out the remaining `TransitionMilliseconds` budget, and so does a test's `TapAt`, `DoubleTapAt`, or point-to-point swipe chosen blind, with no screen read since the last action. `Screen.Keyboard.IsShownAsync()` doesn't count as a read, and point actions don't compare layouts. Inside `Screen.ScrollUntilVisibleAsync()`, repeat swipes cap that wait at 500 ms. A replayed `scroll_to({ text })` uses the same cap once a complete screen read shows a new page of content; a small change, such as one line, does not count. Swipes on a specific list and later taps still use `TransitionMilliseconds`. The live agent's actions settle first, because it reads the screen right after acting. Replayed actions use the same `TransitionMilliseconds` waits as test actions. `Screen.BackAsync` settles too, as `MobileOptions.Settle` says. The engine tells the two apart by the `OperationContext` of the call (`OperationContext.Test` or `OperationContext.Agent`). `ActionOrigin` is obsolete and goes in the next release. On iOS, a test's `focus` can wait for the remaining transition time while focus settles, including on the same text field when it has not moved, and a field already focused is not tapped again, so the caret stays.
+Test steps don't settle, except `Screen.BackAsync` and `scrollIntoView` drags. `Expect` verifies the other steps, and the waits above handle controls that are still arriving. A screen swipe in a test waits out the remaining `TransitionMilliseconds` budget, and so does a test's `TapAt`, `DoubleTapAt`, or point-to-point swipe chosen blind, with no screen read since the last action. `Screen.Keyboard.IsShownAsync()` doesn't count as a read, and point actions don't compare layouts. Inside `Screen.ScrollUntilVisibleAsync()`, repeat swipes cap that wait at 500 ms. A replayed `scroll_to({ text })` uses the same cap once a complete screen read shows a new page of content; a small change, such as one line, does not count. Swipes on a specific list and later taps still use `TransitionMilliseconds`. The agent's actions settle first, because it reads the screen right after acting. Replayed actions use the same `TransitionMilliseconds` waits as test actions. `Screen.BackAsync` settles too, as `MobileOptions.Settle` says. The engine tells the two apart by the `OperationContext` of the call (`OperationContext.Test` or `OperationContext.Agent`). `ActionOrigin` is obsolete and goes in the next release. On iOS, a test's `focus` can wait for the remaining transition time while focus settles, including on the same text field when it has not moved, and a field already focused is not tapped again, so the caret stays.
 
 `FillAsync` and `ClearAsync` read the field again before typing. A field the fresh capture no longer lists, a changed input purpose or secure, disabled, or hidden state, or an incomplete capture fails with a retryable `NODE_STALE` before anything is typed, and the locator resolves it again. A node that cannot take text fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -165,7 +165,7 @@ var mobileData = new AgentTool(
 
 - Pass every device engine the config declares, as with `MobileTools.Create`. Outside an attempt it throws `INVALID_STATE`, and so it does when several attempts run in one worker.
 - Spread `Selection.ToArgs(...)` into a call so it reaches the worker's device even before the session has an app open, as the engine's own calls do.
-- Client calls are not steps: the report shows the tool call, not what the client did, and a cache replay runs a `mutates: true` tool live.
+- Client calls are not steps: the report shows the tool call, not what the client did, and a cache replay stops at a `mutates: true` tool and hands off to the agent.
 - Client calls skip e2e's guards, as with `UnstableRaw`. A snapshot or screenshot a tool returns is not redacted or masked, even after a secret fill, nothing waits for the screen to settle after a call, and a tool whose calls change the device must declare `mutates: true`.
 - Like `UnstableRaw`, it can change in any release.
 
@@ -393,7 +393,7 @@ public async Task Opens_Settings_in_French()
 }
 ```
 
-- The whole device changes, so every app on it shows the new language. The locale is a BCP 47 tag of a language, an optional script, and an optional region: `"fr-FR"`, `"ja"`, `"zh-Hans-CN"`. e2e writes it in canonical case, so `"fr-fr"` is `"fr-FR"`. Any other value, such as `"en_US"` or a tag with a variant or an extension, is `INVALID_ARGUMENT`, before any device command.
+- The whole device changes, so every app on it shows the new language. The locale is a BCP 47 tag of a language, an optional script, and an optional region: `"fr-FR"`, `"ja"`, `"zh-Hans-CN"`. e2e writes it in canonical form, so `"fr-fr"` is `"fr-FR"`, and a retired code becomes its replacement: `"iw-IL"` is `"he-IL"` and `"eng-US"` is `"en-US"`. Any other value, such as `"en_US"` or a tag with a variant or an extension, is `INVALID_ARGUMENT`, before any device command.
 - On an iOS simulator it sets `AppleLanguages` and `AppleLocale`. On Android 8.0 or newer it sets the system locale list. A physical iPhone or iPad, Android older than 8.0, or a device a provider drives through a backend that can't change the locale is `UNSUPPORTED_CAPABILITY`.
 - An iOS app reads the locale when it launches, so call `SetLocaleAsync` before `App.OpenAsync()`, or open the app again with `Restart = true`. Android applies it to running apps at once.
 - When the test ends, e2e puts back the locale the device had before the test's first `SetLocaleAsync`, or resets it when there was none. The members of a serial group share one attempt, so there it's put back when the group ends.
@@ -443,7 +443,7 @@ App = new MobileAppDeclaration
 
 | Role | iOS | Android |
 | --- | --- | --- |
-| `button` | `Button` | `Button`, `ImageButton`, `MaterialButton` |
+| `button` | `Button`, `PopUpButton` (a SwiftUI `Menu`) | `Button`, `ImageButton`, `MaterialButton` |
 | `link` | `Link` | React Native's `role="link"`, see below |
 | `textbox` | `TextField`, `SearchField`, `TextView`, `EditText`, `SecureTextField` | `EditText`, `AutoCompleteTextView`, `TextInputEditText`, `SearchView` |
 | `combobox` | | `Spinner` |
@@ -470,6 +470,8 @@ App = new MobileAppDeclaration
 | `dialog` | `Dialog`, `Sheet`, `ActionSheet` | |
 | `navigation` | `NavigationBar` | |
 | `group` | | `ScrollView`, `ViewGroup`, `View`, `ComposeView`, `ViewFactoryHolder`, `CardView`, and any other `*Layout` |
+
+A tap on a SwiftUI `Menu` presses the unnamed button inside it, which has the role `group`. On iOS 26, agent-device refuses that press for some menus, and the tap fails with `ACTION_FAILED`.
 
 React Native writes a role the platform has no type for into the accessibility value on iOS (`checkbox, unchecked`) and into the role description on Android (`Tab List`). A node with one of these descriptions takes the role in place of its type's. The description and the role it gives: `alert` is `alert`, `checkbox` is `checkbox`, `combo box` is `combobox`, `menu` is `menu`, `menu bar` is `menubar`, `menu item` is `menuitem`, `progress bar` is `progressbar`, `radio button` is `radio`, `radio group` is `radiogroup`, `scroll bar` is `scrollbar`, `spin button` is `spinbutton`, `switch` is `switch`, `tab` is `tab`, `tab list` is `tablist`, `timer` is `timer`, and `tool bar` is `toolbar`. Match the role, not the description: `GetByRole("radio")` finds a `radio button`. On Android a node flagged as a heading is a `heading` even when its description says `checkbox`; on iOS the description in the value wins over the type. On iOS only an `Other` carries one, and the state words after the role set `checked` and `expanded` (`checked`, `unchecked`, `expanded`, `collapsed`). `mixed` and `busy` set no state and stay in the value, so `checkbox, busy, checked, ready` has the value `busy, ready`; the rest after the state words is the node's value.
 

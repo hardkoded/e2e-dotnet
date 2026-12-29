@@ -284,7 +284,7 @@ public sealed class SnapshotProjectionTests
     }
 
     [Fact]
-    public void Maps_tab_bar_and_segmented_control_buttons_including_inside_Other_wrappers_to_tabs_and_keeps_other_buttons_as_buttons()
+    public void Maps_tab_bar_and_segmented_control_buttons_including_inside_Other_wrappers_and_the_cells_of_a_floating_tab_bar_to_tabs_and_keeps_other_buttons_and_cells_as_they_are()
     {
         var projected = Project([
             new("Application") { Depth = 0, Label = "Rechka" },
@@ -303,6 +303,14 @@ public sealed class SnapshotProjectionTests
             new("Button") { Depth = 2, Label = "Share" },
             new("Other") { Depth = 1 },
             new("Button") { Depth = 2, Label = "Save" },
+            new("Other") { Depth = 1, Subrole = "_UIFloatingTabBar" },
+            new("Cell")
+            {
+                Depth = 2,
+                Subrole = "_UIFloatingTabBarItemCell",
+                Label = "Library",
+            },
+            new("Cell") { Depth = 1, Label = "Row" },
         ]);
         Assert.Equal(
             [
@@ -317,6 +325,9 @@ public sealed class SnapshotProjectionTests
                 "button",
                 "other",
                 "button",
+                "tablist",
+                "tab",
+                "listitem",
             ],
             projected.Index.Select(entry => entry.Node.Role)
         );

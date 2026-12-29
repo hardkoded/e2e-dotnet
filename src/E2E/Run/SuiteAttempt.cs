@@ -88,7 +88,8 @@ internal sealed record SuiteAttemptContext(
     ISuiteAttemptHost Host,
     TimeSpan CleanupTimeout,
     TimeSpan AssertionTimeout,
-    PassOptions ToPass
+    PassOptions ToPass,
+    IReadOnlyList<TimeSpan> PollIntervals
 );
 
 /// <summary>
@@ -212,6 +213,7 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             budget,
             context.AssertionTimeout,
             context.ToPass,
+            context.PollIntervals,
             error =>
             {
                 lock (retryMessages)

@@ -8,9 +8,8 @@ using E2E.Reports;
 namespace E2E.Tests.OpenHostLifecycle;
 
 /// <summary>
-/// An engine handle that counts its attempts and runs a hook at each end of one. Upstream's <c>createFakeEngine</c> (<c>tests/helpers/fake-engine.ts</c>)
-/// with its <c>onStartAttempt(context, index)</c>, <c>onEndAttempt</c> and <c>onDispose</c> options and the <c>attemptsStarted</c>, <c>attemptsEnded</c>
-/// and <c>disposes</c> of its <c>stats()</c>. A handle, because only a handle has an <c>EndAttempt</c> that runs after a start that threw.
+/// An engine that counts its attempts and runs a hook at each end of one. Upstream's <c>createFakeEngine</c> (<c>tests/helpers/fake-engine.ts</c>)
+/// with its <c>onOpen</c>, <c>onClose</c> and <c>onDispose</c> options and its <c>opens</c>, <c>closes</c> and <c>disposes</c> of its <c>stats()</c>.
 /// </summary>
 internal sealed class LaunchFailureEngine
 {
@@ -22,46 +21,92 @@ internal sealed class LaunchFailureEngine
     public LaunchFailureEngine(
         Func<int, Task>? onStartAttempt = null,
         Func<Task>? onEndAttempt = null,
-        Func<Task>? onDispose = null,
-        bool withInit = false
+        Func<Task>? onDispose = null
     ) =>
-        Handle = EngineManifest.DefineEngine(
-            Toy(spec =>
-                spec with
-                {
-                    Init = withInit ? _ => Task.CompletedTask : null,
-                    StartAttempt = async _ =>
+        Engine = new Engine<object>
+        {
+            Name = "toy",
+            Version = "1.0.0",
+            Platform = "toy",
+            AppIdentity = (_, _) => "test-app",
+            // The finish runs after the last worker is gone, as the old engine's Finish hook did.
+            Prepare = _ =>
+                Task.FromResult(
+                    new EnginePrepareResult<object>
                     {
-                        var index = Interlocked.Increment(ref _started) - 1;
-                        if (onStartAttempt is not null)
+                        Dispose = _ =>
                         {
-                            await onStartAttempt(index).ConfigureAwait(false);
-                        }
-                    },
-                    EndAttempt = async _ =>
+                            Interlocked.Increment(ref _finishes);
+                            return Task.CompletedTask;
+                        },
+                    }
+                ),
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
                     {
-                        Interlocked.Increment(ref _ended);
-                        if (onEndAttempt is not null)
+                        Open = async open =>
                         {
-                            await onEndAttempt().ConfigureAwait(false);
-                        }
-                    },
-                    Dispose = async _ =>
-                    {
-                        Interlocked.Increment(ref _disposes);
-                        if (onDispose is not null)
+                            var index = Interlocked.Increment(ref _started) - 1;
+                            try
+                            {
+                                if (onStartAttempt is not null)
+                                {
+                                    await onStartAttempt(index).ConfigureAwait(false);
+                                }
+                            }
+                            catch (Exception cause)
+                            {
+                                // A failed open ends what it acquired, as the fake's open disposes the handle it was building.
+                                Exception? ending = null;
+                                try
+                                {
+                                    Interlocked.Increment(ref _ended);
+                                    if (onEndAttempt is not null)
+                                    {
+                                        await onEndAttempt().ConfigureAwait(false);
+                                    }
+                                }
+                                catch (Exception endCause)
+                                {
+                                    ending = endCause;
+                                }
+
+                                if (ending is not null)
+                                {
+                                    throw new AggregateException(cause, ending);
+                                }
+
+                                throw;
+                            }
+
+                            return new EngineSessionHandle
+                            {
+                                Observe = (_, _) =>
+                                    Task.FromResult(
+                                        new EngineSnapshot(RootNode, new ViewportSize { Width = 1280, Height = 720 })
+                                    ),
+                                Dispose = async _ =>
+                                {
+                                    Interlocked.Increment(ref _ended);
+                                    if (onEndAttempt is not null)
+                                    {
+                                        await onEndAttempt().ConfigureAwait(false);
+                                    }
+                                },
+                            };
+                        },
+                        Dispose = async _ =>
                         {
-                            await onDispose().ConfigureAwait(false);
-                        }
-                    },
-                    Finish = _ =>
-                    {
-                        Interlocked.Increment(ref _finishes);
-                        return Task.CompletedTask;
-                    },
-                }
-            )
-        );
+                            Interlocked.Increment(ref _disposes);
+                            if (onDispose is not null)
+                            {
+                                await onDispose().ConfigureAwait(false);
+                            }
+                        },
+                    }
+                ),
+        };
 
     /// <summary>Upstream's <c>toy</c> root: a root with a Save and a Cancel button (<c>engine-protocol.test.ts</c>'s <c>ROOT</c>, removed with the protocol, #3246).</summary>
     private static readonly SemanticNode RootNode = new(
@@ -74,21 +119,8 @@ internal sealed class LaunchFailureEngine
     private static SemanticNode Node(string id, string name, string role = "button") =>
         new(new NodeRef(id, ""), role, name);
 
-    /// <summary>Upstream's <c>toy</c>: an engine that observes <see cref="RootNode"/>, with <paramref name="extra"/> changing it.</summary>
-    private static EngineSpec Toy(Func<EngineSpec, EngineSpec> extra) =>
-        extra(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "toy",
-                Version = "1.0.0",
-                Platform = "toy",
-                Observe = (_, _) =>
-                    Task.FromResult(new EngineSnapshot(RootNode, new ViewportSize { Width = 1280, Height = 720 })),
-            }
-        );
-
-    public EngineHandle Handle { get; }
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine { get; }
 
     public int AttemptsStarted => Volatile.Read(ref _started);
 

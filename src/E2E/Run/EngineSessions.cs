@@ -701,7 +701,9 @@ internal sealed class EngineSessions
                                 AttemptId = attemptId,
                                 BasicAuth = start.BasicAuth,
                                 Overrides = plan.Overrides,
+                                ActionTimeout = start.ActionTimeout,
                                 Traced = plan.Traced,
+                                OnTiming = opening.OnTiming,
                                 OnEvent = Route(sinks, opening, plan.Traced),
                                 Signal = openSignal = launchSignal,
                             }
@@ -713,18 +715,23 @@ internal sealed class EngineSessions
                 hasState = sessionHandle.Storage is { Get: not null, Set: not null };
                 hasVideo = sessionHandle.Artifacts?.StartVideo is not null;
             }
-            target = EngineSessionFactory.CreateEngineSession(
-                new EngineSessionOptions
-                {
-                    Engine = sessionHandle,
-                    EngineName = engineName,
-                    TargetName = TargetName,
-                    Traced = plan.Traced,
-                    ArtifactsDir = artifactsDir,
-                    Redact = text => Redactor.For(sinks.Ledger.ToArray()).Redact(text),
-                    Pending = sinks.Pending,
-                }
-            );
+            target = await EngineSessionFactory
+                .OpenEngineSessionAsync(
+                    new EngineSessionOptions
+                    {
+                        Engine = sessionHandle,
+                        EngineName = engineName,
+                        TargetName = TargetName,
+                        Traced = plan.Traced,
+                        ArtifactsDir = artifactsDir,
+                        Redact = text => Redactor.For(sinks.Ledger.ToArray()).Redact(text),
+                        Pending = sinks.Pending,
+                        OnEnvironment = sinks.Environment,
+                    },
+                    TimeProvider.System,
+                    signal
+                )
+                .ConfigureAwait(false);
             if (restoring)
             {
                 // Session restore rides the storage the handle declared; the handle is open by now, so the catch below ends it.

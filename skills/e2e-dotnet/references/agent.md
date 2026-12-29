@@ -48,9 +48,9 @@ providers and their logins):
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
   The built-in agent can replay recorded `ActAsync` steps without a model: the
-  first call that needs a live model fails with `MODEL_UNAVAILABLE` (exit 2)
+  first call that needs a model fails with `MODEL_UNAVAILABLE` (exit 2)
   when none is configured, and the message names the call (`agent.act requires
-  a live model`). With caching off, the check runs when the agent is selected.
+  a model`). With caching off, the check runs when the agent is selected.
   A hosted model whose key variable is unset fails each model call with
   `MODEL_UNAVAILABLE` (the message names the variable, no request is sent, and
   only the steps that call the model fail); a rejected key is
@@ -133,7 +133,7 @@ An engine failure inside an agent step (an `AssertAsync`, `WaitForAsync`, or `Ex
   that field with the current value. It cannot contain `{{param:`. Only simple
   forms record: fills, fixed selections, and one final button tap, with the
   form, options, and button named in the instruction or plain params. Other
-  steps run live (`Cache.NotRecorded` `param-collision`, reason in the detail)
+  steps call the model (`Cache.NotRecorded` `param-collision`, reason in the detail)
   and fail under `cache.strict`. A custom executor passes a pointer from
   `context.Step.InputParams` to `context.Actions.TypeParamAsync`.
 - `Timeout`: 30 s by default (`StepTimeout` on the fixture). An agent call's
@@ -271,8 +271,9 @@ as a device. It records and replays like `drag_at`: the start is placed inside
 the node under it and the path is kept from there, so a replay needs no model
 call. `OnAction` reports it as a `SwipeAtActionEvent` with `From` and `To`. The
 device tool pack (`MobileTools.Create`) has `open_app` and `alert`, and no swipe tool; `TvTools` adds `tv_remote` and
-`FoldTools` adds `fold`. The loop guards against stuck steps
-(docs/reference/agent.mdx, "Pixels and loop guards").
+`FoldTools` adds `fold`. The loop guards against stuck steps: a goal that
+repeats one action ("add seven items") passes while each call gets a new
+result, up to 12 in a row (docs/reference/agent.mdx, "Pixels and loop guards").
 
 ## Budgets and cost
 
@@ -302,10 +303,10 @@ worked. Every check must pass, at least one must be new since the step
 reached the final screen, and no unexpected alert may have appeared; a step
 whose checks are missing, invalid, or don't prove its last action isn't
 recorded. The next run replays the actions and runs the checks with no model
-call, and the live agent continues from the current screen when the app no
+call, and the agent continues from the current screen when the app no
 longer matches. `AssertAsync` can reuse recorded checks when the whole
 observation matches; a cache miss calls the judge even under `cache.strict`.
-`WaitForAsync` and `ExtractAsync` always run live.
+`WaitForAsync` and `ExtractAsync` always call the model.
 
 - On by default (`read-write`), `read-only` in CI, off with
   `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`); the config's `cache`
@@ -325,7 +326,7 @@ observation matches; a cache miss calls the judge even under `cache.strict`.
   or read-only in CI, while an explicit mode is honored as written.
 - When recording, the model is asked to read the result of its last action
   before calling `complete_step`, and to write `verify` from that result. A
-  verdict sent in the same turn as its last action can pass live but cannot
+  verdict sent in the same turn as its last action can pass the step but cannot
   supply replay checks.
 - The recording is saved when the test passes, or, if the test fails later,
   when a later passing locator expectation or engine matcher, `AssertAsync`,
@@ -344,12 +345,12 @@ observation matches; a cache miss calls the judge even under `cache.strict`.
   waits for an alert the last action answered to fade. After the
   last action the destination and checks share `expect.timeout` (`5 s` by
   default). Outside `cache.strict`, replay reserves half the remaining step
-  time (up to `20 s`) for the live agent.
+  time (up to `20 s`) for the agent.
 - When a replay's checks do not hold after replayed actions (`end-mismatch`),
   the executor runs in verify-only mode: it only observes and screenshots and
   judges whether the step took effect, without acting again. A step whose
-  result was already showing before replay began is a miss and runs live from
-  the start. Changing an earlier `ActAsync` invalidates later recordings in
+  result was already showing before replay began is a miss, and the agent runs
+  it from the start. Changing an earlier `ActAsync` invalidates later recordings in
   the same attempt (the key chains the previous act's key).
 - `e2e cache clear` exits 2 when it could not delete a file: it clears the
   rest and names what it left.
@@ -360,7 +361,7 @@ observation matches; a cache miss calls the judge even under `cache.strict`.
   unreadable) fails with `REPLAY_STALE`, and a step with no complete recording
   (none, a `gap` or `truncated` one, or an incomplete accessibility tree)
   fails with `REPLAY_MISSING` (rewrite that step; recording it again changes
-  nothing). A `REPLAY_MISSING` with reason `no-entry` adds: If a live run
+  nothing). A `REPLAY_MISSING` with reason `no-entry` adds: If a read-write run
   saved nothing, check its cache detail for an incomplete accessibility tree
   or missing checks. A `REPLAY_MISSING`
   at a recorded read-only project tool is different: replay ran the tool again
@@ -465,7 +466,7 @@ replay passing acts whose replay checks hold, with no model call (topic
 
 You can omit the key if every `ActAsync` and `AssertAsync` replays from the
 committed cache and all checks use locators. A missing or stale recording that
-falls back to live execution, `WaitForAsync`, and an `AssertAsync` without a
+falls back to calling the model, `WaitForAsync`, and an `AssertAsync` without a
 matching recording need an explicit `model`. Without one, the call fails with
 `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or `"cache": { "mode": "off" }`),
 the built-in agent checks for a model before the first step.

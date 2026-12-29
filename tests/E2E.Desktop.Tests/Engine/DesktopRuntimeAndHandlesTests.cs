@@ -234,21 +234,41 @@ public sealed class DesktopRuntimeAndHandlesTests : EngineTestBase
         );
     }
 
+    /// <summary>
+    /// Partial: upstream also passes <c>steps: 1.5</c> and <c>steps: 4294967297</c>, an unknown option, and a <c>null</c> button, none of
+    /// which a C# <c>int?</c>, options class, or <c>DesktopMouseButton?</c> (null is the left button) can hold.
+    /// </summary>
     [Fact]
-    public async Task Adds_only_app_open_and_driver_metadata_both_revoked_when_the_handle_closes()
+    public async Task Partial_Adds_app_open_driver_metadata_and_screen_mouse_all_revoked_when_the_handle_closes()
     {
         var (worker, fake, _) = await Started();
         var handle = await Open(worker);
-        var extension = handle.Extend!(null!, Focused());
+        var extension = handle.Extend!(new DirectSteps(), Focused());
         Assert.Equal(
-            ["Metadata"],
+            ["Metadata", "Screen"],
             typeof(EngineExtension)
                 .GetProperties()
                 .Where(property => property.GetValue(extension) is not null)
                 .Select(property => property.Name)
+                .Order()
         );
         var metadata = Assert.IsType<DesktopMetadata>(extension.Metadata);
         Assert.Equal("0.0.0-test", metadata.DriverVersion);
+        var members = Assert.IsType<DesktopScreenMembers>(
+            extension.Screen!(Focused(), new EngineScreen("first", "", true, true), new DirectSteps())
+        );
+        Assert.Equal(["Mouse"], typeof(DesktopScreenMembers).GetProperties().Select(property => property.Name));
+        var mouse = members.Mouse;
+        await Rejects(mouse.MoveAsync(double.NaN, 10), "INVALID_ARGUMENT");
+        foreach (var steps in new[] { 0, 1001 })
+        {
+            await Rejects(mouse.MoveAsync(10, 10, new DesktopMouseMoveOptions { Steps = steps }), "INVALID_ARGUMENT");
+        }
+
+        await Rejects(
+            mouse.DownAsync(new DesktopMouseButtonOptions { Button = (DesktopMouseButton)7 }),
+            "INVALID_ARGUMENT"
+        );
         await Rejects(Task.Run(() => handle.OpenApp!(Array.Empty<object>(), Call())), "INVALID_ARGUMENT");
         await Rejects(Task.Run(() => handle.OpenApp!(new { unknown = true }, Call())), "INVALID_ARGUMENT");
         await Rejects(Task.Run(() => handle.Observe!(null, Call())), "INVALID_STATE");
@@ -257,7 +277,29 @@ public sealed class DesktopRuntimeAndHandlesTests : EngineTestBase
         Assert.Equal("return", Last<PressRequest>(fake, "press")!.Combo);
         await handle.Dispose!(Disposing());
         await Rejects(Task.Run(() => handle.OpenApp!(null, Call())), "INVALID_STATE");
+        await Rejects(mouse.MoveAsync(10, 10), message: "closed|disposed");
         Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => metadata.DriverVersion).Code);
+    }
+
+    /// <summary>A step builder that runs each step as it is called. Upstream's <c>steps</c>.</summary>
+    private sealed class DirectSteps : EngineStepFactory
+    {
+        private static EngineCall Current => new(default, TimeSpan.FromSeconds(10), OperationOrigin.Test);
+
+        public override Func<Task<TResult>> Step<TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, Task<TResult>> run
+        ) => () => run(Current);
+
+        public override Func<T1, Task<TResult>> Step<T1, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, Task<TResult>> run
+        ) => first => run(Current, first);
+
+        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, T2, Task<TResult>> run
+        ) => (first, second) => run(Current, first, second);
     }
 
     [Fact]

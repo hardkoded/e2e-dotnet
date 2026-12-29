@@ -90,7 +90,7 @@ public sealed partial class Agent
             return;
         }
 
-        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a live model");
+        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a model");
         throw UnservedModel.MarkUnservedModel(error, error.Message);
     }
 
@@ -2038,7 +2038,7 @@ public sealed class ActResult
 
     /// <summary>
     /// Null when caching is off. <c>self-finalized</c> finished with no model call,
-    /// <c>agent-concluded</c> replayed then handed off, <c>missed</c> ran live from the start.
+    /// <c>agent-concluded</c> replayed then handed off, <c>missed</c> called the model from the start.
     /// </summary>
     public CacheInfo? Cache { get; init; }
 
@@ -2387,9 +2387,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <c>e2e mcp</c> session, which upstream's <c>environment.test === undefined</c> leaves without a title).
     /// </summary>
     public IReadOnlyList<string> TitlePath => string.IsNullOrEmpty(TestFile) ? [] : [Redactor.Redact(TestTitle)];
-
-    /// <summary>Whether the result id and artifact directory include <see cref="TargetName"/>, as upstream's result id always does (for a multi-target run).</summary>
-    public bool TargetScopedResults { get; init; }
 
     /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
     public int Repeat { get; init; }
@@ -3076,6 +3073,15 @@ internal sealed class ToolOutcome
         new()
         {
             Content = "failed: " + content,
+            Succeeded = false,
+            ErrorText = true,
+        };
+
+    /// <summary>A call the loop did not run (upstream's thrown refusal): an <c>error-text</c> output in the refusal's own words.</summary>
+    public static ToolOutcome Refused(string content) =>
+        new()
+        {
+            Content = content,
             Succeeded = false,
             ErrorText = true,
         };

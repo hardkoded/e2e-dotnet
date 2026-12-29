@@ -44,23 +44,23 @@ public sealed class SessionSecrecyAcrossSaveAndRestoreTests
 /// <summary>Stores a secret filled through a locator in a cookie, and meets it again after the session restores.</summary>
 public abstract class StoredSecretFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new();
 
     internal override StateSpyEngine Spy => Engine;
 
     protected async Task StoreAsync(Secret secret)
     {
         await Screen.NavigateAsync("/browser");
-        await BrowserCore.EvaluateAsync<string?>(
+        await WebContext.EvaluateAsync<string?>(
             "() => { document.body.innerHTML = '<input type=text aria-label=Token>'; return null; }"
         );
         await Screen.GetByLabel("Token").FillAsync(secret);
-        await BrowserCore.SetCookiesAsync([
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "stored",
                 Value = SessionSecrecyAcrossSaveAndRestoreTests.Sentinel,
-                Url = await BrowserCore.UrlAsync(),
+                Url = await WebContext.UrlAsync(),
             },
         ]);
         await SaveSessionAsync("acct");
@@ -69,8 +69,8 @@ public abstract class StoredSecretFixture : SessionFixtureBase
     protected async Task MeetAgainAsync()
     {
         await Screen.NavigateAsync("/browser");
-        var stored = (await BrowserCore.CookiesAsync()).First(cookie => cookie.Name == "stored").Value;
-        await BrowserCore.EvaluateAsync<string?>(
+        var stored = (await WebContext.CookiesAsync()).First(cookie => cookie.Name == "stored").Value;
+        await WebContext.EvaluateAsync<string?>(
             "v => { document.body.innerHTML = '<p aria-label=Echo></p>'; document.querySelector('p').textContent = v; return null; }",
             stored
         );

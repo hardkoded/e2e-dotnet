@@ -8,14 +8,13 @@ using E2E.Reports;
 
 namespace E2E.Tests.ScreenPinning;
 
-/// <summary>One engine call with the operation context it arrived with (upstream's <c>RecordedOperation</c>).</summary>
+/// <summary>One engine call with what the call carried (upstream's <c>RecordedOperation</c>).</summary>
 internal sealed record FakeOperation(
     string Method,
     OperationOrigin Origin,
     TimeSpan? Timeout,
     string? Screen,
-    string RunId,
-    string AttemptId
+    string? AttemptId
 );
 
 /// <summary>What a fake engine declares (upstream's <c>FakeEngineBehavior</c>, <c>tests/helpers/fake-engine.ts</c>), of the members the screen tests drive.</summary>
@@ -121,7 +120,7 @@ internal sealed record FakeEngineBehavior
 internal sealed record FakeCall(string Kind, string Method, string? Text = null, bool? Replace = null);
 
 /// <summary>
-/// The fake engine of the screen tests (upstream's <c>createFakeEngine</c>, <c>tests/helpers/fake-engine.ts</c>), over an <see cref="EngineHandle"/>: one
+/// The fake engine of the screen tests (upstream's <c>createFakeEngine</c>, <c>tests/helpers/fake-engine.ts</c>), over an <see cref="Engine{TWorkerData}"/>: one
 /// Submit button whose text is the title of the screen a call reads, and the calls an engine records with the operation each arrived with.
 /// </summary>
 internal sealed class FakeScreensEngine
@@ -132,6 +131,8 @@ internal sealed class FakeScreensEngine
         Name: "Submit",
         States: new SemanticNodeStates(Hidden: false)
     );
+
+    private sealed record StartedHandle(int Index, string AttemptId, Action<EngineEvent> OnEvent, object? Overrides);
 
     private readonly Dictionary<string, int> _counts = [];
     private readonly HashSet<string> _ended = [];
@@ -150,11 +151,11 @@ internal sealed class FakeScreensEngine
     {
         _behavior = behavior ?? new FakeEngineBehavior();
         Windows = _behavior.Screens ? new FakeScreens(_behavior.OpensScreens, Record) : null;
-        Handle = EngineManifest.DefineEngine(Spec());
+        Engine = BuildEngine();
     }
 
-    /// <summary>The engine.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine { get; }
 
     /// <summary>The engine's tabs or windows, to open one as the app would; only with <see cref="FakeEngineBehavior.Screens"/>.</summary>
     public FakeScreens? Windows { get; }
@@ -165,7 +166,7 @@ internal sealed class FakeScreensEngine
     /// <summary>The attempt's context the contributed fixture was given.</summary>
     public EngineFixtureContext? FixtureContext { get; private set; }
 
-    /// <summary>Every engine call in order, with the operation context it carried.</summary>
+    /// <summary>Every engine call in order, with what the call carried.</summary>
     public IReadOnlyList<FakeOperation> Operations
     {
         get
@@ -216,20 +217,11 @@ internal sealed class FakeScreensEngine
         }
     }
 
-    internal void Record(string method, OperationContext operation)
+    internal void Record(string method, EngineCall call, string? attemptId)
     {
         lock (_operations)
         {
-            _operations.Add(
-                new FakeOperation(
-                    method,
-                    operation.Origin,
-                    operation.Timeout,
-                    operation.Screen,
-                    operation.RunId,
-                    operation.AttemptId
-                )
-            );
+            _operations.Add(new FakeOperation(method, call.Origin, call.Timeout, call.ScreenId, attemptId));
         }
     }
 
@@ -242,12 +234,12 @@ internal sealed class FakeScreensEngine
     }
 
     /// <summary><see cref="Node"/> as the screen an operation goes to shows it: its text is that screen's title, so a read says which screen it came from.</summary>
-    private IReadOnlyList<SemanticNode> CounterNodes(OperationContext operation)
+    private IReadOnlyList<SemanticNode> CounterNodes(string attemptId)
     {
         int count;
         lock (_attemptIds)
         {
-            _counts.TryGetValue(operation.AttemptId, out count);
+            _counts.TryGetValue(attemptId, out count);
         }
 
         return
@@ -271,9 +263,9 @@ internal sealed class FakeScreensEngine
     private readonly HashSet<string?> _carts = [];
 
     /// <summary>The shop scene as the screen an operation goes to shows it: the cart is there once its button was tapped on that screen.</summary>
-    private IReadOnlyList<SemanticNode> ShopNodes(OperationContext operation)
+    private IReadOnlyList<SemanticNode> ShopNodes(string? screenId)
     {
-        var screen = Windows?.Resolve(operation.Screen).Id;
+        var screen = Windows?.Resolve(screenId).Id;
         bool carted;
         lock (_attemptIds)
         {
@@ -315,8 +307,8 @@ internal sealed class FakeScreensEngine
         (expression.Role is null || expression.Role == node.Role)
         && (expression.Value?.Text is not { } name || name == node.Name);
 
-    private SemanticNode ShownOn(OperationContext operation) =>
-        Windows is null ? Node : Node with { Text = Windows.Resolve(operation.Screen).Title };
+    private SemanticNode ShownOn(string? screenId) =>
+        Windows is null ? Node : Node with { Text = Windows.Resolve(screenId).Title };
 
     /// <summary>Ordered event names: <c>start</c>, <c>open:0</c>, <c>close:0</c>, <c>dispose</c> (upstream's <c>events</c>).</summary>
     public IReadOnlyList<string> Events
@@ -398,52 +390,60 @@ internal sealed class FakeScreensEngine
     }
 
     private readonly List<string> _attemptIds = [];
-    private readonly List<EngineAttemptContext> _started = [];
+    private readonly List<StartedHandle> _started = [];
     private int _videos;
+
+    /// <summary>Opens one handle for a test that drives <see cref="EngineSessionFactory"/> directly.</summary>
+    public async Task<EngineSessionHandle> StartHandleAsync()
+    {
+        var worker = await EngineManifest.StartAsync(Engine, new EngineStartOptions<object> { OnEvent = _ => { } });
+        return await worker.Open(new EngineOpenOptions { AttemptId = "attempt", OnEvent = _ => { } });
+    }
 
     /// <summary>Reports one event to the attempt started <paramref name="index"/>th, through the <c>OnEvent</c> it opened with. Upstream's <c>fake.emit(index, event)</c>.</summary>
     public void Emit(int index, EngineEvent engineEvent)
     {
-        EngineAttemptContext started;
+        StartedHandle started;
         lock (_started)
         {
             started = _started[index];
         }
 
-        started.OnEvent?.Invoke(engineEvent);
+        started.OnEvent(engineEvent);
     }
 
     /// <summary>
     /// Has the engine tell the attempt of its <paramref name="handle"/>th handle (0 is the test's own, 1 the first context it made) of a download the app
     /// finished (upstream's <c>emit(handle, { type: 'download', ... })</c>).
     /// </summary>
-    public async Task EmitDownloadAsync(int handle, string text, string suggestedFilename)
+    public Task EmitDownloadAsync(int handle, string text, string suggestedFilename)
     {
-        EngineAttemptContext started;
+        StartedHandle started;
         lock (_started)
         {
             started = _started[handle];
         }
 
-        var saved = Path.Combine(Directory.CreateTempSubdirectory("e2e-fake-download-").FullName, "saved");
-        await File.WriteAllTextAsync(saved, text);
-        await started.Download!(new EngineDownload(saved, suggestedFilename));
+        // A file-backed blob lets the route keep it before the call returns, as the awaited download callback did before.
+        var file = Path.Combine(Directory.CreateTempSubdirectory("e2e-fake-download-").FullName, "download.txt");
+        File.WriteAllText(file, text);
+        started.OnEvent(new EngineEvent.Download(Blob.OpenAsBlob(file, "text/plain"), suggestedFilename));
+        return Task.CompletedTask;
     }
 
     private static readonly byte[] WhitePng = ImageOps.EncodePng(
         new RgbaImage(1280, 720, Enumerable.Repeat((byte)255, 1280 * 720 * 4).ToArray())
     );
 
-    private EngineSpec Spec()
-    {
-        var spec = new EngineSpec
+    private Engine<object> BuildEngine() =>
+        new()
         {
             AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = _behavior.Version,
             Platform = _behavior.Platform,
             ReplayProfile = _behavior.ReplayProfile,
-            Init = _ =>
+            Start = _ =>
             {
                 lock (_attemptIds)
                 {
@@ -451,82 +451,96 @@ internal sealed class FakeScreensEngine
                     _events.Add("start");
                 }
 
-                return Task.CompletedTask;
-            },
-            Dispose = _ =>
-            {
-                lock (_attemptIds)
-                {
-                    _disposes++;
-                    _events.Add("dispose");
-                }
-
-                return Task.CompletedTask;
-            },
-            StartAttempt = async started =>
-            {
-                int position;
-                lock (_attemptIds)
-                {
-                    if (_behavior.MaxHandles is { } max && _openHandles >= max)
+                return Task.FromResult(
+                    new EngineWorker
                     {
-                        throw new EngineException(
-                            "UNSUPPORTED_CAPABILITY",
-                            $"the fake engine holds at most {max} handles at once"
-                        );
+                        Open = OpenAsync,
+                        Dispose = _ =>
+                        {
+                            lock (_attemptIds)
+                            {
+                                _disposes++;
+                                _events.Add("dispose");
+                            }
+
+                            return Task.CompletedTask;
+                        },
                     }
-
-                    position = _attemptIds.Count;
-                    _attemptIds.Add(started.AttemptId);
-                    _events.Add($"open:{position}");
-                    _openHandles++;
-                }
-
-                lock (_started)
-                {
-                    _started.Add(started);
-                }
-
-                try
-                {
-                    if (_behavior.OnOpen is { } onOpen)
-                    {
-                        await onOpen(position).ConfigureAwait(false);
-                    }
-
-                    if (_behavior.OnStartAttempt is { } onStart)
-                    {
-                        await onStart().ConfigureAwait(false);
-                    }
-                }
-                catch
-                {
-                    // A handle that fails to open is closed at once, as the upstream fake's `open` disposes it.
-                    CloseHandle(started.AttemptId);
-                    throw;
-                }
+                );
             },
-            EndAttempt = ended =>
-            {
-                if (ended.AttemptId is { } attemptId)
-                {
-                    CloseHandle(attemptId);
-                }
+        };
 
-                return Task.CompletedTask;
-            },
-
-            Observe = (operation, options) =>
+    private async Task<EngineSessionHandle> OpenAsync(EngineOpenOptions open)
+    {
+        var attemptId = open.AttemptId ?? "";
+        int position;
+        lock (_attemptIds)
+        {
+            if (_behavior.MaxHandles is { } max && _openHandles >= max)
             {
-                Record("observe", operation);
+                throw new EngineException(
+                    "UNSUPPORTED_CAPABILITY",
+                    $"the fake engine holds at most {max} handles at once"
+                );
+            }
+
+            position = _attemptIds.Count;
+            _attemptIds.Add(attemptId);
+            _events.Add($"open:{position}");
+            _openHandles++;
+        }
+
+        var started = new StartedHandle(position, attemptId, open.OnEvent!, open.Overrides);
+        lock (_started)
+        {
+            _started.Add(started);
+        }
+
+        try
+        {
+            if (_behavior.OnOpen is { } onOpen)
+            {
+                await onOpen(position).ConfigureAwait(false);
+            }
+
+            if (_behavior.OnStartAttempt is { } onStart)
+            {
+                await onStart().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // A handle that fails to open is closed at once, as the upstream fake's `open` disposes it.
+            CloseHandle(attemptId);
+            throw;
+        }
+
+        return HandleFor(attemptId, started);
+    }
+
+    private EngineSessionHandle HandleFor(string attemptId, StartedHandle started)
+    {
+        var actions = _behavior.Actions
+            ??
+            [
+                .. EngineActionKinds.Locator.Where(kind =>
+                    kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                ),
+            ];
+
+        return new EngineSessionHandle
+        {
+            Observe = (options, call) =>
+            {
+                Record("observe", call, attemptId);
                 return Task.FromResult(
                     new EngineSnapshot(
                         new SemanticNode(
                             new NodeRef("root", ""),
                             Role: "document",
-                            Children: _behavior.Shop ? [.. ShopNodes(operation)]
-                                : _behavior.Counter ? [.. CounterNodes(operation)]
-                                : [ShownOn(operation)]
+                            Children: _behavior.Shop ? [.. ShopNodes(call.ScreenId)]
+                                : _behavior.Counter ? [.. CounterNodes(attemptId)]
+                                : [ShownOn(call.ScreenId)]
                         ),
                         new ViewportSize { Width = 1280, Height = 720 }
                     )
@@ -540,27 +554,27 @@ internal sealed class FakeScreensEngine
                     }
                 );
             },
-            Locate = (expression, operation) =>
+            Locate = (expression, call) =>
             {
-                Record("locate", operation);
+                Record("locate", call, attemptId);
                 _behavior.BeforeLocate?.Invoke(expression);
                 return Task.FromResult<IReadOnlyList<SemanticNode>>(
                     _behavior.Locate?.Invoke(expression)
                         ?? (
-                            _behavior.Shop ? [.. ShopNodes(operation).Where(node => Names(expression, node))]
-                            : _behavior.Counter ? [.. CounterNodes(operation).Where(node => Names(expression, node))]
-                            : [ShownOn(operation)]
+                            _behavior.Shop ? [.. ShopNodes(call.ScreenId).Where(node => Names(expression, node))]
+                            : _behavior.Counter ? [.. CounterNodes(attemptId).Where(node => Names(expression, node))]
+                            : [ShownOn(call.ScreenId)]
                         )
                 );
             },
-            Perform = (reference, action, operation) =>
+            Perform = (reference, action, call) =>
             {
-                Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
+                Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", call, attemptId);
                 if (_behavior.Shop && reference.Id == "add" && EngineActionKinds.Of(action) == "tap")
                 {
                     lock (_attemptIds)
                     {
-                        _carts.Add(Windows?.Resolve(operation.Screen).Id);
+                        _carts.Add(Windows?.Resolve(call.ScreenId).Id);
                     }
                 }
 
@@ -568,287 +582,226 @@ internal sealed class FakeScreensEngine
                 {
                     lock (_attemptIds)
                     {
-                        _counts[operation.AttemptId] = _counts.GetValueOrDefault(operation.AttemptId) + 1;
+                        _counts[attemptId] = _counts.GetValueOrDefault(attemptId) + 1;
                     }
                 }
 
                 return Task.CompletedTask;
             },
-            Actions = _behavior.Actions
-                ??
-                [
-                    .. EngineActionKinds.Locator.Where(kind =>
-                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
-                    ),
-                ],
-        };
-        if (_behavior.PointerActions)
-        {
-            spec = spec with
-            {
-                PerformAt = (point, action, operation) =>
+            Actions = new EngineActions { Kinds = actions },
+            PerformAt = _behavior.PointerActions
+                ? (_, _, call) =>
                 {
-                    Record("performAt", operation);
+                    Record("performAt", call, attemptId);
                     return Task.CompletedTask;
-                },
-                PointerActions = ["tap"],
-            };
-        }
-
-        if (_behavior.Keyboard)
-        {
-            spec = spec with
-            {
-                Keyboard = new EngineKeyboardSpec
+                }
+                : null,
+            PointerActions = _behavior.PointerActions ? new EnginePointerActions { Kinds = ["tap"] } : null,
+            Keyboard = _behavior.Keyboard
+                ? new EngineKeyboard
                 {
-                    Type = (text, replace, operation) =>
+                    Type = (options, call) =>
                     {
-                        Record("keyboard.type", operation);
-                        Call(new FakeCall("keyboard", "type", text, replace));
+                        Record("keyboard.type", call, attemptId);
+                        Call(new FakeCall("keyboard", "type", options.Text, options.Replace));
                         return Task.CompletedTask;
                     },
-                    Press = (key, operation) =>
+                    Press = (options, call) =>
                     {
-                        Record("keyboard.press", operation);
-                        Call(new FakeCall("keyboard", "press", key));
+                        Record("keyboard.press", call, attemptId);
+                        Call(new FakeCall("keyboard", "press", options.Key));
                         return Task.CompletedTask;
                     },
                     Dismiss = _behavior.DismissibleKeyboard
-                        ? operation =>
+                        ? call =>
                         {
-                            Record("keyboard.dismiss", operation);
+                            Record("keyboard.dismiss", call, attemptId);
                             return Task.CompletedTask;
                         }
                         : null,
-                },
-            };
-        }
-
-        if (_behavior.Navigation)
-        {
-            spec = spec with
-            {
-                Session = new EngineSessionSpec
+                }
+                : null,
+            Navigate = _behavior.Navigation
+                ? (options, call) =>
                 {
-                    Open = (url, operation) =>
-                    {
-                        Record($"session.open({url})", operation);
+                    Record($"session.open({options.Url})", call, attemptId);
 
-                        // A page opened starts its counter over.
-                        if (_behavior.Counter)
+                    // A page opened starts its counter over.
+                    if (_behavior.Counter)
+                    {
+                        lock (_attemptIds)
                         {
-                            lock (_attemptIds)
+                            _counts[attemptId] = 0;
+                        }
+                    }
+
+                    return Task.CompletedTask;
+                }
+                : null,
+            Back = _behavior.Navigation
+                ? call =>
+                {
+                    Record("session.back", call, attemptId);
+                    return Task.CompletedTask;
+                }
+                : null,
+            Reset = _behavior.Navigation
+                ? call =>
+                {
+                    Record("session.reset", call, attemptId);
+                    return Task.CompletedTask;
+                }
+                : null,
+            CloseApp = _behavior.CloseApp
+                ? call =>
+                {
+                    Record("session.close", call, attemptId);
+                    return Task.CompletedTask;
+                }
+                : null,
+            Artifacts =
+                _behavior.Artifacts || _behavior.Video || _behavior.Pixels
+                    ? new EngineArtifacts
+                    {
+                        Screenshot = (_, call) =>
+                        {
+                            Record("artifacts.screenshot", call, attemptId);
+                            return Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
+                        },
+                        StartVideo = _behavior.Video
+                            ? call =>
                             {
-                                _counts[operation.AttemptId] = 0;
+                                Record("artifacts.startVideo", call, attemptId);
+                                return Task.CompletedTask;
                             }
-                        }
-
-                        return Task.CompletedTask;
-                    },
-                    Back = operation =>
-                    {
-                        Record("session.back", operation);
-                        return Task.CompletedTask;
-                    },
-                    Reset = operation =>
-                    {
-                        Record("session.reset", operation);
-                        return Task.CompletedTask;
-                    },
-                    Close = _behavior.CloseApp
-                        ? operation =>
-                        {
-                            Record("session.close", operation);
-                            return Task.CompletedTask;
-                        }
-                        : null,
-                },
-            };
-        }
-
-        if (_behavior.CloseApp && !_behavior.Navigation)
-        {
-            spec = spec with
-            {
-                Session = new EngineSessionSpec
+                            : null,
+                        StopVideo = _behavior.Video
+                            ? call =>
+                            {
+                                Record("artifacts.stopVideo", call, attemptId);
+                                var startedAt = DateTimeOffset.UtcNow.ToString(
+                                    "o",
+                                    System.Globalization.CultureInfo.InvariantCulture
+                                );
+                                var file = Path.Combine(
+                                    Directory.CreateTempSubdirectory("e2e-fake-video-").FullName,
+                                    "recorded-" + Interlocked.Increment(ref _videos) + ".webm"
+                                );
+                                File.WriteAllText(file, "video");
+                                List<VideoSegment> segments =
+                                [
+                                    .. (_behavior.VideoLinks ?? []).Select(url =>
+                                        (VideoSegment)
+                                            new VideoLink
+                                            {
+                                                Url = url,
+                                                MediaType = "video/mp4",
+                                                StartedAt = startedAt,
+                                            }
+                                    ),
+                                    new VideoFile { Data = Blob.OpenAsBlob(file, "video/webm"), StartedAt = startedAt },
+                                ];
+                                return Task.FromResult<IReadOnlyList<VideoSegment>>(segments);
+                            }
+                            : null,
+                    }
+                    : null,
+            Storage = _behavior.Storage
+                ? new EngineStorage
                 {
-                    Close = operation =>
+                    Get = call =>
                     {
-                        Record("session.close", operation);
-                        return Task.CompletedTask;
-                    },
-                },
-            };
-        }
-
-        if (_behavior.Artifacts || _behavior.Video || _behavior.Pixels)
-        {
-            spec = spec with
-            {
-                Artifacts = new EngineArtifactsSpec
-                {
-                    Screenshot = (_, operation) =>
-                    {
-                        Record("artifacts.screenshot", operation);
-                        return Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
-                    },
-                    StartVideo = _behavior.Video
-                        ? operation =>
-                        {
-                            Record("artifacts.startVideo", operation);
-                            return Task.CompletedTask;
-                        }
-                        : null,
-                    StopVideo = _behavior.Video
-                        ? operation =>
-                        {
-                            Record("artifacts.stopVideo", operation);
-                            var startedAt = DateTimeOffset.UtcNow.ToString(
-                                "o",
-                                System.Globalization.CultureInfo.InvariantCulture
-                            );
-                            var file = Path.Combine(
-                                Directory.CreateTempSubdirectory("e2e-fake-video-").FullName,
-                                "recorded-" + Interlocked.Increment(ref _videos) + ".webm"
-                            );
-                            File.WriteAllText(file, "video");
-                            List<VideoSegment> segments =
-                            [
-                                .. (_behavior.VideoLinks ?? []).Select(url =>
-                                    (VideoSegment)
-                                        new VideoLink
-                                        {
-                                            Url = url,
-                                            MediaType = "video/mp4",
-                                            StartedAt = startedAt,
-                                        }
-                                ),
-                                new VideoFile { Data = Blob.OpenAsBlob(file, "video/webm"), StartedAt = startedAt },
-                            ];
-                            return Task.FromResult<IReadOnlyList<VideoSegment>>(segments);
-                        }
-                        : null,
-                },
-            };
-        }
-
-        if (_behavior.Storage)
-        {
-            spec = spec with
-            {
-                State = new EngineStateSpec
-                {
-                    Capture = operation =>
-                    {
-                        Record("storage.get", operation);
+                        Record("storage.get", call, attemptId);
                         return Task.FromResult(new EngineStorageData(Blob.FromBytes("{\"ok\":true}"u8.ToArray())));
                     },
-                    Restore = (state, operation) =>
+                    Set = (state, call) =>
                     {
-                        Record("storage.set", operation);
+                        Record("storage.set", call, attemptId);
                         lock (_attemptIds)
                         {
                             _restoredStates.Add(state);
-                            _restoredOn.Add(_attemptIds.IndexOf(operation.AttemptId));
+                            _restoredOn.Add(_attemptIds.IndexOf(attemptId));
                         }
 
                         return Task.CompletedTask;
                     },
-                },
-            };
-        }
+                }
+                : null,
+            Screens = Windows?.Hooks(attemptId),
+            DomClasses = _behavior.DomClasses ? true : null,
+            Logs = _behavior.Logs ? true : null,
+            Errors = _behavior.Errors ? true : null,
+            Extend = BuildExtend(started),
+            Dispose = _ =>
+            {
+                CloseHandle(attemptId);
+                return Task.CompletedTask;
+            },
+        };
+    }
 
-        if (Windows is not null)
-        {
-            spec = spec with { Screens = Windows.Hooks };
-        }
-
-        if (_behavior.DomClasses)
-        {
-            spec = spec with { DomClasses = true };
-        }
-
-        if (_behavior.Logs)
-        {
-            spec = spec with { Logs = true };
-        }
-
-        if (_behavior.Errors)
-        {
-            spec = spec with { Errors = true };
-        }
-
+    private Func<EngineStepFactory, Screen, EngineExtension>? BuildExtend(StartedHandle started)
+    {
+        Func<EngineStepFactory, Screen, EngineExtension>? extend = null;
         if (_behavior.Members)
         {
-            // Upstream's `members` of context-fixture.test.ts: the engine's `extend` adds `ping` to the context and `whoami` to each screen.
-            spec = spec with
-            {
-                Extend = (step, _) =>
-                    new EngineExtension
-                    {
-                        Context = new FakeContextMembers(
-                            step.Step<string>(new EngineStepOptions { Name = "context.ping" }, _ =>
+            extend = (step, _) =>
+                new EngineExtension
+                {
+                    Context = new FakeContextMembers(
+                        step.Step<string>(new EngineStepOptions { Name = "context.ping" }, _ =>
+                        {
+                            ExtensionCalls.Add("ping");
+                            return Task.FromResult("pong");
+                        })
+                    ),
+                    Screen = (_, _, screenStep) =>
+                        new FakeScreenMembers(
+                            screenStep.Step<string?>(new EngineStepOptions { Name = "screen.whoami" }, call =>
                             {
-                                ExtensionCalls.Add("ping");
-                                return Task.FromResult("pong");
+                                ExtensionCalls.Add($"whoami:{call.ScreenId}");
+                                return Task.FromResult(call.ScreenId);
                             })
                         ),
-                        Screen = (_, _, screenStep) =>
-                            new FakeScreenMembers(
-                                screenStep.Step<string?>(new EngineStepOptions { Name = "screen.whoami" }, call =>
-                                {
-                                    ExtensionCalls.Add($"whoami:{call.ScreenId}");
-                                    return Task.FromResult(call.ScreenId);
-                                })
-                            ),
-                    },
-            };
+                };
         }
 
         if (_behavior.KeyboardExtension)
         {
-            spec = spec with
-            {
-                Extend = (_, _) =>
-                    new EngineExtension
-                    {
-                        Keyboard = (core, screen, screenStep) =>
-                            new FakeDownKeyboard(
-                                core,
-                                screenStep.Step<string, bool>(
-                                    new EngineStepOptions { Name = "screen.keyboard.down" },
-                                    (call, key) =>
-                                    {
-                                        ExtensionCalls.Add($"down:{key}:{call.ScreenId}");
-                                        return Task.FromResult(true);
-                                    }
-                                )
-                            ),
-                    },
-            };
+            extend = (_, _) =>
+                new EngineExtension
+                {
+                    Keyboard = (core, screen, screenStep) =>
+                        new FakeDownKeyboard(
+                            core,
+                            screenStep.Step<string, bool>(
+                                new EngineStepOptions { Name = "screen.keyboard.down" },
+                                (call, key) =>
+                                {
+                                    ExtensionCalls.Add($"down:{key}:{call.ScreenId}");
+                                    return Task.FromResult(true);
+                                }
+                            )
+                        ),
+                };
         }
 
-        if (_behavior.Extend is { } extend)
+        if (_behavior.Extend is { } custom)
         {
-            spec = spec with { Extend = (step, _) => extend(step) };
+            extend = (step, _) => custom(step);
         }
 
         if (_behavior.Fixtures)
         {
-            spec = spec with
+            var previous = extend;
+            extend = (step, screen) =>
             {
-                Fixtures = new Dictionary<string, Delegate>
-                {
-                    ["gadget"] = new Func<EngineFixtureContext, FakeGadget>(context =>
-                    {
-                        FixtureContext = context;
-                        return new FakeGadget(context);
-                    }),
-                },
+                FixtureContext = new EngineFixtureContext(screen);
+                return previous?.Invoke(step, screen) ?? new EngineExtension();
             };
         }
 
-        return spec;
+        return extend;
     }
 }
 

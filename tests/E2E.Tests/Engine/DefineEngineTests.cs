@@ -8,8 +8,9 @@ using E2E.Tests.Helpers;
 namespace E2E.Tests.Engine;
 
 /// <summary>
-/// Upstream's <c>describe('defineEngine')</c> (<c>engine.test.ts</c>). The cases are the port's <see cref="EngineManifest.DefineEngine"/> over
-/// <see cref="EngineSpec"/>. Upstream checks an object literal's keys and a value's JavaScript type at runtime; a C# record has the fields it
+/// Upstream's <c>describe('defineEngine')</c> (<c>engine.test.ts</c>). The first three are upstream's cases over <see cref="Engine{TWorkerData}"/>.
+/// The rest are the cases upstream had for the manifest, over the port's <see cref="EngineManifest.DefineEngine"/> and <see cref="EngineSpec"/>;
+/// they go when those do (#3735). Upstream checks an object literal's keys and a value's JavaScript type at runtime; a C# record has the fields it
 /// has, so those cases are skipped (listed in the PR) or partial (the part that a typed record can still express is checked).
 /// </summary>
 public sealed class DefineEngineTests
@@ -33,6 +34,146 @@ public sealed class DefineEngineTests
             Version = "1",
             Platform = "toy",
         };
+
+    // Partial: there is no defineEngine to return its argument (a C# definition is the record itself), and upstream's start: 'yes' does not compile.
+    [Fact]
+    public void Partial_Returns_the_engine_unchanged_and_isEngine_checks_its_structural_shape()
+    {
+        var engine = BareEngine();
+        Assert.True(EngineResults.IsEngine(engine));
+        Assert.False(EngineResults.IsEngine(null));
+        Assert.False(EngineResults.IsEngine("web"));
+        Assert.False(EngineResults.IsEngine(new Func<Engine<object>>(() => engine)));
+        Assert.False(EngineResults.IsEngine(new { Name = "toy", Version = "1.0.0" }));
+        Assert.False(EngineResults.IsEngine(engine with { Version = "" }));
+    }
+
+    [Fact]
+    public async Task Opens_handles_that_declare_only_dispose_when_the_engine_has_no_start_hook_offering_no_verbs()
+    {
+        var engine = new Engine<object>
+        {
+            Name = "empty",
+            Version = "1.0.0",
+            Platform = "none",
+            AppIdentity = (_, _) => "empty",
+        };
+        var session = await OpenAsync(engine);
+
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => session.ObserveAsync(Snapshot.Operation));
+        Assert.Contains("no engine capability for observation", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(session.Verbs);
+    }
+
+    // The engine and its handle are records here, so a class hands them its instance methods; each keeps its instance.
+    [Fact]
+    public async Task Accepts_class_instances_for_the_engine_and_its_handles_prototype_methods_keep_their_this()
+    {
+        var body = new ToyHandleBody();
+        var toy = new ClassToy(body);
+        var engine = new Engine<object>
+        {
+            Name = "class-toy",
+            Version = "2.0.0",
+            Platform = "toy",
+            AppIdentity = toy.AppIdentity,
+            Start = toy.StartAsync,
+        };
+        var session = await OpenAsync(engine);
+        Assert.Equal(1, toy.Started);
+        Assert.Equal(["tap"], session.Actions);
+        await session.ObserveAsync(Snapshot.Operation);
+        await session.PerformAsync(new NodeRef("n1", "b1"), new LocatorAction.Tap(), Snapshot.Operation);
+        await session.App.OpenAsync("https://example.test/", Snapshot.Operation);
+        Assert.Equal(111, body.Observed);
+    }
+
+    /// <summary>Upstream's <c>openEngineSession</c> helper: a worker started as the engine says, one handle opened on it, and a session over it.</summary>
+    private static async Task<ITargetSession> OpenAsync(Engine<object> engine)
+    {
+        var worker = await EngineManifest.StartAsync(
+            engine,
+            new EngineStartOptions<object> { Signal = CancellationToken.None, OnEvent = _ => { } }
+        );
+        var handle = await EngineSessionFactory.OpenHandleAsync(
+            worker,
+            engine.Name,
+            new EngineOpenOptions { Signal = CancellationToken.None }
+        );
+        return EngineSessionFactory.CreateEngineSession(
+            new EngineSessionOptions
+            {
+                Engine = handle,
+                EngineName = engine.Name,
+                TargetName = "fake",
+            }
+        );
+    }
+
+    private static Engine<object> BareEngine() =>
+        new()
+        {
+            Name = "toy",
+            Version = "1.0.0",
+            Platform = "toy",
+            AppIdentity = (_, _) => "toy",
+        };
+
+    private sealed class ToyHandleBody
+    {
+        public int Observed { get; private set; }
+
+        public Task<EngineSnapshot> ObserveAsync(ObserveOptions? options, EngineCall call)
+        {
+            Observed += 1;
+            return Task.FromResult(Snapshot.Of([]));
+        }
+
+        public Task PerformAsync(NodeRef reference, LocatorAction action, EngineCall call)
+        {
+            Observed += 10;
+            return Task.CompletedTask;
+        }
+
+        public Task NavigateAsync(EngineNavigateOptions options, EngineCall call)
+        {
+            Observed += 100;
+            return Task.CompletedTask;
+        }
+
+        public Task DisposeAsync(EngineDisposeOptions options) => Task.CompletedTask;
+    }
+
+    private sealed class ClassToy(ToyHandleBody body)
+    {
+        private const string Name = "class-toy";
+
+        public int Started { get; private set; }
+
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => Name;
+
+        public Task<EngineWorker> StartAsync(EngineStartOptions<object> options)
+        {
+            Started += 1;
+            return Task.FromResult(
+                new EngineWorker
+                {
+                    Open = _ =>
+                        Task.FromResult(
+                            new EngineSessionHandle
+                            {
+                                Actions = new EngineActions { Kinds = ["tap"] },
+                                Observe = body.ObserveAsync,
+                                Perform = body.PerformAsync,
+                                Navigate = body.NavigateAsync,
+                                Dispose = body.DisposeAsync,
+                            }
+                        ),
+                    Dispose = _ => Task.CompletedTask,
+                }
+            );
+        }
+    }
 
     [Fact]
     public void Computes_the_capability_set_from_declared_members_perform_is_the_actions_capability()

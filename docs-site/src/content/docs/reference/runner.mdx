@@ -46,7 +46,7 @@ See also the generated [API reference](/api/) for `ExploreOptions`.
 - `ChangedSince` explores the change since that ref, as [`--changed-since`](/reference/cli/#e2e-explore) does.
 - `MaxSteps` is from 1 to 100. `Timeout` is from 3 minutes to 2 hours.
 - `OnProgress` receives each moment as it happens: `Started`, `Planning`, `StepStarted`, `FindingReported`, `StepFinished`, and `Finished`.
-- `OnEvent` receives this exploration's run events, plus an `ExploreEvent` for each planning decision, step, and finding. Unless `Notice` takes it, what is decided before the run starts, such as the target it chose, arrives as a notice of the run after `run-started`. `run-finished` comes last. It must not block; a sink that throws is called no more. A call that throws (a cancel, or an app or engine that fails to start) sends no `run-finished`.
+- `OnEvent` receives this exploration's run events, plus an `ExploreEvent` for each planning decision, step, and finding. Unless `Notice` takes it, what is decided before the run starts, such as the target it chose, arrives as a notice of the run after `run-started`. `run-finished` comes last. It must not block; a sink that throws is called no more. A call that throws (a cancel, or an app or engine that fails to start) sends no `run-finished`. What the callback prints is written as it is, not redacted.
 
 ## Outcome
 
@@ -85,7 +85,7 @@ relative to the config file. `E2E_CACHE_DIR` replaces `cache.dir`, so
 worktrees can share one directory. `E2E_NO_CACHE=1` (upstream's `--no-cache`)
 runs with the cache `off` whatever the config says, in CI too: each step calls
 the model, and nothing is recorded or evicted. Use it to evaluate a new model,
-or for the one live run after a test passes. `E2E_CACHE_DIR_OVERRIDE` is
+or for the one run with no cache after a test passes. `E2E_CACHE_DIR_OVERRIDE` is
 upstream's `--cache-dir` for one run (.NET-only name; the flag itself is
 `e2e cache --cache-dir`). `e2e cache ls` lists the `.replay.yaml` recordings, `stats` sums them,
 `clear` deletes them (files the runner never wrote stay). The modes are `read-write`, `read-only`, and `off`.
@@ -165,7 +165,9 @@ public override void OnEvent(RunEvent runEvent)
   What an interactive reporter prints is written as it is. What a reporter prints
   in `OnRunFinishedAsync` or `ReportFilesAsync` is redacted and not told. What it
   prints in `OnSummaryAsync` is too, and stays on the stream it was written to.
-  Something a reporter leaves running after the run is not redacted.
+  What a timer or a task a reporter started prints after the run is redacted and
+  not told. The line saying a reporter threw is redacted and told as its other
+  output is; the warning for a failed hook is redacted and not told.
 - Redaction follows a value across writes within one of those cases only: do not
   write one secret in pieces from the handling of different kinds of event.
 - `e2e explore` owns its console: what a reporter prints there shows under a

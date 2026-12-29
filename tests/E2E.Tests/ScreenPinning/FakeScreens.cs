@@ -14,7 +14,7 @@ namespace E2E.Tests.ScreenPinning;
 internal sealed class FakeScreens
 {
     private readonly bool _opens;
-    private readonly Action<string, OperationContext> _record;
+    private readonly Action<string, EngineCall, string?> _record;
     private readonly List<(string Id, string Title)> _open = [("screen-1", "Main")];
     private readonly object _gate = new();
     private string _first = "screen-1";
@@ -23,37 +23,37 @@ internal sealed class FakeScreens
     private Func<IReadOnlyList<EngineScreen>, IReadOnlyList<EngineScreen>> _answer = listed => listed;
 
     /// <summary>The first screen of the fake is the one the harness names <see cref="OperationContext.FirstScreen"/>; <paramref name="record"/> is told every call with the operation it arrived with.</summary>
-    public FakeScreens(bool opens, Action<string, OperationContext> record)
+    public FakeScreens(bool opens, Action<string, EngineCall, string?> record)
     {
         _opens = opens;
         _record = record;
     }
 
     /// <summary>The <c>screens</c> member the engine declares.</summary>
-    public EngineScreensSpec Hooks =>
+    public EngineScreens Hooks(string? attemptId) =>
         new()
         {
-            List = operation =>
+            List = call =>
             {
-                _record("screens.list", operation);
+                _record("screens.list", call, attemptId);
                 return Task.FromResult(Answer());
             },
-            Activate = (id, operation) =>
+            Focus = (target, call) =>
             {
-                _record($"screens.activate({id})", operation);
+                _record($"screens.activate({target.Id})", call, attemptId);
                 lock (_gate)
                 {
-                    _active = Held(id).Id;
+                    _active = Held(target.Id).Id;
                 }
 
                 return Task.CompletedTask;
             },
-            Close = (id, operation) =>
+            Close = (target, call) =>
             {
-                _record($"screens.close({id})", operation);
+                _record($"screens.close({target.Id})", call, attemptId);
                 lock (_gate)
                 {
-                    var closing = Held(id);
+                    var closing = Held(target.Id);
                     _open.Remove(closing);
                     if (_active == closing.Id)
                     {
@@ -64,9 +64,9 @@ internal sealed class FakeScreens
                 return Task.CompletedTask;
             },
             Open = _opens
-                ? operation =>
+                ? call =>
                 {
-                    _record("screens.open", operation);
+                    _record("screens.open", call, attemptId);
                     var id = Add("");
                     return Task.FromResult(List().First(each => each.Id == id));
                 }

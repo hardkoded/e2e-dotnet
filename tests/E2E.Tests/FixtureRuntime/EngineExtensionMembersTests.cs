@@ -10,8 +10,7 @@ namespace E2E.Tests.FixtureRuntime;
 /// Upstream: packages/e2e/tests/unit/fixture-runtime.test.ts, <c>describe('engine extension members')</c>. An engine's
 /// <see cref="EngineSessionHandle.Extend"/> adds its members to the test's context; a C# context takes none at run time, so a test reads them as
 /// <c>context.Members&lt;T&gt;()</c> where upstream reads a property of <c>fixtures.context</c>, and <c>Expect.Of&lt;T&gt;(member)</c> where upstream
-/// calls <c>expect(member)</c>. The engine is a fake over <see cref="EngineSpec.Extend"/>, which <see cref="EngineHandleBridge"/> hands the attempt as
-/// the handle's <c>Extend</c> until the in-tree engines are handles themselves.
+/// calls <c>expect(member)</c>. The engine is a fake whose handle declares <c>Extend</c>.
 /// Not portable: the refusal of <c>customLocator({} as Screen, ...)</c> and of <c>{ within: {} as Locator }</c> (a C# <see cref="Screen"/> and
 /// <see cref="Locator"/> are always ones e2e made), and the invalid viewports <c>640.5 x 480</c> and <c>640 x 480.5</c> (the dimensions are integers).
 /// </summary>
@@ -32,14 +31,10 @@ public sealed class EngineExtensionMembersTests
     }
 
     /// <summary>An engine whose <c>Extend</c> adds what <paramref name="members"/> builds with its step factory to the context.</summary>
-    private static EngineHandle Extended(Func<EngineStepFactory, object> members) =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
+    private static Engine<object> Extended(Func<EngineStepFactory, object> members) =>
+        TestEngines.Of("fake", () =>
+            new EngineSessionHandle
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "fake",
                 Observe = (_, _) =>
                     Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
                 Extend = (step, _) => new EngineExtension { Context = members(step) },
@@ -47,14 +42,14 @@ public sealed class EngineExtensionMembersTests
         );
 
     private static Task<E2ESession> RuntimeAsync(
-        EngineHandle engine,
+        Engine<object> engine,
         TimeSpan? actionTimeout = null,
         TimeSpan? assertionTimeout = null
     ) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 TestTitle = "engine extension members",
                 CacheEnabled = false,
                 ActionTimeout = actionTimeout ?? E2EDefaults.ActionTimeout,

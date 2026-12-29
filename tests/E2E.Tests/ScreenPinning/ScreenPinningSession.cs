@@ -20,14 +20,14 @@ internal static class ScreenPinningSession
 
     /// <summary>Starts an attempt on <paramref name="engine"/>, with a judge when a test asks the agent.</summary>
     public static Task<E2ESession> StartAsync(
-        EngineHandle engine,
+        Engine<object> engine,
         IAgentModel? judge = null,
         TimeSpan? timeout = null
     ) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 BaseUrl = FakeAppUrl,
                 TargetName = Target,
                 TestTitle = "screens",

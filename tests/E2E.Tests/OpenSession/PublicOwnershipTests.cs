@@ -31,7 +31,8 @@ public sealed class PublicOwnershipTests : IDisposable
             "a beforeAll hook",
             budget,
             TimeSpan.FromSeconds(1),
-            new PassOptions()
+            new PassOptions(),
+            ExpectRetry.DefaultIntervals
         );
         await global::E2E.Internal.TestTimeout.InSuiteHookAsync(hook, async () =>
         {

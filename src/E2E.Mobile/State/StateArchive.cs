@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Formats.Tar;
 using System.Text;
 using E2E.Engine;
 
@@ -390,14 +391,51 @@ internal static class StateArchive
             }
         }
 
+        var size = info is FileInfo { Exists: true } file && !link ? file.Length : 0;
         return new Lstat(
             link,
             isDirectory,
-            !link && !isDirectory,
+            !link && !isDirectory && (size > 0 || IsRegularFile(path)),
             mode,
-            info is FileInfo { Exists: true } file && !link ? file.Length : 0,
+            size,
             info.LastWriteTimeUtc
         );
+    }
+
+    /// <summary>
+    /// .NET-only: whether an empty entry is a file, not a FIFO, socket, or device, which upstream's <c>lstat().isFile()</c> tells apart
+    /// and <see cref="FileInfo"/> does not. Opening a FIFO blocks, so the type is read from the header <see cref="TarWriter"/> writes,
+    /// which it takes from <c>lstat</c>; a socket is one it refuses.
+    /// </summary>
+    [SlopwatchSuppress("SW003", "An entry the writer refuses is not a regular file")]
+    internal static bool IsRegularFile(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        try
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new TarWriter(stream, TarEntryFormat.Pax, leaveOpen: true))
+            {
+                writer.WriteEntry(path, "entry");
+            }
+
+            stream.Position = 0;
+            using var reader = new TarReader(stream);
+            return reader.GetNextEntry()?.EntryType == TarEntryType.RegularFile;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Only a regular file is opened, so reading it later fails as upstream's read does.
+            return true;
+        }
     }
 
     private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
@@ -516,6 +554,14 @@ internal static class StateArchive
         var skipDiskPaths = new HashSet<string>(StringComparer.Ordinal);
         var symlinkKeys = new HashSet<string>(StringComparer.Ordinal);
         long accounted = 0;
+        void Account(long bytes)
+        {
+            accounted += bytes;
+            if (accounted > maxUncompressed)
+            {
+                throw Failure("app data container exceeds the session state limit");
+            }
+        }
 
         async Task Visit(string dirAbs, string relPrefix)
         {
@@ -594,11 +640,7 @@ internal static class StateArchive
                         .ConfigureAwait(false);
                     if (backup is not null)
                     {
-                        accounted += backup.Length;
-                        if (accounted > maxUncompressed)
-                        {
-                            throw Failure("app data container exceeds the session state limit");
-                        }
+                        Account(backup.Length);
 
                         var current = LstatOrNull(abs);
                         items.Add(
@@ -620,11 +662,7 @@ internal static class StateArchive
                     continue;
                 }
 
-                accounted += stat.Size;
-                if (accounted > maxUncompressed)
-                {
-                    throw Failure("app data container exceeds the session state limit");
-                }
+                Account(stat.Size);
 
                 byte[] data;
                 try

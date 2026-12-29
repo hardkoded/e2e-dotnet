@@ -206,37 +206,57 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
     }
 
     /// <summary>
-    /// Closes every session once the opens still running have settled, and admits nothing from then on, so no
-    /// session starts a browser while the server goes away. Returns what each close it ran reported, or throws the first close that failed once every close has settled.
+    /// Closes every session, the live ones at once and those of the opens still running once they have settled, and
+    /// admits nothing from then on, so no session starts a browser while the server goes away. Returns what each
+    /// close reported, or throws the first close that failed once every close has settled.
     /// </summary>
     public async Task<IReadOnlyList<string>> CloseAllAsync(string reason, Func<TSession, Task<string>> teardown)
     {
-        List<Task> opening;
+        List<KeyValuePair<string, Entry>> snapshot;
+        List<Task<string>> closes = [];
         lock (_gate)
         {
             _draining = true;
-            opening = [.. _entries.Values.Select(entry => entry.Opened)];
+            snapshot = [.. _entries];
+            foreach (var (id, entry) in snapshot)
+            {
+                if (entry.Phase is ClosingPhase closing)
+                {
+                    closes.Add(closing.Closed);
+                }
+                else if (entry.Phase is LivePhase)
+                {
+                    closes.Add(CloseAsync(id, reason, teardown));
+                }
+            }
         }
 
-        await Task.WhenAll(opening.Select(Settled)).ConfigureAwait(false);
-        List<TSession> live;
+        await Task.WhenAll(snapshot.Select(pair => Settled(pair.Value.Opened))).ConfigureAwait(false);
         lock (_gate)
         {
-            live = Live();
+            foreach (var (id, _) in snapshot)
+            {
+                if (_entries.TryGetValue(id, out var current) && current.Phase is LivePhase)
+                {
+                    closes.Add(CloseAsync(id, reason, teardown));
+                }
+            }
         }
 
-        var closes = live.Select(session => CloseIfLiveAsync(session, reason, teardown)).ToList();
         await Task.WhenAll(closes.Select(Settled)).ConfigureAwait(false);
-        List<Task<string>> closing;
+
+        // A session that started closing on its own after the snapshot is waited for too: Node keeps running it after upstream's closeAll
+        // returns, but this process would exit and cut its teardown off.
+        List<Task<string>> late;
         lock (_gate)
         {
-            closing =
+            late =
             [
                 .. _entries.Values.Select(entry => entry.Phase).OfType<ClosingPhase>().Select(phase => phase.Closed),
             ];
         }
 
-        await Task.WhenAll(closing.Select(Settled)).ConfigureAwait(false);
+        await Task.WhenAll(late.Select(Settled)).ConfigureAwait(false);
 
         // Every close has settled; the first that failed is reported, so none stops the others from closing.
         var failed = closes.FirstOrDefault(close => close.IsFaulted || close.IsCanceled);
@@ -245,20 +265,7 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
             await failed.ConfigureAwait(false);
         }
 
-        return [.. closes.Select(close => close.Result).OfType<string>()];
-    }
-
-    /// <summary>Closes a session, or reports nothing when it finished closing on its own since the caller looked.</summary>
-    private async Task<string?> CloseIfLiveAsync(TSession session, string reason, Func<TSession, Task<string>> teardown)
-    {
-        try
-        {
-            return await CloseAsync(session.Id, reason, teardown).ConfigureAwait(false);
-        }
-        catch (ConfigurationException ex) when (ex.Code == "NO_SESSION")
-        {
-            return null;
-        }
+        return [.. closes.Select(close => close.Result)];
     }
 
     [SlopwatchSuppress("SW003", "Only settlement matters; the task caller observes its outcome")]

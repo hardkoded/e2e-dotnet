@@ -59,13 +59,16 @@ public sealed class E2eDoctorTests : IDisposable
         );
     }
 
-    /// <summary>The engine of the <c>checked</c> target: its doctor reports <c>toolchain</c> as <paramref name="mode"/> says.</summary>
-    private static Func<TargetConfig, bool, EngineHandle?> Engines(
+    /// <summary>
+    /// The v2 engine of each target: the <c>checked</c> one's doctor reports <c>toolchain</c> as <paramref name="mode"/> says, and the others
+    /// declare no doctor.
+    /// </summary>
+    private static Func<TargetConfig, bool, IEngineDefinition?> Engines(
         string mode,
         CancellationTokenSource? interrupt = null
     ) =>
         (target, _) =>
-            target.Name != "checked" ? new FakeEngine().Handle : new DoctorEngine("checked", async (info, token) =>
+            target.Name != "checked" ? new FakeEngine().Engine : new DoctorEngine("checked", async (info, token) =>
                 {
                     switch (mode)
                     {
@@ -99,7 +102,7 @@ public sealed class E2eDoctorTests : IDisposable
                                 ),
                             ];
                     }
-                }).Handle;
+                }).Engine;
 
     /// <summary>How many calls each scripted model got.</summary>
     private readonly Dictionary<string, int> _calls = [];
@@ -157,7 +160,7 @@ public sealed class E2eDoctorTests : IDisposable
             interactive: false,
             cancellationToken,
             _dir,
-            createEngineHandle: Engines(mode, interrupt),
+            createEngineDefinition: Engines(mode, interrupt),
             env: env ?? new Dictionary<string, string?>(),
             createModel: Models
         );
@@ -468,7 +471,7 @@ public sealed class E2eDoctorTests : IDisposable
                 interactive: false,
                 CancellationToken.None,
                 _dir,
-                createEngineHandle: Engines("ok"),
+                createEngineDefinition: Engines("ok"),
                 env: new Dictionary<string, string?>()
             );
             var last = JsonNode.Parse(stdout.ToString())!["checks"]!.AsArray()[^1]!;

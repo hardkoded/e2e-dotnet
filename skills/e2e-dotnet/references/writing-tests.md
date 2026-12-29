@@ -237,7 +237,7 @@ the `ActAsync` calls that finished before the check started when a later
 step fails, across all clients in the test (await concurrent actions before
 the final check). `Expect.Poll` and a plain-value check confirm nothing, so
 end with a locator check too. When the test fails, every goal after the last
-passing confirmation runs live again on the next run: the arrange block's
+passing confirmation calls the model again on the next run: the arrange block's
 closing wait keeps the setup goals cached while you fix the act or the
 assertions.
 
@@ -447,8 +447,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `attachShadow` (a raw selector still searches the light DOM and open roots
   only). A page that replaces or deletes the browser's own prototype getters
   before the in-page engine runs can still change the match. On Firefox and
-  WebKit a query whose matches change between its query and read falls back to
-  the page's main world, where such getters decide it.
+  WebKit a query is matched and read apart from the page's scripts, and falls
+  back to the page's main world, where such getters decide it, only for a closed
+  shadow root that world cannot search, or when the page takes a new document
+  while a locate that needs element handles (in a frame, `displayValue`, an
+  exact label) is reading.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
@@ -494,7 +497,9 @@ enabled, visible match. `UncheckAsync` on a checked native radio (on a device, a
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
 an input without `multiple` fails with `INVALID_ARGUMENT`. On Chromium, a
 file-chooser button gives a browser on another machine the same file contents,
-times, and folder paths as a file input does. `CheckAsync` and
+times, and folder paths as a file input does. On Firefox and WebKit a folder is
+sent by content on this machine too, through either control, and holds at most
+50 MB. `CheckAsync` and
 `UncheckAsync` read the state again before the click and click nothing when the
 app already set it. When either closes its own popup tab, it succeeds on
 Chromium and WebKit for a native checkbox or radio that ends in the wanted state,
@@ -516,6 +521,8 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `TextContentAsync`, `InputValueAsync`, `GetAttributeAsync`, `IsEnabledAsync`,
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
+On web, an `<input>` of type `submit`, `button`, or `reset` reads its `value`,
+the caption it shows, as its text.
 On web, as in Playwright, the box of a stroked SVG shape includes its stroke, so
 a horizontal `<line>` with `stroke-width="12"` is 12 pixels tall.
 An attribute name matches in any letter case, as in a page:
@@ -756,12 +763,25 @@ Every run applies them, with or without a test filter. A skipped test starts no
 session, and `report.json` lists it as skipped and not selected. The platform is
 the one the test's engine reports.
 
-With several targets, a class names its own by overriding `E2EFixture.TargetName`.
-A run fixture (`E2ERunFixture`) builds each class once to read it, so the plan and
-reports use that target. It builds only a class whose constructor takes no
-arguments or only interfaces (passed null); other classes are planned on
-`E2E_TARGET`, else the first target. A setup test and the tests that restore its
-session must run on the same target (`COLLECTION_ERROR` otherwise).
+With several targets, a class names its own by overriding `E2EFixture.TargetName`,
+or reads it from a constructor argument the framework passes it (NUnit's
+`[TestFixture(...)]` and `[TestFixtureSource]`, TUnit's `[Arguments]` and data
+sources, or the type a generic class was closed with). The built instance's
+`TargetName` decides where its tests run, so the framework builds and runs the
+class once per target; a run fixture (`E2ERunFixture`) builds it with each set
+of arguments to read the plan. Each attempt's result row and artifact directory
+name its target, so one test on two targets keeps two rows and two artifact
+directories; a test left out on every target keeps one skipped row per target,
+with no attempts or artifacts.
+
+An xUnit class, collection, or assembly fixture is not built a second time, and
+a TUnit data source's objects are not passed again: the constructor gets null
+for them. The plan shows what such an instance answers, and test selection keeps
+its tests on every target, so do not read the target from those objects. A class
+that cannot be built this way is planned on the default target (`E2E_TARGET`,
+else the first target), selected on every target, and still runs on its own. A
+setup test and the tests that restore its session must run on the same target
+(`COLLECTION_ERROR` otherwise).
 
 ```csharp
 [Targets("chromium")]

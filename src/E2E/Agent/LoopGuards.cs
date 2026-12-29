@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -14,7 +16,18 @@ internal readonly record struct GuardToolResult(string Text, bool Failed);
 /// <param name="ToolName">The tool called.</param>
 /// <param name="Input">The call's input, serialized.</param>
 /// <param name="SawChange">Set on a call to a waiting tool whose result showed the listing or the tabs change; not part of the identity.</param>
-internal readonly record struct GuardToolCall(string ToolName, string Input, bool SawChange = false);
+/// <param name="Result">A digest of what the call's result said, without ids and clocks, when it has one; not part of the identity.</param>
+internal readonly record struct GuardToolCall(
+    string ToolName,
+    string Input,
+    bool SawChange = false,
+    string? Result = null
+);
+
+/// <summary>What the guard keeps of one result (upstream's <c>GuardSeenResult</c>).</summary>
+/// <param name="Changed">Whether it reports a change on screen.</param>
+/// <param name="Digest">A digest of what it said, without ids and clocks.</param>
+internal readonly record struct GuardSeenResult(bool Changed, string Digest);
 
 /// <summary>What a loop guard decided (upstream's <c>LoopGuardVerdict</c> kinds).</summary>
 internal enum LoopGuardKind
@@ -33,12 +46,14 @@ internal enum LoopGuardKind
 /// <param name="Kind">Whether the calls are clear, warned about, or stopped.</param>
 /// <param name="Reason">Why, for a warning or a stop.</param>
 /// <param name="Waiting">True when the calls are looks of the waiting tools (the built-in observe and screenshot): a wait, not yet a circle.</param>
-/// <param name="Key">Names the wait a warning belongs to, so each wait in a step is warned once; the reason stays the same.</param>
+/// <param name="Key">Names the wait or the run a warning belongs to, so each one in a step is warned once; the reason stays the same.</param>
+/// <param name="Varied">True when the call repeats but did not get the same result each time: the repetition may be what the step asks for.</param>
 internal sealed record LoopGuardVerdict(
     LoopGuardKind Kind,
     string? Reason = null,
     bool Waiting = false,
-    string? Key = null
+    string? Key = null,
+    bool Varied = false
 )
 {
     /// <summary>The verdict for calls that need no notice.</summary>
@@ -60,6 +75,10 @@ internal sealed record LoopGuardVerdict(
 /// <param name="WaitingStop">The same run that forces the conclusion.</param>
 /// <param name="CycleWarn">Repetitions of a 2 to 4 call sequence that warn.</param>
 /// <param name="CycleStop">Repetitions of a 2 to 4 call sequence that force the conclusion.</param>
+/// <param name="VariedStop">
+/// Calls in a repeated run that force the conclusion even while each repetition gets a new result. The tool loop also refuses the same call
+/// past this many in a row.
+/// </param>
 /// <param name="FailureWarn">Consecutive failed tool results that warn.</param>
 /// <param name="FailureStop">Consecutive failed tool results that force the conclusion.</param>
 internal sealed record LoopGuardThresholds(
@@ -71,6 +90,7 @@ internal sealed record LoopGuardThresholds(
     int WaitingStop,
     int CycleWarn,
     int CycleStop,
+    int VariedStop,
     int FailureWarn,
     int FailureStop
 );
@@ -94,6 +114,7 @@ internal static partial class LoopGuards
         WaitingStop: 20,
         CycleWarn: 2,
         CycleStop: 3,
+        VariedStop: 12,
         FailureWarn: 3,
         FailureStop: 5
     );
@@ -146,74 +167,70 @@ internal static partial class LoopGuards
 
     /// <summary>
     /// The calls of a transcript in order, without the verdict tool: ending the step is never a loop (upstream's <c>extractGuardCalls</c>).
-    /// A call to a <paramref name="waiting"/> tool whose result reported a change on screen carries <see cref="GuardToolCall.SawChange"/>.
+    /// Each call carries the digest of its result, and a call to a <paramref name="waiting"/> tool whose result reported a change on screen
+    /// carries <see cref="GuardToolCall.SawChange"/>.
     /// </summary>
     /// <param name="messages">The history the model reads.</param>
     /// <param name="concludeToolName">The verdict tool, whose calls are skipped.</param>
     /// <param name="waiting">The tools that only look.</param>
-    /// <param name="seen">What each look's result showed, by call id, read once when the result was new and kept past compaction.</param>
-    /// <param name="resultMessages">Where the looks' results are read: the calls come from the history the model reads, the results may come from an earlier, uncut one.</param>
+    /// <param name="seen">What each result showed, by call id, read once when the result was new and kept past compaction.</param>
+    /// <param name="resultMessages">Where the results are read: the calls come from the history the model reads, the results may come from an earlier, uncut one.</param>
     public static IReadOnlyList<GuardToolCall> ExtractGuardCalls(
         IEnumerable<ModelMessage> messages,
         string concludeToolName,
         IReadOnlySet<string>? waiting = null,
-        Dictionary<string, bool>? seen = null,
+        Dictionary<string, GuardSeenResult>? seen = null,
         IEnumerable<ModelMessage>? resultMessages = null
     )
     {
-        var moved =
-            waiting is null || waiting.Count == 0
-                ? []
-                : WaitsThatSawChange(resultMessages ?? messages, waiting, seen ?? []);
+        seen ??= [];
+        ReadResults(resultMessages ?? messages, seen);
         return messages
             .Where(message => message.ToolCalls is not null)
             .SelectMany(message => message.ToolCalls!)
             .Where(call => !string.Equals(call.Name, concludeToolName, StringComparison.Ordinal))
-            .Select(call => new GuardToolCall(call.Name, call.Arguments.GetRawText(), moved.Contains(call.Id)))
+            .Select(call =>
+            {
+                var read = seen.TryGetValue(call.Id, out var result);
+                return new GuardToolCall(
+                    call.Name,
+                    JsonSerializer.Serialize(call.Arguments),
+                    read && result.Changed && waiting?.Contains(call.Name) == true,
+                    read ? result.Digest : null
+                );
+            })
             .ToList();
     }
 
-    // The call ids of waiting tools whose result reported a change on screen. A result is read once and its answer kept in `seen`: transcript
-    // compaction later elides old full screens, lead line and all, and a look that showed the listing come back must stay one.
-    private static HashSet<string> WaitsThatSawChange(
-        IEnumerable<ModelMessage> messages,
-        IReadOnlySet<string> waiting,
-        Dictionary<string, bool> seen
-    )
+    // A result is read once and kept in `seen`: transcript compaction later elides old full screens, lead line and all, and a look that
+    // showed the listing come back must stay one. The digest leaves out what differs without progress: node ids, revisions, clocks, and dates.
+    private static void ReadResults(IEnumerable<ModelMessage> messages, Dictionary<string, GuardSeenResult> seen)
     {
-        var moved = new HashSet<string>(StringComparer.Ordinal);
         foreach (var message in messages)
         {
             if (
                 !string.Equals(message.Role, "tool", StringComparison.Ordinal)
-                || message.Name is null
                 || message.ToolCallId is null
-                || !waiting.Contains(message.Name)
+                || seen.ContainsKey(message.ToolCallId)
             )
             {
                 continue;
             }
 
-            if (!seen.TryGetValue(message.ToolCallId, out var changed))
-            {
-                changed = ScreenPresenter.ReportsScreenChange(message.Content ?? "");
-                seen[message.ToolCallId] = changed;
-            }
-
-            if (changed)
-            {
-                moved.Add(message.ToolCallId);
-            }
+            var text = message.Content ?? "";
+            seen[message.ToolCallId] = new GuardSeenResult(
+                ScreenPresenter.ReportsScreenChange(text),
+                Ids.Sha256Hex(Checks.MaskVolatile(ScreenPresenter.WithoutRefs(text)))
+            );
         }
-
-        return moved;
     }
 
     /// <summary>
     /// Checks the trailing calls for exact repetition (period 1) and short exact cycles (periods 2 to 4). Identity includes the serialized
     /// input, so two taps on different targets never count as a repeat, only literally re-issuing the same work does. A trailing run of calls to
     /// the <paramref name="waiting"/> tools is a wait and is counted on its own, in calls and in any order; a window with any other call in it
-    /// gets the ordinary thresholds.
+    /// gets the ordinary thresholds, counted on the repetitions whose results the run already got. A run that keeps getting new results is
+    /// warned about once, and stopped only past <see cref="LoopGuardThresholds.VariedStop"/> calls.
     /// </summary>
     public static LoopGuardVerdict CheckLoopGuards(
         IReadOnlyList<GuardToolCall> calls,
@@ -278,14 +295,37 @@ internal static partial class LoopGuards
                 period > 1
                     ? (thresholds.CycleWarn, thresholds.CycleStop)
                     : (thresholds.RepeatWarn, thresholds.RepeatStop);
-            if (repeats >= stopAt)
+            var lookedAgain =
+                waiting is not null && calls.Skip(calls.Count - period).Any(call => waiting.Contains(call.ToolName));
+            var stale = lookedAgain ? repeats : StaleRepeats(calls, period, repeats);
+            var stuck = Describe(calls, period, repeats, lookedAgain ? null : StaleResults);
+            if (stale >= stopAt)
+            {
+                return new LoopGuardVerdict(LoopGuardKind.Stop, stuck);
+            }
+
+            if (repeats * period >= thresholds.VariedStop)
             {
                 return new LoopGuardVerdict(LoopGuardKind.Stop, Describe(calls, period, repeats));
             }
 
-            if (repeats >= warnAt && warning is null)
+            if (warning is not null)
             {
-                warning = new LoopGuardVerdict(LoopGuardKind.Warn, Describe(calls, period, repeats));
+                continue;
+            }
+
+            if (stale >= warnAt)
+            {
+                warning = new LoopGuardVerdict(LoopGuardKind.Warn, stuck);
+            }
+            else if (repeats >= stopAt)
+            {
+                warning = new LoopGuardVerdict(
+                    LoopGuardKind.Warn,
+                    Describe(calls, period, repeats, VariedResults),
+                    Key: "varied@" + RunStart(calls, period, repeats).ToString(CultureInfo.InvariantCulture),
+                    Varied: true
+                );
             }
         }
 
@@ -436,23 +476,54 @@ internal static partial class LoopGuards
         return repeats;
     }
 
-    // Identity is the name and the exact input; SawChange is not part of it.
+    // Identity is the name and the exact input; SawChange and Result are not part of it.
     private static bool Same(GuardToolCall left, GuardToolCall right) =>
         string.Equals(left.ToolName, right.ToolName, StringComparison.Ordinal)
         && string.Equals(left.Input, right.Input, StringComparison.Ordinal);
 
-    private static string Describe(IReadOnlyList<GuardToolCall> calls, int period, int repeats)
+    // The repetitions in a row, up to the last one, whose results an earlier repetition of the run did not get count as one each; a new
+    // result starts the count again.
+    private static int StaleRepeats(IReadOnlyList<GuardToolCall> calls, int period, int repeats)
+    {
+        var got = new HashSet<string>(StringComparer.Ordinal);
+        var stale = 0;
+        for (var start = calls.Count - (repeats * period); start < calls.Count; start += period)
+        {
+            var results = string.Join('\n', calls.Skip(start).Take(period).Select(call => call.Result));
+            stale = got.Add(results) ? 1 : stale + 1;
+        }
+
+        return stale;
+    }
+
+    // Where the repeated run began: further back than the whole repetitions when it starts part way into the sequence.
+    private static int RunStart(IReadOnlyList<GuardToolCall> calls, int period, int repeats)
+    {
+        var start = calls.Count - (repeats * period);
+        while (start > 0 && Same(calls[start - 1], calls[start - 1 + period]))
+        {
+            start--;
+        }
+
+        return start;
+    }
+
+    private const string StaleResults = " and keeps getting results it already got";
+    private const string VariedResults = " and did not get the same result each time";
+
+    private static string Describe(IReadOnlyList<GuardToolCall> calls, int period, int repeats, string? results = null)
     {
         var names = string.Join(", ", calls.Skip(calls.Count - period).Select(call => call.ToolName));
         var count = repeats.ToString(CultureInfo.InvariantCulture);
         return period == 1
-            ? "the same \"" + names + "\" call with identical input was issued " + count + " times in a row"
+            ? "the same \"" + names + "\" call with identical input was issued " + count + " times in a row" + results
             : "the same "
                 + period.ToString(CultureInfo.InvariantCulture)
                 + "-call sequence ("
                 + names
                 + ") repeated "
                 + count
-                + " times with identical inputs";
+                + " times with identical inputs"
+                + results;
     }
 }
