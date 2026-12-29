@@ -40,7 +40,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         {
             // `{ times: 1.5 }` has no C# form: Times is an int.
             var zero = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.RouteAsync(
+                routes.Context.RouteAsync(
                     "**/api/echo",
                     r => r.FulfillAsync(new RouteFulfillResponse { Body = "x" }),
                     new E2E.RouteOptions { Times = 0 }
@@ -48,7 +48,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             );
             Assert.Equal("INVALID_ARGUMENT", zero.Code);
 
-            await routes.Browser.RouteAsync(
+            await routes.Context.RouteAsync(
                 "**/api/echo",
                 route => route.FulfillAsync(new RouteFulfillResponse { Body = "mocked" }),
                 new E2E.RouteOptions { Times = 2 }
@@ -68,7 +68,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     public Task Preserves_latched_handler_errors_when_a_times_1_route_throws_or_fails_to_decide() =>
         BrowserRouteAndWaitForResponseDecisionsTests.WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(
+            await routes.Context.RouteAsync(
                 "**/api/echo",
                 _ => throw new InvalidOperationException("one-shot boom"),
                 new E2E.RouteOptions { Times = 1 }
@@ -82,7 +82,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
             var callNum = 0;
             var secondHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await routes.Browser.RouteAsync(
+            await routes.Context.RouteAsync(
                 "**/api/echo*",
                 async route =>
                 {
@@ -101,7 +101,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
                 new E2E.RouteOptions { Times = 2 }
             );
             // One in-page Promise.all, as upstream's, so the first request is the first to reach the route.
-            var concurrent = await routes.Browser.EvaluateAsync<string[]>(
+            var concurrent = await routes.Context.EvaluateAsync<string[]>(
                 """
                 () => Promise.all([
                   fetch('/api/echo?first=1').then((r) => r.text()),
@@ -121,7 +121,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            await using var orders = await t.Browser.TrackRequestsAsync(
+            await using var orders = await t.Context.TrackRequestsAsync(
                 new RouteMatcher { Method = "POST", Url = "**/api/orders*" }
             );
 
@@ -159,7 +159,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/orders*");
 
             await t.RunAsync("async () => { await fetch('/api/orders?seq=1'); await fetch('/api/orders?seq=2'); }");
 
@@ -201,9 +201,9 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var all = await t.Browser.TrackRequestsAsync();
-            var regex = await t.Browser.TrackRequestsAsync(new Regex(@"/api/orders\?seq=2$"));
-            var filtered = await t.Browser.TrackRequestsAsync(req =>
+            var all = await t.Context.TrackRequestsAsync();
+            var regex = await t.Context.TrackRequestsAsync(new Regex(@"/api/orders\?seq=2$"));
+            var filtered = await t.Context.TrackRequestsAsync(req =>
                 req.Method == "POST" && req.PostData?.Contains("target", StringComparison.Ordinal) == true
             );
 
@@ -251,8 +251,8 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     public Task Supports_stage_request_vs_default_stage_settled(BrowserName name) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var sent = await t.Browser.TrackRequestsAsync("**/api/held");
-            var settled = await t.Browser.TrackRequestsAsync("**/api/held");
+            var sent = await t.Context.TrackRequestsAsync("**/api/held");
+            var settled = await t.Context.TrackRequestsAsync("**/api/held");
 
             await t.RunAsync("() => { void fetch('/api/held').then((r) => r.text()).catch(() => undefined); }");
 
@@ -282,8 +282,8 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var orders = await t.Browser.TrackRequestsAsync("**/api/orders*");
-            var specials = await t.Browser.TrackRequestsAsync("**/api/{empty,no-content,redirect,cut,prefetched}");
+            var orders = await t.Context.TrackRequestsAsync("**/api/orders*");
+            var specials = await t.Context.TrackRequestsAsync("**/api/{empty,no-content,redirect,cut,prefetched}");
 
             await t.RunAsync(
                 """
@@ -322,7 +322,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             Assert.Equal("B", (await prefetched.Response!.JsonAsync<Dictionary<string, string>>())!["sku"]);
 
             await t.GotoAsync("/");
-            var unbuffered = await t.Browser.TrackRequestsAsync(
+            var unbuffered = await t.Context.TrackRequestsAsync(
                 "**/api/orders*",
                 new TrackRequestsOptions { CaptureBodies = false }
             );
@@ -337,16 +337,16 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var cancelled = await t.Browser.TrackRequestsAsync("**/api/held");
-            var missing = await t.Browser.TrackRequestsAsync("**/api/missing");
-            var image = await t.Browser.TrackRequestsAsync("**/logo.png");
-            var mocked = await t.Browser.TrackRequestsAsync("**/api/mocked");
-            var aborted = await t.Browser.TrackRequestsAsync("**/api/aborted");
+            var cancelled = await t.Context.TrackRequestsAsync("**/api/held");
+            var missing = await t.Context.TrackRequestsAsync("**/api/missing");
+            var image = await t.Context.TrackRequestsAsync("**/logo.png");
+            var mocked = await t.Context.TrackRequestsAsync("**/api/mocked");
+            var aborted = await t.Context.TrackRequestsAsync("**/api/aborted");
 
-            await t.Browser.RouteAsync("**/api/mocked", route =>
+            await t.Context.RouteAsync("**/api/mocked", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Status = 202, Json = new { mocked = true } })
             );
-            await t.Browser.RouteAsync("**/api/aborted", route => route.AbortAsync());
+            await t.Context.RouteAsync("**/api/aborted", route => route.AbortAsync());
 
             await t.RunAsync(
                 """
@@ -401,7 +401,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/held");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/held");
             var tab = await t.OpenTabAsync();
             await t.GotoAsync("/");
             await t.RunAsync("() => { void fetch('/api/held').catch(() => undefined); }");
@@ -420,7 +420,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         WithTrackingAsync(BrowserName.Chromium, async t =>
         {
             await t.GotoAsync("/");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/held");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/held");
             await t.RunAsync(
                 """
                 async () => {
@@ -447,7 +447,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     public Task Reports_a_request_the_Content_Security_Policy_blocked_as_failed_with_error_csp() =>
         WithTrackingAsync(BrowserName.Chromium, async t =>
         {
-            var pixels = await t.Browser.TrackRequestsAsync("**/pixel.png");
+            var pixels = await t.Context.TrackRequestsAsync("**/pixel.png");
             await t.GotoAsync("/csp");
             var entry = await pixels.WaitForAsync();
             Assert.Equal((TrackedRequestState.Failed, "csp"), (entry.State, entry.Error));
@@ -459,9 +459,9 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/orders*");
             var frameOrigin = t.Site.Origin.Replace("127.0.0.1", "localhost", StringComparison.Ordinal);
-            await t.Browser.EvaluateAsync<object>(
+            await t.Context.EvaluateAsync<object>(
                 """
                 async ([frameUrl, api]) => {
                   const frame = document.createElement('iframe');
@@ -487,7 +487,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         {
             await t.GotoAsync("/pwa");
             await t.RunAsync("async () => { await window.controlled; }");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/orders*");
 
             await t.RunAsync("async () => { await fetch('/api/orders?seq=sw'); }");
 
@@ -502,8 +502,8 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var analytics = await t.Browser.TrackRequestsAsync("**/api/analytics");
-            var orders = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var analytics = await t.Context.TrackRequestsAsync("**/api/analytics");
+            var orders = await t.Context.TrackRequestsAsync("**/api/orders*");
 
             await t.RunAsync(
                 """
@@ -538,11 +538,11 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
         {
-            var docs = await t.Browser.TrackRequestsAsync("**/other");
+            var docs = await t.Context.TrackRequestsAsync("**/other");
             await t.GotoAsync("/other");
             await PollAsync(() => docs.Count, 1);
 
-            var orders = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var orders = await t.Context.TrackRequestsAsync("**/api/orders*");
             await t.Engine.RestartAsync(CancellationToken.None);
             await t.GotoAsync("/");
             await t.RunAsync("() => fetch('/api/orders?seq=after-restart').then((r) => r.text())");
@@ -575,7 +575,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             Assert.True(stopWait.ElapsedMilliseconds < 500);
 
             E2E.RequestTracker? scopedRef;
-            await using (var scoped = await t.Browser.TrackRequestsAsync("**/api/orders*"))
+            await using (var scoped = await t.Context.TrackRequestsAsync("**/api/orders*"))
             {
                 scopedRef = scoped;
                 await t.RunAsync("() => fetch('/api/orders?seq=in-scope').then((r) => r.text())");
@@ -594,12 +594,12 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         {
             await t.GotoAsync("/");
             await t.RunAsync("() => { document.cookie = 'lang=en; path=/'; }");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
-            await t.Browser.RouteAsync("**/api/orders*", route =>
+            var tracker = await t.Context.TrackRequestsAsync("**/api/orders*");
+            await t.Context.RouteAsync("**/api/orders*", route =>
                 route.ContinueAsync(new RouteContinueOverrides { PostData = "final" })
             );
-            var waitingRequest = t.Browser.WaitForRequestAsync("**/api/orders*");
-            var waitingResponse = t.Browser.WaitForResponseAsync("**/api/orders*");
+            var waitingRequest = t.Context.WaitForRequestAsync("**/api/orders*");
+            var waitingResponse = t.Context.WaitForResponseAsync("**/api/orders*");
             await t.RunAsync(
                 "() => fetch('/api/orders?seq=continued', { method: 'POST', body: 'draft' }).then(() => null)"
             );
@@ -618,7 +618,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/orders*");
             await t.RunAsync("async () => { await (await fetch('/api/orders?seq=late')).text(); }");
 
             var latePredicate = Signal();
@@ -664,8 +664,8 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             firstReleased.TrySetResult();
             Assert.Contains("seq=after-clear", (await waitAfterClear).Url, StringComparison.Ordinal);
 
-            var heldTracker = await t.Browser.TrackRequestsAsync("**/api/held*");
-            var oldHeld = t.Browser.EvaluateAsync<string>("() => fetch('/api/held?old=1').then((r) => r.text())");
+            var heldTracker = await t.Context.TrackRequestsAsync("**/api/held*");
+            var oldHeld = t.Context.EvaluateAsync<string>("() => fetch('/api/held?old=1').then((r) => r.text())");
             await PollAsync(() => heldTracker.Count, 1);
             heldTracker.Clear();
             await t.RunAsync("() => { void fetch('/api/held?new=1').then((r) => r.text()).catch(() => undefined); }");
@@ -682,7 +682,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             Assert.Equal(TrackedRequestState.Responded, settledEntry.State);
             Assert.Equal(200, settledEntry.Response?.Status);
 
-            var hangingTracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var hangingTracker = await t.Context.TrackRequestsAsync("**/api/orders*");
             await t.RunAsync("async () => { await (await fetch('/api/orders?seq=pre-clear-hang')).text(); }");
             var hangStarted = Signal();
             var hangReleased = Signal();
@@ -704,7 +704,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             Assert.True(hangStop.ElapsedMilliseconds < 500);
             hangReleased.TrySetResult();
 
-            await t.Browser.TrackRequestsAsync(_ => throw new InvalidOperationException("filter boom"));
+            await t.Context.TrackRequestsAsync(_ => throw new InvalidOperationException("filter boom"));
             await t.RunAsync("async () => { await (await fetch('/api/orders?seq=throw-filter')).text(); }");
             var reported = await t.ReportedFailureAsync();
             Assert.Equal("ACTION_FAILED", reported?.Code);
@@ -718,8 +718,8 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var inlineTracker = await t.Browser.TrackRequestsAsync("**/api/inline-named-attachment");
-            var gzipTracker = await t.Browser.TrackRequestsAsync("**/api/gzip-large");
+            var inlineTracker = await t.Context.TrackRequestsAsync("**/api/inline-named-attachment");
+            var gzipTracker = await t.Context.TrackRequestsAsync("**/api/gzip-large");
             await t.RunAsync(
                 """
                 async () => {
@@ -742,7 +742,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
             var burstTab = await t.OpenTabAsync();
             await t.GotoAsync("/");
-            var burst = await t.Browser.TrackRequestsAsync("**/api/half-meg*");
+            var burst = await t.Context.TrackRequestsAsync("**/api/half-meg*");
             await t.RunAsync(
                 """
                 async () => {
@@ -782,7 +782,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
-            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
+            var tracker = await t.Context.TrackRequestsAsync("**/api/orders*");
             await t.RunAsync("() => fetch('/api/orders?seq=dispose-pred').then((r) => r.text())");
             await PollAsync(() => tracker.Count, 1);
 
@@ -860,19 +860,21 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
     private sealed record Tracking(TrackedSite Site, E2ESession Session)
     {
-        public Browser Browser => Session.BrowserCore;
+        public WebContext Context => Session.Web();
 
         public IEngineSession Engine => Session.Engine;
 
         public string Url(string path) => Site.Origin + path;
 
-        public Task GotoAsync(string path) => Browser.GotoAsync(path);
+        public Task GotoAsync(string path) => Context.GotoAsync(path);
 
-        public Task RunAsync(string expression) => Browser.EvaluateAsync<object>(expression);
+        public Task RunAsync(string expression) => Context.EvaluateAsync<object>(expression);
 
-        public async Task<IAttemptTab> OpenTabAsync() => await Browser.Session!.NewTabAsync(CancellationToken.None);
+        public async Task<IAttemptTab> OpenTabAsync() =>
+            await Session.BrowserCore.Session!.NewTabAsync(CancellationToken.None);
 
-        public Task CloseTabAsync(IAttemptTab tab) => Browser.Session!.CloseTabAsync(tab, CancellationToken.None);
+        public Task CloseTabAsync(IAttemptTab tab) =>
+            Session.BrowserCore.Session!.CloseTabAsync(tab, CancellationToken.None);
 
         public IReadOnlyList<E2E.Reports.ReportStep> Steps() => Session.Steps();
 

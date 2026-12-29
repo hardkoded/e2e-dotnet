@@ -26,11 +26,11 @@ public sealed class FirefoxAndWebKitSetCookiesTests
         }
 
         await ContextSetCookiesTests.WithBrowserAsync(
-            async (browser, origin) =>
+            async (context, origin) =>
             {
                 // Odd, so no float holds it.
                 var expires = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 86_400 | 1;
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "domain",
@@ -47,12 +47,12 @@ public sealed class FirefoxAndWebKitSetCookiesTests
                     },
                 ]);
 
-                var saved = await browser.CookiesAsync();
+                var saved = await context.CookiesAsync();
                 Assert.Equal([expires, expires], saved.Select(cookie => cookie.Expires!.Value));
-                Assert.Equal(saved, await browser.CookiesAsync(origin + "/"));
-                await browser.ClearCookiesAsync();
-                await browser.SetCookiesAsync(saved);
-                Assert.Equal(saved, await browser.CookiesAsync());
+                Assert.Equal(saved, await context.CookiesAsync(origin + "/"));
+                await context.ClearCookiesAsync();
+                await context.SetCookiesAsync(saved);
+                Assert.Equal(saved, await context.CookiesAsync());
             },
             name
         );
@@ -69,9 +69,9 @@ public sealed class FirefoxAndWebKitSetCookiesTests
         }
 
         await ContextSetCookiesTests.WithBrowserAsync(
-            async (browser, origin) =>
+            async (context, origin) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "secure-http",
@@ -94,7 +94,7 @@ public sealed class FirefoxAndWebKitSetCookiesTests
                     },
                 ]);
 
-                var cookies = (await browser.CookiesAsync())
+                var cookies = (await context.CookiesAsync())
                     .Select(cookie => (cookie.Name, cookie.Domain!, cookie.Path!, cookie.Secure!.Value))
                     .OrderBy(cookie => cookie.Name, StringComparer.Ordinal);
                 Assert.Equal(

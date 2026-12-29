@@ -52,7 +52,7 @@ public CacheInfo? Cache { get; init; }
 
 
 Null when caching is off. `self-finalized` finished with no model call,
-`agent-concluded` replayed then handed off, `missed` ran live from the start.
+`agent-concluded` replayed then handed off, `missed` called the model from the start.
 
 **Value:** [CacheInfo](/api/E2E/CacheInfo/)
 

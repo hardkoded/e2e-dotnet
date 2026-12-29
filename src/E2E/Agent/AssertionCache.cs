@@ -136,7 +136,7 @@ public sealed partial class Agent
         if (saved is not null && !string.Equals(saved.AssertionDigest, assertionDigest, StringComparison.Ordinal))
         {
             const string kept =
-                "The screen differs from the recorded one, so the assertion ran live. Delete the recording to record it again.";
+                "The screen differs from the recorded one, so the assertion requires a model. Delete the recording to record it again.";
             var detail = locked ? FileStepCache.LockNotice(keyHash) + " " + kept : kept;
             Attach(Details("missed", "end-mismatch", detail));
             return await JudgeLiveAsync(false).ConfigureAwait(false);
