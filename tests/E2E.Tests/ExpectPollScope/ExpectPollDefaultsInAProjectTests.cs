@@ -52,6 +52,7 @@ public sealed class ExpectPollDefaultsInAProjectTests
     }
 
 #pragma warning disable CS0618 // The deprecated Interval option is one of the calls this test covers.
+    [E2E.SlopwatchSuppress("SW003", "The poll is expected to time out; the read count is what the test checks")]
     private static async Task LogReadsAsync(string phase, List<string> log, PollOptions? options = null)
     {
         var reads = 0;

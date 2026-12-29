@@ -94,6 +94,7 @@ public sealed class ThePollIntervalsOfTheConfigTests
         [TearDown]
         public Task Logs_afterEach() => LogReadsAsync("afterEach");
 
+        [E2E.SlopwatchSuppress("SW003", "The poll is expected to time out; the read count is what the test checks")]
         private static async Task LogReadsAsync(string phase)
         {
             var reads = 0;
