@@ -20,6 +20,7 @@ Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, eac
 - Known limits
 - Transition waits
 - Scrolling
+- Mobile experimental (`E2E.MobileExperimental`)
 
 ## The fixture
 
