@@ -141,7 +141,11 @@ public sealed partial class WebEngineAdapter
                         when (!page.IsClosed
                             && cause is not System.TimeoutException
                             && WebErrors.IsNavigationRace(cause)
-                        ) { }
+                        )
+                    {
+                        // The document was replaced under the read: read the one that replaced it.
+                        continue;
+                    }
                 }
 
                 return "";

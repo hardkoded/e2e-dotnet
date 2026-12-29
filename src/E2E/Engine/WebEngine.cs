@@ -2298,6 +2298,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     catch (PlaywrightException)
                     {
                         // The page closed under the request; nothing waits for it.
+                        return;
                     }
                 }
             )
