@@ -4,7 +4,6 @@
 
 using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
-using CdpConnection = E2E.Electron.Cdp.Connection;
 
 namespace E2E.Electron.Tests.Support;
 
@@ -15,7 +14,7 @@ internal static class AnsweringSession
     public static Session Create(Func<string, JsonNode?>? answer = null)
     {
         var receive = (Action<string>)(_ => { });
-        var connection = new CdpConnection(
+        var connection = new E2E.Electron.Cdp.Connection(
             new Transport(answer ?? (_ => new JsonObject()), handler => receive = handler, message => receive(message))
         );
         return connection.Session("S1");

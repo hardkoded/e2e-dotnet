@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// <summary>
 /// A console call's arguments as a line, and an exception nothing in a Chromium page caught as a <c>pageError</c> entry, from what the
 /// DevTools protocol reports them with.
-/// Port of <c>consoleText</c> and <c>exceptionEvent</c> in upstream's <c>web/src/chromium/console-text.ts</c>; Electron has its own (<c>electron/src/console-text.ts</c>).
+/// Port of upstream's <c>dom/src/cdp/console-text.ts</c>, which the web and Electron engines share.
 /// .NET-only holder name: C# has no free functions.
 /// </summary>
 internal static class ConsoleTexts
@@ -95,11 +95,45 @@ internal static class ConsoleTexts
         return value.Length == 100 && (value[50] == '…' || value[99] == '…') ? "…" : value;
     }
 
+    /// <summary>A console call's type (<c>log</c>, <c>warning</c>, <c>trace</c>) as an entry's level. Upstream's <c>levelOf</c>.</summary>
+    public static AppLogLevel LevelOf(string type) =>
+        type switch
+        {
+            "error" or "assert" => AppLogLevel.Error,
+            "warning" => AppLogLevel.Warning,
+            "debug" or "trace" => AppLogLevel.Debug,
+            _ => AppLogLevel.Info,
+        };
+
     /// <summary>A line or column counted from 1, from the protocol's count from 0; null for the <c>-1</c> of a frame with no position. Upstream's <c>position</c>.</summary>
     private static int? Position(JsonElement fromZero) =>
         fromZero.ValueKind == JsonValueKind.Number && fromZero.TryGetInt32(out var value) && value >= 0
             ? value + 1
             : null;
+
+    /// <summary>Where the top frame of a stack is, 1-based as <see cref="LogLocation"/> counts. Upstream's <c>locationOf</c>.</summary>
+    /// <param name="stackTrace">A protocol <c>Runtime.StackTrace</c> as JSON, or null.</param>
+    public static LogLocation? LocationOf(JsonElement? stackTrace)
+    {
+        if (
+            stackTrace is not { ValueKind: JsonValueKind.Object } trace
+            || !trace.TryGetProperty("callFrames", out var frames)
+            || frames.ValueKind != JsonValueKind.Array
+            || frames.GetArrayLength() == 0
+        )
+        {
+            return null;
+        }
+
+        var frame = frames[0];
+        var url = String(frame, "url");
+        if (string.IsNullOrEmpty(url))
+        {
+            return null;
+        }
+
+        return new LogLocation(url, FramePosition(frame, "lineNumber"), FramePosition(frame, "columnNumber"));
+    }
 
     private static int? FramePosition(JsonElement frame, string name) =>
         frame.TryGetProperty(name, out var value) ? Position(value) : null;

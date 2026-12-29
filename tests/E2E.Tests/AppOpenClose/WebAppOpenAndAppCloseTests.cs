@@ -72,7 +72,7 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
 
     private Task<Context> LaunchWebAsync() =>
         Launch.LaunchAsync(
-            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
+            WebEngine.Create(new WebEngineOptions { Headless = true }),
             new LaunchOptions { App = new LaunchApp { Url = _url } }
         );
 

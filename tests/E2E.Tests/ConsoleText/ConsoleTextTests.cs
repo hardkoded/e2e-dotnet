@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Engine;
 
-namespace E2E.Electron.Tests.Evaluate;
+namespace E2E.Tests.ConsoleText;
 
-/// <summary>Ported from <c>describe('consoleText')</c> in upstream's <c>packages/electron/tests/unit/evaluate.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('consoleText')</c> in upstream's <c>packages/dom/tests/unit/console-text.test.ts</c>.</summary>
 public sealed class ConsoleTextTests
 {
     private static JsonElement Remote(string json) => JsonDocument.Parse(json).RootElement.Clone();
@@ -38,7 +39,7 @@ public sealed class ConsoleTextTests
         );
         var error = Remote("""{"type":"object","subtype":"error","description":"Error: boom\n    at main.js:1:1"}""");
         Assert.Equal("{a: 1, b: Object}", ConsoleTexts.ConsoleText([obj]));
-        Assert.Equal("[1, 2, …]", ConsoleTexts.ConsoleText([array]));
+        Assert.Equal("[1, 2]", ConsoleTexts.ConsoleText([array]));
         Assert.Equal("Error: boom\n    at main.js:1:1", ConsoleTexts.ConsoleText([error]));
         Assert.Equal(
             "function run() {}",
@@ -82,5 +83,15 @@ public sealed class ConsoleTextTests
         );
         Assert.Equal($"{{token: …, view: …, note: {note}}} […]", ConsoleTexts.ConsoleText([obj, array]));
         Assert.Equal(token, ConsoleTexts.ConsoleText([Remote($$$"""{"type":"string","value":"{{{token}}}"}""")]));
+    }
+
+    [Fact]
+    public void Prints_a_symbol_as_V8_describes_it_since_the_protocol_sends_it_with_no_value()
+    {
+        var args = JsonSerializer.Deserialize<JsonElement[]>(
+            """[{"type":"string","value":"id"},{"type":"symbol","description":"Symbol(session)","objectId":"1"}]"""
+        )!;
+
+        Assert.Equal("id Symbol(session)", ConsoleTexts.ConsoleText(args));
     }
 }

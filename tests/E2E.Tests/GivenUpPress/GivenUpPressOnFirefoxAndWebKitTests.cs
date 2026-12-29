@@ -172,9 +172,10 @@ public sealed class GivenUpPressOnFirefoxAndWebKitTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser })
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(new WebEngineOptions { Headless = true, BrowserName = browser })
                 ),
+                HookApp = HookApps.At(site.Url),
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,
                 TestTitle = "long press in a scaled frame",
@@ -279,9 +280,10 @@ public sealed class GivenUpPressOnFirefoxAndWebKitTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser })
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(new WebEngineOptions { Headless = true, BrowserName = browser })
                 ),
+                HookApp = HookApps.At(site.Url),
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,
                 TestTitle = "long press in a frame under a perspective",

@@ -24,7 +24,7 @@ Public types in the `E2E.Electron.Cdp` namespace.
 | [ProtocolError](/api/E2E.Electron.Cdp/ProtocolError/) | A protocol command's failure: the method that failed and the protocol's own error code. Port of upstream's ProtocolError in cdp/connection.ts. |
 | [Session](/api/E2E.Electron.Cdp/Session/) | One flat protocol session: the endpoint itself (an empty id) or an attached target. Upstream's Session. |
 | [Touchscreen](/api/E2E.Electron.Cdp/Touchscreen/) | The page's touchscreen, one finger, in viewport CSS pixels. Each event carries the modifiers the keyboard holds, as the mouse's do. A finger that is down is lifted with EndAsync(), or CancelAsync() when the gesture fails, so the app never reads the failed gesture as a tap. Upstream's Touchscreen. |
-| [Transports](/api/E2E.Electron.Cdp/Transports/) | The transports of cdp/connection.ts (pipeTransport, webSocketTransport). .NET-only holder name: C# has no free functions. Commands and events are untyped JSON, since there is no devtools-protocol typing package. |
+| [Transports](/api/E2E.Electron.Cdp/Transports/) | The transports: pipeTransport of upstream's dom/src/cdp/connection.ts here, webSocketTransport of electron/src/cdp/websocket.ts in WebSocket.cs. .NET-only holder name: C# has no free functions. Commands and events are untyped JSON, since there is no devtools-protocol typing package. |
 
 ## Interfaces
 

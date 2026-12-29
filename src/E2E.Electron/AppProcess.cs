@@ -1369,7 +1369,7 @@ internal sealed partial class AppProcess
                     null,
                     new AppLogEntry(
                         AppLogSource.Console,
-                        ConsoleTexts.LevelOf(type),
+                        E2E.Engine.ConsoleTexts.LevelOf(type),
                         $"[main] {text}",
                         Location: location
                     )
@@ -1680,8 +1680,8 @@ internal sealed partial class AppProcess
         session.On("Runtime.consoleAPICalled", @event =>
         {
             ConsoleTexts.ReleaseArguments(session, @event.GetProperty("args"));
-            var text = ConsoleTexts.ConsoleText(@event.GetProperty("args").EnumerateArray());
-            var location = ConsoleTexts.LocationOf(
+            var text = E2E.Engine.ConsoleTexts.ConsoleText(@event.GetProperty("args").EnumerateArray());
+            var location = E2E.Engine.ConsoleTexts.LocationOf(
                 @event.TryGetProperty("stackTrace", out var stackTrace) ? stackTrace : null
             );
             if (!string.IsNullOrWhiteSpace(text))
@@ -1690,7 +1690,7 @@ internal sealed partial class AppProcess
                     page,
                     new AppLogEntry(
                         AppLogSource.Console,
-                        ConsoleTexts.LevelOf(@event.GetProperty("type").GetString() ?? "log"),
+                        E2E.Engine.ConsoleTexts.LevelOf(@event.GetProperty("type").GetString() ?? "log"),
                         text,
                         Location: location
                     )
@@ -1714,7 +1714,7 @@ internal sealed partial class AppProcess
                     page,
                     new AppLogEntry(
                         AppLogSource.Console,
-                        level == "verbose" ? AppLogLevel.Debug : ConsoleTexts.LevelOf(level),
+                        level == "verbose" ? AppLogLevel.Debug : E2E.Engine.ConsoleTexts.LevelOf(level),
                         text,
                         TraceOnly: true
                     )
@@ -1722,7 +1722,7 @@ internal sealed partial class AppProcess
             }
         });
         session.On("Runtime.exceptionThrown", @event =>
-            report.Log(page, ConsoleTexts.ExceptionEvent(@event.GetProperty("exceptionDetails")))
+            report.Log(page, E2E.Engine.ConsoleTexts.ExceptionEvent(@event.GetProperty("exceptionDetails")))
         );
         // A beforeunload guard is accepted: dismissing it would keep the window open through the engine's own quit. Any
         // other dialog goes to the handler `context.onDialog` registered.

@@ -24,19 +24,17 @@ public sealed class WebScreencastTests
             Assert.Equal(
                 "INVALID_CONFIG",
                 Assert
-                    .Throws<EngineException>(() =>
-                        new WebEngineAdapter(new WebEngineOptions { Screencast = screencast })
-                    )
+                    .Throws<EngineException>(() => WebEngine.Create(new WebEngineOptions { Screencast = screencast }))
                     .Code
             );
         }
 
-        _ = new WebEngineAdapter(
+        _ = WebEngine.Create(
             new WebEngineOptions
             {
                 Screencast = new WebScreencastOptions { Size = new WebViewport(1280, 720), Quality = 100 },
             }
         );
-        _ = new WebEngineAdapter(new WebEngineOptions { Screencast = new WebScreencastOptions { Quality = 0 } });
+        _ = WebEngine.Create(new WebEngineOptions { Screencast = new WebScreencastOptions { Quality = 0 } });
     }
 }

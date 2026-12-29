@@ -38,9 +38,10 @@ public sealed class AFrameTheAppShowsAfterItSetsUpItsControlsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser })
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(new WebEngineOptions { Headless = true, BrowserName = browser })
                 ),
+                HookApp = HookApps.At(site.Url),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Url,
                 TestTitle = "hidden frames > a frame the app shows after it sets up its controls",

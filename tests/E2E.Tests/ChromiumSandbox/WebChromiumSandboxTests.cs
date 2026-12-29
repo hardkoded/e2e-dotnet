@@ -12,7 +12,7 @@ public sealed class WebChromiumSandboxTests
     [Fact]
     public void Accepts_true_and_false()
     {
-        _ = new WebEngineAdapter(new WebEngineOptions { ChromiumSandbox = true });
-        _ = new WebEngineAdapter(new WebEngineOptions { ChromiumSandbox = false });
+        _ = WebEngine.Create(new WebEngineOptions { ChromiumSandbox = true });
+        _ = WebEngine.Create(new WebEngineOptions { ChromiumSandbox = false });
     }
 }
