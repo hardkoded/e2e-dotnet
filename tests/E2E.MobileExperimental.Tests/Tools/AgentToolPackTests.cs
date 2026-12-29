@@ -5,6 +5,7 @@
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.MobileExperimental.Core;
+using E2E.MobileExperimental.Tests.EngineDevice;
 using E2E.MobileExperimental.Tests.Helpers;
 
 namespace E2E.MobileExperimental.Tests.Tools;
@@ -328,8 +329,11 @@ public sealed class AgentToolPackTests : HarnessTestBase
         );
         await h.OpenAsync();
         var tools = MobileTools.Create(h.Engine);
-        clock.AutoAdvance = true;
-        var failure = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "open_app", "{}"));
+        // The test drives the clock in small steps: a clock that advances itself can end a read's budget before the read answers.
+        clock.ManualTimers = true;
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            EngineDeviceHelpers.DrivenAsync(Run(tools, "open_app", "{}"), clock, stepMs: 20)
+        );
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.Contains(
             "launched the app, but its screen stayed unreadable",
