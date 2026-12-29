@@ -63,7 +63,7 @@ public sealed class ProvisionOnAnAttachedSessionTests
         var idle = Attached(Listed(Open("mine")));
         var none = await PrepareAsync(idle, slots: 0);
         Assert.Null(none.Workers);
-        Assert.Empty(none.Env);
+        Assert.Null(none.Resources);
         Assert.Empty(idle.Fake.Methods());
 
         var android = Attached(
@@ -82,7 +82,7 @@ public sealed class ProvisionOnAnAttachedSessionTests
             Assert.Single(Bindings(started))
         );
         Assert.Equal(["sessions.list"], android.Fake.Methods());
-        var worker = await TestWorker.StartAsync(android, env: Harness.WorkerEnv(started));
+        var worker = await TestWorker.StartAsync(android, resource: Harness.ResourceOf(started));
         var handle = await worker.OpenAsync("a1");
         Assert.Null(handle.Storage);
         await handle.Dispose!(Cleanup());

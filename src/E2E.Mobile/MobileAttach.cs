@@ -452,10 +452,18 @@ internal static class MobileAttach
             new MobilePrepareResult
             {
                 Workers = 1,
-                Env = new Dictionary<string, string>
-                {
-                    [DeviceBindings.Variable(info.TargetName, info.HostId)] = DeviceBindings.Encode(bindings),
-                },
+                Resources =
+                [
+                    new MobileResource
+                    {
+                        RunId = info.RunId,
+                        TargetName = info.TargetName,
+                        HostId = info.HostId,
+                        WorkerSlot = 0,
+                        Binding = bindings[0],
+                        Session = found.Address,
+                    },
+                ],
                 ReservedResources = [.. runtime.Pool.Reservations([found.DeviceId])],
                 Limit = 1,
             },

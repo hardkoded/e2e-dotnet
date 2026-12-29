@@ -41,7 +41,7 @@ public IReadOnlyDictionary<string, string> Env { get; init; }
 
 
 Variables every worker of this target is started with, on top of the run's environment: how prepare hands what it provisioned
-(a device binding) to each worker's start, in [Env](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_Env). The run's own variables win on a clash.
+(a leased browser) to each worker's start, in [Env](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_Env). The run's own variables win on a clash.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

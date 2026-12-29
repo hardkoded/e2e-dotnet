@@ -92,7 +92,7 @@ public sealed class EngineOverAppiumTests
                     TargetName = "ios",
                     WorkerSlot = 0,
                     ProjectRoot = Project,
-                    Env = prepared.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value),
+                    Binding = prepared.Resources?[0].Binding,
                 },
                 CancellationToken.None
             )
@@ -153,7 +153,7 @@ public sealed class EngineOverAppiumTests
                 TargetName = "ios",
                 WorkerSlot = 0,
                 ProjectRoot = Project,
-                Env = prepared.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value),
+                Binding = prepared.Resources?[0].Binding,
             },
             CancellationToken.None
         );

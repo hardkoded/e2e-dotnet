@@ -85,10 +85,7 @@ public sealed class PreparableEngineTests
         Assert.Equal(1, prepared.Workers);
 
         // The attempt rides the device prepare bound, and its end gives nothing back.
-        var session = await h.Engine.StartAsync(
-            StartInfo(h, prepared.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value)),
-            CancellationToken.None
-        );
+        var session = await h.Engine.StartAsync(StartInfo(h, prepared), CancellationToken.None);
         Assert.Equal(new DeviceDaemon("https://1.example", "token-1"), h.Connections[^1]?.Daemon);
         await session.DisposeAsync();
         Assert.Equal((1, 0), (cloud.Acquired, cloud.Released));
@@ -184,14 +181,15 @@ public sealed class PreparableEngineTests
             h.PrepareInfo(1, targetName: h.Engine.Options.TargetName),
             CancellationToken.None
         );
-        return await h.Engine.StartAsync(StartInfo(h, Harness.WorkerEnv(prepared)), CancellationToken.None);
+        return await h.Engine.StartAsync(StartInfo(h, prepared), CancellationToken.None);
     }
 
-    private static MobileStartInfo StartInfo(Harness h, IReadOnlyDictionary<string, string?> env) =>
+    private static MobileStartInfo StartInfo(Harness h, MobilePrepareResult prepared) =>
         new()
         {
             TargetName = h.Engine.Options.TargetName,
             ProjectRoot = Harness.ProjectRoot,
-            Env = env,
+            Binding = Harness.BindingOf(prepared),
+            Session = Harness.ResourceOf(prepared).Session,
         };
 }

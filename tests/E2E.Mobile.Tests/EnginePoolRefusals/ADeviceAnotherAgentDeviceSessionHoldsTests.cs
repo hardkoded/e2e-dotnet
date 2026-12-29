@@ -177,10 +177,8 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         /// <summary>The pool the engine serves.</summary>
         public DevicePool DevicePool => _engine.Pool;
 
-        /// <summary>The run's environment prepare left for the workers.</summary>
-        public IReadOnlyDictionary<string, string?> Env => _env;
-
-        private IReadOnlyDictionary<string, string?> _env = new Dictionary<string, string?>();
+        /// <summary>The worker data prepare left for slot 0, or null before a prepare ran.</summary>
+        private MobileResource? _resource;
 
         /// <summary>The ids of the devices the last prepare bound.</summary>
         public List<string> Bound { get; } = [];
@@ -197,7 +195,8 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                     TargetName = "ios",
                     WorkerSlot = 0,
                     ProjectRoot = Harness.ProjectRoot,
-                    Env = _env,
+                    Binding = _resource?.Binding,
+                    Session = _resource?.Session,
                     ActionTimeout = E2EDefaults.ActionTimeout,
                 },
                 CancellationToken.None
@@ -221,7 +220,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             var worker = await TestWorker.StartAsync(
                 _engine.Definition,
                 Harness.ProjectRoot,
-                env: _env,
+                resource: _resource,
                 log: Lines.Add
             );
             var root = await worker.OpenAsync("a1");
@@ -252,11 +251,11 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             try
             {
                 var result = await _engine.PrepareAsync(Info(maxWorkers, env), CancellationToken.None);
-                _env = result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
-                var bound = DeviceBindings.Decode(result.Env.GetValueOrDefault(DeviceBindings.Variable("ios")));
+                _resource = result.Resources?.FirstOrDefault();
+                var bound = (result.Resources ?? []).Select(resource => resource.Binding!).ToList();
                 Bound.Clear();
-                Bound.AddRange((bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? ""));
-                return Ids([.. (bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? "")]);
+                Bound.AddRange(bound.Select(binding => binding.DeviceId ?? binding.Device ?? ""));
+                return Ids([.. bound.Select(binding => binding.DeviceId ?? binding.Device ?? "")]);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -301,10 +300,10 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 },
                 CancellationToken.None
             );
-            _env = result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
-            var bound = DeviceBindings.Decode(result.Env.GetValueOrDefault(DeviceBindings.Variable("ios")));
+            _resource = result.Resources?.FirstOrDefault();
+            var bound = (result.Resources ?? []).Select(resource => resource.Binding!).ToList();
             Bound.Clear();
-            Bound.AddRange((bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? ""));
+            Bound.AddRange(bound.Select(binding => binding.DeviceId ?? binding.Device ?? ""));
             return Ids([.. Bound]);
         }
 
@@ -488,7 +487,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         unlisted.Fake.Respond(DeviceMethods.CommandPrepare, _ => throw InSession("A"));
         var lines = new List<string>();
         var result = await unlisted.Engine.PrepareAsync(unlisted.PrepareInfo(log: lines.Add), CancellationToken.None);
-        var bound = DeviceBindings.Decode(result.Env[DeviceBindings.Variable("ios")]);
+        var bound = (result.Resources ?? []).Select(resource => resource.Binding!).ToList();
         Assert.Equal(["A"], bound!.Select(binding => binding.DeviceId ?? binding.Device));
         Assert.True(
             lines.Any(line => Regex.IsMatch(line, @"automation runner not prepared \(.*Device is already in use")),
