@@ -102,33 +102,20 @@ public sealed class LabelIndexTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reads_the_labels_once_for_the_handles_of_one_read()
+    public async Task Reads_the_labels_once_for_the_roots_of_one_collected_query_and_again_for_the_next_one()
     {
-        var page = WebEngineAdapter.SurfaceOf(_engine)!.Page();
-        await page.SetContentAsync(Rows);
-
-        var result = await page.EvaluateAsync<string>(
+        var result = await CountScansAsync(
+            ReadSelector.CollectSelectorEngineSource,
             """
-            (source) => {
-              let scans = 0;
-              const querySelectorAll = Document.prototype.querySelectorAll;
-              Document.prototype.querySelectorAll = function (selector) {
-                if (selector === "label") scans += 1;
-                return querySelectorAll.call(this, selector);
-              };
-              try {
-                const elements = Array.from(querySelectorAll.call(document, "input"));
-                const reads = (0, eval)(`(${source})`)(elements[0], { elements, testIdAttribute: "data-testid" });
-                return `${reads.map((read) => read.labels.join()).join("+")},${scans}`;
-              } finally {
-                Document.prototype.querySelectorAll = querySelectorAll;
-              }
-            }
-            """,
-            ReadSelector.ReadElementsFunction
+            const body = JSON.stringify({ token: "t", testIdAttribute: "data-testid" });
+            for (const input of inputs) engine.queryAll(input, body);
+            const take = JSON.stringify({ token: "t", take: true });
+            const [carrier] = engine.queryAll(document, take);
+            return JSON.parse(carrier.textContent).reads.map((read) => read.labels.join()).join("+");
+            """
         );
 
-        Assert.Equal("First+Second,1", result);
+        Assert.Equal("First+Second,1;Renamed+First,2", result);
     }
 
     private async Task<string> CountScansAsync(string source, string queryBody)

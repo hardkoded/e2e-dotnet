@@ -53,6 +53,9 @@ internal sealed class WebHandle
                         HostId = start.Worker?.HostId,
                         Env = start.Worker is { LeasesPerAttempt: false } prepared ? prepared.Env : start.Env,
                         RunId = runId,
+                        LeasesPerAttempt = start.Worker?.LeasesPerAttempt ?? false,
+                        Slots = start.Worker?.Slots ?? 1,
+                        ReservedResources = start.Worker?.ReservedResources ?? [],
                         AttemptId = attemptId,
                         ArtifactsDir = artifacts,
                         ProjectRoot = start.ProjectRoot,
@@ -65,6 +68,7 @@ internal sealed class WebHandle
                         AllPermissions = start.App?.AllPermissions ?? false,
                         BasicAuth = open.BasicAuth,
                         Overrides = open.Overrides ?? start.Overrides,
+                        ActionTimeout = open.ActionTimeout ?? E2EDefaults.ActionTimeout,
                         OnEvent = emit,
                         AppLog = entry =>
                         {

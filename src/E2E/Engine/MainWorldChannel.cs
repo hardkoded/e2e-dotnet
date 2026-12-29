@@ -415,13 +415,6 @@ internal sealed class MainWorldChannel
 
     private sealed record Reply(string Kind, string Value, IElementHandle? Element = null);
 
-    /// <summary>Invokes <paramref name="expression"/> with <paramref name="args"/> in the frame's main world and returns its text result.</summary>
-    public async Task<string?> InvokeTextAsync(IFrame frame, string expression, object?[] args)
-    {
-        var reply = await SendAsync(frame, expression, "text", args).ConfigureAwait(false);
-        return reply.Kind == "text" ? reply.Value : null;
-    }
-
     /// <summary>Runs <paramref name="expression"/> in the frame's main world and returns its text result (or null).</summary>
     public async Task<string?> FrameTextAsync(IFrame frame, string expression, object? arg)
     {

@@ -350,6 +350,9 @@ public sealed class EngineStartOptions
             AttemptId = AttemptId,
             RunId = RunId,
             Env = Env,
+            LeasesPerAttempt = LeasesPerAttempt,
+            Slots = Slots,
+            ReservedResources = ReservedResources,
             ArtifactsDir = ArtifactsDir,
             Screen = Screen,
             Environment = Environment,
@@ -385,6 +388,15 @@ public sealed class EngineStartOptions
     /// to the process environment.
     /// </summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
+
+    /// <summary>.NET-only: the worker is one attempt's own (<see cref="WebResource.LeasesPerAttempt"/>); the run's prepare owns the sweep that recovers a lease its release left open.</summary>
+    internal bool LeasesPerAttempt { get; init; }
+
+    /// <summary>.NET-only: the worker slots the run uses for the target, in all (<see cref="WebResource.Slots"/>).</summary>
+    internal int Slots { get; init; } = 1;
+
+    /// <summary>.NET-only: resource ids the run's prepare reserved, as upstream's <c>reservedResources</c> of <c>EngineProvisionOptions</c>.</summary>
+    internal IReadOnlyList<string> ReservedResources { get; init; } = [];
 
     /// <summary>
     /// The attempt's artifact directory: where a recording of the attempt is written, under <c>video</c>. Upstream's

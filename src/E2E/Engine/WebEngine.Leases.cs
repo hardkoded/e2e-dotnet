@@ -22,6 +22,9 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     /// <summary>Whether a browser provider leases this engine's browsers.</summary>
     internal bool LeasesBrowsers => _leases is not null;
 
+    /// <summary>.NET-only: marks the target whose per-attempt workers lease for themselves, so finish sweeps what a release it could not make left open.</summary>
+    internal void TrackPerAttemptLeases(string targetName) => _leases?.TrackPerAttemptLeases(targetName);
+
     /// <summary>
     /// The declared lease of each slot <see cref="PrepareAsync"/> leased for <paramref name="targetName"/>, in slot order;
     /// empty in <see cref="BrowserProviderScope.Attempt"/> scope or when no provider leases.
@@ -284,7 +287,10 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
             standalone = await PrepareAloneAsync(leases, options, cancellationToken).ConfigureAwait(false);
         }
 
-        var scope = new LeaseScope(leases, standalone, options.Log) { AttemptId = attemptId };
+        var scope = new LeaseScope(leases, standalone, options.Log, sweepOnClose: !options.LeasesPerAttempt)
+        {
+            AttemptId = attemptId,
+        };
         try
         {
             if (leases.Scope == BrowserProviderScope.Attempt)
@@ -302,15 +308,19 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         }
     }
 
-    /// <summary>Prepares and starts the one worker of a run that has only this attempt; returns what finishing that run needs.</summary>
-    private static async Task<EngineFinishInfo> PrepareAloneAsync(
+    /// <summary>
+    /// Prepares and starts the one worker of a run that has only this attempt; returns what finishing that run needs. The attempt takes the run's
+    /// own target name and run id when it has them, as upstream's prepare does, and the run's slots, reserved resources and environment.
+    /// </summary>
+    private async Task<EngineFinishInfo> PrepareAloneAsync(
         LeasedBrowsers leases,
         EngineStartOptions options,
         CancellationToken cancellationToken
     )
     {
-        const string target = "web";
-        var runId = Guid.NewGuid().ToString("n");
+        var target = string.IsNullOrWhiteSpace(options.TargetName) ? "web" : options.TargetName!;
+        var runId = string.IsNullOrWhiteSpace(options.RunId) ? Guid.NewGuid().ToString("n") : options.RunId!;
+        var demand = Math.Max(1, options.Slots);
         var env = options.Env ?? ProcessEnvironment();
         // A run without a reporter has nowhere to put a progress line.
         void Log(string line) => options.Log?.Invoke(line);
@@ -319,6 +329,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         {
             RunId = runId,
             TargetName = target,
+            HostId = options.HostId,
             Env = env,
             Log = Log,
         };
@@ -330,14 +341,31 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
                     {
                         RunId = runId,
                         TargetName = target,
-                        Slots = 1,
+                        HostId = options.HostId,
+                        ProjectRoot = options.ProjectRoot,
+                        Slots = demand,
                         Env = env,
                         Headed = options.Headed,
+                        Overrides = options.Overrides,
                         Log = Log,
+                        Signal = cancellationToken,
+                        ReservedResources = options.ReservedResources,
                     },
-                    cancellationToken
+                    cancellationToken,
+                    handOff: false
                 )
                 .ConfigureAwait(false);
+            var slots = prepared.Limit is { } limit ? Math.Min(limit, demand) : demand;
+            var declared = leases.DeclaredLeases(target);
+            if (slots < 1 || (leases.Scope == BrowserProviderScope.Worker && declared.Count < slots))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"prepare() returned no worker entry: the run has nothing to start a worker with while preparing engine {((IEngine)this).Name} for target \"{target}\"",
+                    retryable: false
+                );
+            }
+
             var workerEnv = new Dictionary<string, string?>(env);
             foreach (var (name, value) in prepared.Env)
             {
@@ -349,18 +377,28 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
                 {
                     RunId = runId,
                     TargetName = target,
+                    HostId = options.HostId,
                     WorkerSlot = 0,
                     Env = workerEnv,
                     Headed = options.Headed,
+                    ProjectRoot = options.ProjectRoot,
                     Log = Log,
+                },
+                new WebResource(runId, target, 0, demand)
+                {
+                    HostId = options.HostId ?? "",
+                    LeasesPerAttempt = options.LeasesPerAttempt,
+                    Lease = declared.Count > 0 ? declared[0] : null,
                 }
             );
         }
         catch
         {
-            // What prepare leased before it failed is still owed back.
+            // What prepare leased before it failed is still owed back. A per-attempt worker leaves the sweep to the run's finish.
             using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-            await leases.FinishAsync(finish, budget.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await leases
+                .FinishAsync(finish, budget.Token, sweep: !options.LeasesPerAttempt)
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             throw;
         }
 
@@ -382,7 +420,12 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     /// The browser lease one attempt rides, and how it is given back: the connection it attaches through, and the close
     /// that follows the session's own. Closing is idempotent, so a failed start and the session it half-built both may.
     /// </summary>
-    private sealed class LeaseScope(LeasedBrowsers leases, EngineFinishInfo? standalone, Action<string>? log)
+    private sealed class LeaseScope(
+        LeasedBrowsers leases,
+        EngineFinishInfo? standalone,
+        Action<string>? log,
+        bool sweepOnClose
+    )
     {
         /// <summary>The browser leased for this handle alone, in attempt scope. Upstream's <c>lease</c> of a surface.</summary>
         private BrowserLease? _lease;
@@ -501,7 +544,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
             if (standalone is not null)
             {
                 steps.Add(leases.DisposeAsync);
-                steps.Add(token => leases.FinishAsync(standalone, token));
+                steps.Add(token => leases.FinishAsync(standalone, token, sweep: sweepOnClose));
             }
 
             foreach (var step in steps)
