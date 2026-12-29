@@ -133,7 +133,7 @@ internal sealed record Outcome(
         // Upstream's failures: the attempts before the final one that ran their own body and did not pass.
         var failures = views
             .Take(Math.Max(0, views.Count - 1))
-            .Where(view => view.Ran && IsFailedStatus(view.Status))
+            .Where(view => view.Ran && ReportRecords.IsFailedStatus(view.Status))
             .ToList();
         return new Outcome(verdict.DurationMs, final, verdict, failures.LastOrDefault(), views, failures.Count);
     }
@@ -279,10 +279,6 @@ internal sealed record Outcome(
 
         return owned;
     }
-
-    /// <summary>Upstream's <c>isFailedStatus</c>: an attempt status that is not passed, skipped, or flaky.</summary>
-    private static bool IsFailedStatus(AttemptStatus status) =>
-        status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
 
     /// <summary>Upstream's <c>reachedVerdict</c>: whether an attempt ended the way the result did; a failure and a timeout are one verdict.</summary>
     private static bool ReachedVerdict(ResultStatus result, AttemptStatus attempt) =>
