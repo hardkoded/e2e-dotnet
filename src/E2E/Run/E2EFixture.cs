@@ -810,7 +810,30 @@ public abstract class E2EFixture
     protected virtual int MaxSteps => HostedConfig.Agent.MaxSteps ?? E2EDefaults.MaxSteps;
 
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
-    internal virtual string? TestFile => GetType().FullName;
+    internal virtual string? TestFile => TestFileOf(GetType());
+
+    /// <summary>
+    /// The class name in a test's file, id and filter key. A generic class is named by its definition, as discovery finds it: the closed
+    /// type's name lists each type argument with its assembly (.NET-only).
+    /// </summary>
+    internal static string? TestFileOf(Type type) =>
+        (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName;
+
+    /// <summary>
+    /// The type arguments of a generic class, which keep apart the serial groups of the types a framework closes it with, since they
+    /// share one file; null for any other class (.NET-only).
+    /// </summary>
+    internal static string? TypeArgumentsOf(Type type) =>
+        type.IsGenericType ? "<" + string.Join(",", type.GetGenericArguments().AsEnumerable()) + ">" : null;
+
+    /// <summary>
+    /// The types the framework closes the generic setup class <paramref name="definition"/> with, for a test that restores its session
+    /// (see <see cref="SetupDependencies"/>); empty when the framework runs no such class (.NET-only).
+    /// </summary>
+    internal virtual IReadOnlyList<Type> CloseGenericSetup(Type definition) => [];
+
+    /// <summary>The class name in the title of a setup test that runs for a dependent, as the framework titles it (.NET-only).</summary>
+    internal virtual string? SetupClassTitle(Type fixture) => fixture.FullName;
 
     /// <summary>The line that declares <paramref name="testMethod"/> (upstream's <c>source</c> of a registered test), or null when the host knows none.</summary>
     internal virtual SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) => null;
@@ -1083,7 +1106,7 @@ public abstract class E2EFixture
             foreach (var name in consumed)
             {
                 await SetupDependencies
-                    .EnsureAsync(sessions, name, GetType(), RunSetupAsync, cancellationToken)
+                    .EnsureAsync(sessions, name, GetType(), CloseGenericSetup, RunSetupAsync, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -1265,6 +1288,7 @@ public abstract class E2EFixture
                         TestTitle = title,
                         TestFile = TestFile,
                         SerialGroup = InSerialGroup,
+                        SerialTypeArguments = TypeArgumentsOf(GetType()),
                         EmitRunEvents = EmitsRunEvents,
                         EmitsTestLifecycle = EmitsTestLifecycle,
                         EventIdentity = EventIdentity,
@@ -1335,7 +1359,7 @@ public abstract class E2EFixture
         CancellationToken cancellationToken
     )
     {
-        var title = fixture.GetType().FullName + "." + method.Name;
+        var title = fixture.SetupClassTitle(fixture.GetType()) + "." + method.Name;
         TestException? soft = null;
         var failed = false;
         await fixture

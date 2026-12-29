@@ -437,7 +437,11 @@ internal sealed class HostRun : IDisposable
         var fallback = HostTestFilters.DefaultTarget(config);
         var pairs = discovered
             .Where(test =>
-                test.SkipReason is null && !test.Fixme && test.OffTarget is null && !excluded.ContainsKey(test.Key)
+                test.SkipReason is null
+                && !test.Fixme
+                && test.OffTarget is null
+                && !excluded.ContainsKey(test.Key)
+                && !excluded.ContainsKey(HostTestFilters.LeftOutKey(test.Key, (test.Target ?? fallback).Name))
             )
             .SelectMany(test =>
                 Enumerable.Repeat(

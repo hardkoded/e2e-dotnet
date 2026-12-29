@@ -360,7 +360,7 @@ public sealed class RunSelectionTests
     {
         try
         {
-            E2E.TUnit.RunSelection.SkipIfLeftOut(fixture, method);
+            E2E.TUnit.RunSelection.SkipIfLeftOut(fixture, method, () => "web");
             return null;
         }
         catch (SkipTestException ex)
@@ -377,6 +377,32 @@ public sealed class RunSelectionTests
         {
             await Assert.That(SkipReasonOf(typeof(DiscoveredFixture), "Left_out")).IsEqualTo("login.cs did not change");
             await Assert.That(SkipReasonOf(typeof(DiscoveredFixture), "Kept")).IsNull();
+        }
+        finally
+        {
+            E2E.TUnit.RunSelection.Set(new Dictionary<string, string>());
+        }
+    }
+
+    [Test]
+    public async Task Keys_a_test_of_a_generic_class_as_discovery_finds_it()
+    {
+        var found = E2E
+            .TUnit.RunSelection.Discover(
+                [typeof(GenericTargetFixture<>)],
+                typeof(GenericTargetFixture<>).Assembly,
+                includeExplicit: true
+            )
+            .Single();
+        E2E.TUnit.RunSelection.Set(new Dictionary<string, string> { [found.Key] = "login.cs did not change" });
+        try
+        {
+            await Assert
+                .That(SkipReasonOf(typeof(GenericTargetFixture<int>), "Runs_generic"))
+                .IsEqualTo("login.cs did not change");
+            await Assert
+                .That(E2EFixture.TestFileOf(typeof(GenericTargetFixture<int>)))
+                .IsEqualTo(found.Namespace + "." + found.TypeName);
         }
         finally
         {

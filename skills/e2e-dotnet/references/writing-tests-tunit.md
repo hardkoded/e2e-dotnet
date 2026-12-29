@@ -148,6 +148,9 @@ public sealed class Dashboard : E2ETest
   with none, or with two, the restore fails with `SESSION_UNAVAILABLE`. A setup
   test that fails skips each of its dependents with the cause `setup-failed`. A class-level `[E2ESession]` does not
   apply to the setup tests of that class.
+  A generic setup class is built with the type arguments of its
+  `[GenerateGenericTest(typeof(...))]`; with more than one set of type arguments the restore fails
+  with `SESSION_UNAVAILABLE`.
 - TUnit runs tests in parallel, so the setup test and a test that restores its
   session can start at the same moment, and the setup then runs twice. Put
   `[NotInParallel]` on the class when it must not.

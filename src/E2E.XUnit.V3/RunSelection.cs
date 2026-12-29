@@ -72,9 +72,12 @@ internal static class RunSelection
     }
 
     /// <summary>Ends a test the filters left out as skipped, with their reason, before its session starts.</summary>
-    public static void SkipIfLeftOut(Type fixture, string? method)
+    public static void SkipIfLeftOut(Type fixture, string? method, Func<string> target)
     {
-        if (method is not null && Volatile.Read(ref _excluded).TryGetValue(KeyOf(fixture, method), out var reason))
+        if (
+            method is not null
+            && HostTestFilters.ReasonFor(Volatile.Read(ref _excluded), KeyOf(fixture, method), target) is { } reason
+        )
         {
             throw new InvalidOperationException(DynamicSkipToken + reason);
         }
@@ -100,7 +103,7 @@ internal static class RunSelection
             ? E2E.Internal.Source.Declared(fact.SourceFilePath, fact.SourceLineNumber ?? 0)
             : null;
 
-    private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
+    private static string KeyOf(Type fixture, string method) => E2EFixture.TestFileOf(fixture) + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that xUnit runs, a theory once.</summary>
     public static IReadOnlyList<DiscoveredTest> Discover(Assembly assembly) =>

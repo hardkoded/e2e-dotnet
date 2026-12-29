@@ -74,8 +74,8 @@ internal sealed record DiscoveredTest(
 /// What the filters decided for a run (.NET-only): the tests left out with their reasons, for each test to skip itself, and the report's
 /// part of it, which upstream's runner builds: the skipped <see cref="Results"/> of the tests left out, what each filter decided, and the change judged.
 /// </summary>
-/// <param name="Excluded">The reason each test left out gives, by <see cref="DiscoveredTest.Key"/>.</param>
-/// <param name="Results">One skipped, unselected result per test left out (upstream's skipped record of a filtered pair).</param>
+/// <param name="Excluded">The reason each test left out gives, by <see cref="DiscoveredTest.Key"/>; a test left out on some of its targets only is by <see cref="HostTestFilters.LeftOutKey"/>. Read it with <see cref="HostTestFilters.ReasonFor"/>.</param>
+/// <param name="Results">One skipped result per (test, target) pair left out (upstream's skipped record of a filtered pair).</param>
 /// <param name="Filters">What each filter decided (<c>run.filters</c>); empty when no filter ran.</param>
 /// <param name="Changes">The change judged, or why no filter ran (<c>run.changes</c>); null when there was nothing to judge by.</param>
 /// <param name="Previous">The report a <c>--last-failed</c> rerun selected from; null for any other run.</param>
@@ -152,6 +152,26 @@ internal static class HostTestFilters
             ? (environment ?? Environment.GetEnvironmentVariable)(ChangedSinceVariable)
             : configured;
         return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>The key of a test left out on one of the targets its class is built on, while it runs on another (.NET-only).</summary>
+    internal static string LeftOutKey(string key, string target) => key + "\n" + target;
+
+    /// <summary>
+    /// Why the filters left the instance of a test out; null when it runs. <paramref name="target"/>, the name of the target the instance runs on,
+    /// is asked only for a test left out on some of its targets (.NET-only: upstream's scheduler runs only the selected pairs).
+    /// </summary>
+    internal static string? ReasonFor(IReadOnlyDictionary<string, string> excluded, string key, Func<string> target)
+    {
+        if (excluded.TryGetValue(key, out var reason))
+        {
+            return reason;
+        }
+
+        var prefix = LeftOutKey(key, "");
+        return excluded.Keys.Any(each => each.StartsWith(prefix, StringComparison.Ordinal))
+            ? excluded.GetValueOrDefault(LeftOutKey(key, target()))
+            : null;
     }
 
     /// <summary>
@@ -256,14 +276,20 @@ internal static class HostTestFilters
             .Select(pair => pair.Test.Id)
             .ToHashSet(StringComparer.Ordinal);
         // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it;
-        // one left out on every target its fixture builds it on has a result for each (test, target) pair, as upstream reports every pair.
+        // every (test, target) pair left out has a result, as upstream reports every pair. A test that still runs on another target is left out on
+        // this one alone, which needs its fixture to have been placed: an unplaced test's instance may run on any target, so it is left out only on all.
         foreach (
             var pair in filtered.Selection.Pairs.Where(pair =>
-                pair.Skip is { Cause: "filtered" or "fixme" } && !running.Contains(pair.Test.Id)
+                pair.Skip is { Cause: "filtered" or "fixme" }
+                && (pair.Test.FixtureTargets is not null || !running.Contains(pair.Test.Id))
             )
         )
         {
-            _ = excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason);
+            var key = keys[pair.Test.Id];
+            _ = excluded.TryAdd(
+                running.Contains(pair.Test.Id) ? LeftOutKey(key, pair.Target.Name) : key,
+                pair.Skip!.Reason
+            );
             results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
         }
 

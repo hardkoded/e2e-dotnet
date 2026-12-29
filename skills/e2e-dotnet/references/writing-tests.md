@@ -771,8 +771,11 @@ sources, or the type a generic class was closed with). The built instance's
 class once per target; a run fixture (`E2ERunFixture`) builds it with each set
 of arguments to read the plan. Each attempt's result row and artifact directory
 name its target, so one test on two targets keeps two rows and two artifact
-directories; a test left out on every target keeps one skipped row per target,
-with no attempts or artifacts.
+directories; each target a test is left out on (a filter, `--last-failed`,
+`[Fixme]`) keeps its own skipped row, with no attempts or artifacts, and only
+that target's instance skips. A test that `--last-failed` passed on `web` and
+failed on `other` runs on `other` alone. A class whose target the plan cannot
+read (below) is skipped only when the test is left out on every target.
 
 An xUnit class, collection, or assembly fixture is not built a second time, and
 a TUnit data source's objects are not passed again: the constructor gets null

@@ -79,3 +79,46 @@ public sealed class ThrowingDisposeSetupFixture : SessionFixtureBase, IDisposabl
 
     public void Dispose() => throw new InvalidOperationException("dispose is down");
 }
+
+/// <summary>A setup test in a generic class, which discovery by reflection finds open.</summary>
+[Explicit("Run by SetupDependenciesTests")]
+[TestFixture(typeof(int))]
+public sealed class GenericSetupFixture<T> : SessionFixtureBase
+{
+    [E2ESetup("save the generic session", Saves = ["generic"])]
+    public async Task SaveGenericSession()
+    {
+        await SignInAsync(typeof(T).Name);
+        await SaveSessionAsync("generic");
+    }
+}
+
+/// <summary>A setup test in a class closed with two types, so neither says which one saves the session.</summary>
+[Explicit("Run by SetupDependenciesTests")]
+[TestFixture(typeof(int))]
+[TestFixture(typeof(string))]
+public sealed class TwiceClosedSetupFixture<T> : SessionFixtureBase
+{
+    [E2ESetup("save the twice closed session", Saves = ["twice-closed"])]
+    public Task SaveTwiceClosedSession() => SaveSessionAsync("twice-closed");
+}
+
+/// <summary>The consumer of <see cref="TwiceClosedSetupFixture{T}"/>.</summary>
+[Explicit("Run by SetupDependenciesTests")]
+public sealed class TwiceClosedConsumerFixture : SessionFixtureBase
+{
+    [Test]
+    [E2ESession("twice-closed")]
+    public Task Consumes_the_twice_closed_session() => Task.CompletedTask;
+}
+
+/// <summary>The consumer of <see cref="GenericSetupFixture{T}"/>.</summary>
+[Explicit("Run by SetupDependenciesTests")]
+public sealed class GenericConsumerFixture : SessionFixtureBase
+{
+    public static string? Seen;
+
+    [Test]
+    [E2ESession("generic")]
+    public async Task Consumes_the_generic_session() => Seen = await SignedInAsync();
+}

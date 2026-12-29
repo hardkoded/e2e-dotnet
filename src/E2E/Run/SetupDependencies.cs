@@ -31,6 +31,7 @@ internal static class SetupDependencies
         AttemptSessions plan,
         string name,
         Type dependent,
+        Func<Type, IReadOnlyList<Type>> close,
         Func<E2EFixture, MethodInfo, CancellationToken, Task> run,
         CancellationToken cancellationToken
     )
@@ -44,6 +45,18 @@ internal static class SetupDependencies
         if (declaring is not { } setup)
         {
             return;
+        }
+
+        // Discovery by reflection finds a generic class open. Only one the framework closes with a single type says which setup saves
+        // the session; with several, or none, the restore fails as it does for two setup tests.
+        if (setup.Type.IsGenericTypeDefinition)
+        {
+            if (close(setup.Type) is not [var closed])
+            {
+                return;
+            }
+
+            setup = (closed, (MethodInfo)closed.GetMemberWithSameMetadataDefinitionAs(setup.Method));
         }
 
         var key = plan.Identity.TargetId + "\0" + name;
@@ -167,7 +180,7 @@ internal static class SetupDependencies
         // Upstream refuses a setup test a session consumer needs on a target it cannot run on.
         if (offTarget is not null)
         {
-            var id = E2E.Internal.Ids.TestId(setup.Type.FullName!, [setup.Method.Name]);
+            var id = E2E.Internal.Ids.TestId(E2EFixture.TestFileOf(setup.Type)!, [setup.Method.Name]);
             throw new ConfigurationException(
                 "COLLECTION_ERROR",
                 $"setup test {id} is required by a session consumer but cannot run on target \"{offTarget.TargetName}\": {offTarget.Skip.Reason}"

@@ -756,6 +756,7 @@ public sealed class E2ESession : IAsyncDisposable
                 CleanupTimeout = options.CleanupTimeout,
                 TestTitle = options.TestTitle,
                 TestFile = options.TestFile,
+                SerialTypeArguments = options.SerialTypeArguments,
                 TestMethod = options.TestMethod,
                 TestSource = options.TestSource,
                 ProjectRoot = projectRoot,
@@ -3938,6 +3939,9 @@ internal sealed record E2ESessionOptions
     /// starts through <see cref="E2ESession.StartSerialMember"/>. .NET-only: upstream's scheduler tells each member's start itself.
     /// </summary>
     internal bool SerialGroup { get; init; }
+
+    /// <summary>See <see cref="E2EFixture.TypeArgumentsOf"/>.</summary>
+    internal string? SerialTypeArguments { get; init; }
 
     /// <summary>
     /// Whether the session launches a serial group's engine session for its members (<c>InMemorySerialHost</c>) and runs nothing of its own. It takes the screens
