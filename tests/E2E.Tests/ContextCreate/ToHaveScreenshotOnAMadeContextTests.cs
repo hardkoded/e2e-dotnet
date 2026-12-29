@@ -47,7 +47,7 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                             await visitor.Screen.NavigateAsync("/");
                             await Expect.That(visitor.Screen).ToHaveScreenshotAsync(options);
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Env = new Dictionary<string, string?> { ["CI"] = "", ["E2E_UPDATE_SNAPSHOTS"] = "1" },
                 }
             );

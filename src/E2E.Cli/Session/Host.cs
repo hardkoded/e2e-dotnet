@@ -50,6 +50,12 @@ internal sealed class SessionHostOptions
     public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
 
     /// <summary>
+    /// Creates the v2 engine of one session: the target's, and whether the session shows its UI. An engine it returns is driven as it is
+    /// and <see cref="CreateEngineHandle"/> and <see cref="CreateEngine"/> are not asked for that target. .NET-only.
+    /// </summary>
+    public Func<TargetConfig, bool, IEngineDefinition?>? CreateEngineDefinition { get; init; }
+
+    /// <summary>
     /// Creates the engine of one session in place of the engine the target's platform picks: the target's, and whether the session shows its
     /// UI. Null picks the platform's. .NET-only.
     /// </summary>
@@ -639,6 +645,42 @@ internal class SessionHost : IDisposable
             // A test that never started a session (its beforeAll failed) leaves none: the session opens on the app as a fresh one does.
             if (attempt is null)
             {
+                // A definition factory stands in for CreateEngine: it is asked where the engine would be built, never for a hosted provider's engine.
+                if (
+                    handle is null
+                    && definition is null
+                    && (
+                        source.Engine is not { } definitionEngine
+                        || (
+                            Config.DeviceProviderOf(definitionEngine.Engine, _hints.Gateway) is null
+                            && Config.BrowserProviderOf(definitionEngine.Engine, _hints.Gateway) is null
+                        )
+                    )
+                    && _options.CreateEngineDefinition?.Invoke(target, headed) is { } madeDefinition
+                )
+                {
+                    definition = EngineDefinitions.Of(madeDefinition);
+                    TargetApps.CheckTargetApp(target, definition);
+                    ResolvedConfig.CheckEngineSecrets(
+                        [
+                            new ResolvedTarget(
+                                target.Name,
+                                target.Platform,
+                                target.App,
+                                new ResolvedEngine(
+                                    madeDefinition.Name,
+                                    new HashSet<string>(),
+                                    madeDefinition.Secrets,
+                                    null,
+                                    null
+                                )
+                            ),
+                        ],
+                        config.Secrets,
+                        config.Credentials
+                    );
+                }
+
                 // A handle factory stands in for CreateEngine: it is asked where the engine would be built, never for a hosted provider's engine.
                 if (
                     handle is null

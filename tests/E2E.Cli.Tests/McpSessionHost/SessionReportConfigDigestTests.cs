@@ -28,7 +28,7 @@ public sealed class SessionReportConfigDigestTests
                     {
                         LocateConfig = _ => Path.Combine(dir, "e2e.config.json"),
                         LoadConfig = _ => Task.FromResult(config),
-                        CreateEngineHandle = (_, _) => new FakeEngine().Handle,
+                        CreateEngineDefinition = (_, _) => new FakeEngine().Engine,
                     }
                 )
             )

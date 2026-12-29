@@ -13,7 +13,7 @@ public sealed class ScreenKeyboardTests
     public async Task Types_and_presses_on_the_screen_it_belongs_to_each_as_a_step()
     {
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Screens = true, Keyboard = true });
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         var id = fake.Windows!.Add("Popup");
         var popup = (await session.Windows().ScreensAsync())[1];
         fake.Forget();
@@ -65,7 +65,7 @@ public sealed class ScreenKeyboardTests
     public async Task Names_no_screen_on_an_engine_that_declares_none()
     {
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Keyboard = true });
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
 
         await session.Screen.Keyboard.TypeAsync("abc");
         await session.Screen.Keyboard.PressAsync("Enter");
@@ -79,7 +79,7 @@ public sealed class ScreenKeyboardTests
     public async Task Partial_Refuses_an_unknown_option_before_any_step_or_engine_call()
     {
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Keyboard = true });
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         var keyboard = session.Screen.Keyboard;
 
         var typed = await Assert.ThrowsAnyAsync<Exception>(() =>
@@ -100,13 +100,13 @@ public sealed class ScreenKeyboardTests
     public async Task Refuses_a_key_that_is_none_and_typing_on_an_engine_that_declares_no_keyboard()
     {
         var withKeyboard = new FakeScreensEngine(new FakeEngineBehavior { Keyboard = true });
-        await using var typing = await ScreenPinningSession.StartAsync(withKeyboard.Handle);
+        await using var typing = await ScreenPinningSession.StartAsync(withKeyboard.Engine);
         Assert.NotNull(await ScreenPinningSession.FailureAsync(() => typing.Screen.Keyboard.PressAsync("NoSuchKey")));
         var last = typing.StepRecords[^1];
         Assert.Equal(("keyboard.press", StepStatus.Failed), (last.Api, last.Status));
 
         var fake = new FakeScreensEngine();
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         var type = await Assert.ThrowsAsync<EngineException>(() => session.Screen.Keyboard.TypeAsync("abc"));
         var press = await Assert.ThrowsAsync<EngineException>(() => session.Screen.Keyboard.PressAsync("Enter"));
         Assert.All([type, press], error =>
@@ -122,16 +122,16 @@ public sealed class ScreenKeyboardTests
     public async Task Partial_Has_dismiss_only_where_the_engine_declares_it()
     {
         var plain = new FakeScreensEngine(new FakeEngineBehavior { Keyboard = true });
-        await using var plainSession = await ScreenPinningSession.StartAsync(plain.Handle);
+        await using var plainSession = await ScreenPinningSession.StartAsync(plain.Engine);
         Assert.False(plainSession.Screen.Keyboard.CanDismiss);
         var none = new FakeScreensEngine();
-        await using var noneSession = await ScreenPinningSession.StartAsync(none.Handle);
+        await using var noneSession = await ScreenPinningSession.StartAsync(none.Engine);
         Assert.False(noneSession.Screen.Keyboard.CanDismiss);
         var refused = await Assert.ThrowsAsync<EngineException>(() => plainSession.Screen.Keyboard.DismissAsync());
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
 
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Keyboard = true, DismissibleKeyboard = true });
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         Assert.True(session.Screen.Keyboard.CanDismiss);
         await session.Screen.Keyboard.DismissAsync();
         Assert.Equal(["keyboard.dismiss"], fake.Operations.Select(operation => operation.Method));

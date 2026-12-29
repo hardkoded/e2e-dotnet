@@ -43,7 +43,7 @@ public sealed class ATestThatListsASessionWhoseSetupFailedTests
                             );
                         }) { Sessions = ["reviewer"] },
                     ],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                 }
             );
 

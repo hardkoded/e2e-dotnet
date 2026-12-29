@@ -14,107 +14,73 @@ namespace E2E.NUnit.Tests.FailOnAppError;
 /// </summary>
 internal static class FailOnAppErrorEngine
 {
-    public static EngineHandle Create(bool errors = true)
-    {
-        var gate = new object();
-        var appLogs = new Dictionary<string, Action<AppLogEntry>>(StringComparer.Ordinal);
-        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        void Emit(string attemptId, string message)
+    public static Engine<object> Create(bool errors = true) =>
+        new()
         {
-            Action<AppLogEntry>? appLog;
-            lock (gate)
-            {
-                _ = appLogs.TryGetValue(attemptId, out appLog);
-            }
-
-            appLog?.Invoke(
-                new AppLogEntry(
-                    AppLogSource.Error,
-                    AppLogLevel.Error,
-                    message,
-                    Error: new ErrorParts("TypeError", message, $"TypeError: {message}\n    at page (app.js:1:1)")
-                )
-            );
-        }
-
-        return EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "test",
-                Platform = "web",
-                Errors = errors ? true : null,
-                Observe = (_, _) =>
-                    Task.FromResult(
-                        new EngineSnapshot(
-                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                            new ViewportSize { Width = 800, Height = 600 }
-                        )
-                    ),
-                Session = new EngineSessionSpec
-                {
-                    Open = (url, context) =>
+            AppIdentity = (_, _) => "test-app",
+            Name = "fake",
+            Version = "test",
+            Platform = "web",
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
                     {
-                        var pathname = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsolutePath : url;
-                        lock (gate)
+                        Open = open =>
                         {
-                            paths[context.AttemptId] = pathname;
-                        }
+                            var emit = open.OnEvent!;
+                            var pathname = "";
+                            void Emit(string message) =>
+                                emit(
+                                    new EngineEvent.PageError(
+                                        Text: message,
+                                        Error: new ErrorParts(
+                                            "TypeError",
+                                            message,
+                                            $"TypeError: {message}\n    at page (app.js:1:1)"
+                                        )
+                                    )
+                                );
 
-                        if (pathname.StartsWith("/boom", StringComparison.Ordinal))
-                        {
-                            var message = pathname == "/boom-teardown" ? "failed /boom-teardown" : "failed /boom";
-                            Emit(context.AttemptId, message);
-                        }
+                            return Task.FromResult(
+                                new EngineSessionHandle
+                                {
+                                    Errors = errors ? true : null,
+                                    Observe = (_, _) =>
+                                        Task.FromResult(
+                                            new EngineSnapshot(
+                                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                                new ViewportSize { Width = 800, Height = 600 }
+                                            )
+                                        ),
+                                    Navigate = (options, _) =>
+                                    {
+                                        pathname = Uri.TryCreate(options.Url, UriKind.Absolute, out var uri)
+                                            ? uri.AbsolutePath
+                                            : options.Url;
+                                        if (pathname.StartsWith("/boom", StringComparison.Ordinal))
+                                        {
+                                            var message =
+                                                pathname == "/boom-teardown" ? "failed /boom-teardown" : "failed /boom";
+                                            Emit(message);
+                                        }
 
-                        return Task.CompletedTask;
-                    },
-                },
-                StartAttempt = context =>
-                {
-                    lock (gate)
-                    {
-                        appLogs[context.AttemptId] = context.AppLog;
-                        paths[context.AttemptId] = "";
+                                        return Task.CompletedTask;
+                                    },
+                                    Dispose = _ =>
+                                    {
+                                        if (pathname == "/throws-on-close")
+                                        {
+                                            // The app log route is still the attempt's while its session closes, as the fake engine's close event is upstream.
+                                            Emit("thrown as it closed");
+                                        }
+
+                                        return Task.CompletedTask;
+                                    },
+                                }
+                            );
+                        },
+                        Dispose = _ => Task.CompletedTask,
                     }
-
-                    return Task.CompletedTask;
-                },
-                EndAttempt = context =>
-                {
-                    var attemptId = context.AttemptId ?? "";
-                    string path;
-                    Action<AppLogEntry>? appLog;
-                    lock (gate)
-                    {
-                        path = paths.TryGetValue(attemptId, out var found) ? found : "";
-                        _ = appLogs.TryGetValue(attemptId, out appLog);
-                        _ = appLogs.Remove(attemptId);
-                        _ = paths.Remove(attemptId);
-                    }
-
-                    if (path == "/throws-on-close")
-                    {
-                        // The app log route is still the attempt's while its session closes, as the fake engine's close event is upstream.
-                        appLog?.Invoke(
-                            new AppLogEntry(
-                                AppLogSource.Error,
-                                AppLogLevel.Error,
-                                "thrown as it closed",
-                                Error: new ErrorParts(
-                                    "TypeError",
-                                    "thrown as it closed",
-                                    "TypeError: thrown as it closed\n    at page (app.js:1:1)"
-                                )
-                            )
-                        );
-                    }
-
-                    return Task.CompletedTask;
-                },
-            }
-        );
-    }
+                ),
+        };
 }

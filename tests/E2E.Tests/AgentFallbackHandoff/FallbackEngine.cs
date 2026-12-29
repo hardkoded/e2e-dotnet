@@ -15,128 +15,128 @@ namespace E2E.Tests.AgentFallbackHandoff;
 internal sealed class FallbackEngine
 {
     private readonly NodeTable _nodes = new();
-    private EngineHandle? _handle;
+    private Engine<object>? _engine;
 
     // Built on first use: every script below is set by an initializer, which runs after the constructor.
-    public EngineHandle Handle =>
-        _handle ??= EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fixture",
-                Version = "1",
-                Platform = "fixture",
-                Observe = async (context, options) =>
-                {
-                    var observation = await ObserveCoreAsync(
-                            options,
-                            context.Timeout ?? global::E2E.Internal.Time.Unbounded,
-                            context.Signal
-                        )
-                        .ConfigureAwait(false);
-                    var snapshot = EngineHandleWrap.SnapshotOf(observation);
-                    _nodes.Remember(snapshot);
-                    return snapshot;
-                },
-                Locate = async (expression, context) =>
-                {
-                    if (Locate is { } locate)
+    public Engine<object> Engine =>
+        _engine ??= new Engine<object>
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "fixture",
+            Version = "1",
+            Platform = "fixture",
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
                     {
-                        var nodes = locate(expression);
-                        _nodes.RememberLocated(nodes);
-                        return nodes;
+                        Open = open =>
+                        {
+                            open.Signal.ThrowIfCancellationRequested();
+                            StartAttempt?.Invoke();
+                            return Task.FromResult(Handle());
+                        },
+                        Dispose = _ => Task.CompletedTask,
                     }
+                ),
+        };
 
-                    var observation = await ObserveCoreAsync(null, TimeSpan.FromSeconds(5), context.Signal)
-                        .ConfigureAwait(false);
-                    var resolved = E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
-                    _nodes.RememberLocated(resolved);
-                    return resolved;
-                },
-                Perform =
-                    FilteredKinds().Length == 0
-                        ? null
-                        : (nodeRef, action, context) =>
-                        {
-                            if (nodeRef.Id == _nodes.RootId)
-                            {
-                                switch (action)
-                                {
-                                    case LocatorAction.Swipe swipe:
-                                        Swipe?.Invoke(swipe.Direction);
-                                        return Task.CompletedTask;
-                                    case LocatorAction.ScrollTo:
-                                        throw new EngineException(
-                                            "UNSUPPORTED_CAPABILITY",
-                                            "scrollTo is not supported by this engine."
-                                        );
-                                    default:
-                                        throw new EngineException(
-                                            "NODE_STALE",
-                                            "the screen root takes only a swipe or a scrollTo."
-                                        );
-                                }
-                            }
-
-                            Perform?.Invoke(_nodes.Find(nodeRef) ?? new SemanticNode(nodeRef), action);
-                            return Task.CompletedTask;
-                        },
-                Actions = FilteredKinds().Length == 0 ? null : FilteredKinds(),
-                PerformAt =
-                    PointerKinds.Count == 0
-                        ? null
-                        : (point, action, context) =>
-                        {
-                            PerformAt?.Invoke(point, action);
-                            return Task.CompletedTask;
-                        },
-                PointerActions = PointerKinds.Count == 0 ? null : [.. PointerKinds],
-                Keyboard = new EngineKeyboardSpec
+    private EngineSessionHandle Handle() =>
+        new()
+        {
+            Observe = async (options, call) =>
+            {
+                var observation = await ObserveCoreAsync(options, call.Timeout, call.Signal).ConfigureAwait(false);
+                var snapshot = EngineHandleWrap.SnapshotOf(observation);
+                _nodes.Remember(snapshot);
+                return snapshot;
+            },
+            Locate = async (expression, call) =>
+            {
+                if (Locate is { } locate)
                 {
-                    Type = (text, replace, context) =>
+                    var nodes = locate(expression);
+                    _nodes.RememberLocated(nodes);
+                    return nodes;
+                }
+
+                var observation = await ObserveCoreAsync(null, TimeSpan.FromSeconds(5), call.Signal)
+                    .ConfigureAwait(false);
+                var resolved = E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
+                _nodes.RememberLocated(resolved);
+                return resolved;
+            },
+            Perform =
+                FilteredKinds().Length == 0
+                    ? null
+                    : (nodeRef, action, _) =>
                     {
-                        TypeText?.Invoke(text, replace);
+                        if (nodeRef.Id == _nodes.RootId)
+                        {
+                            switch (action)
+                            {
+                                case LocatorAction.Swipe swipe:
+                                    Swipe?.Invoke(swipe.Direction);
+                                    return Task.CompletedTask;
+                                case LocatorAction.ScrollTo:
+                                    throw new EngineException(
+                                        "UNSUPPORTED_CAPABILITY",
+                                        "scrollTo is not supported by this engine."
+                                    );
+                                default:
+                                    throw new EngineException(
+                                        "NODE_STALE",
+                                        "the screen root takes only a swipe or a scrollTo."
+                                    );
+                            }
+                        }
+
+                        Perform?.Invoke(_nodes.Find(nodeRef) ?? new SemanticNode(nodeRef), action);
                         return Task.CompletedTask;
                     },
-                    Press = (key, context) => Task.CompletedTask,
-                },
-                Session = new EngineSessionSpec
-                {
-                    Open = (url, context) => Task.CompletedTask,
-                    Back = context => Task.CompletedTask,
-                    Restart = context => Task.CompletedTask,
-                    Reset = context => Task.CompletedTask,
-                },
-                ViewportIntersection = ViewportIntersection is null
+            Actions = FilteredKinds().Length == 0 ? null : new EngineActions { Kinds = FilteredKinds() },
+            PerformAt =
+                PointerKinds.Count == 0
                     ? null
-                    : (nodeRef, context) =>
-                        Task.FromResult(
-                            ViewportIntersection(
-                                _nodes.Find(nodeRef)
-                                    ?? throw new EngineException(
-                                        "NODE_STALE",
-                                        $"node {nodeRef.Id} is not in the current observation."
-                                    )
-                            )
-                        ),
-                Artifacts = new EngineArtifactsSpec
+                    : (point, action, _) =>
+                    {
+                        PerformAt?.Invoke(point, action);
+                        return Task.CompletedTask;
+                    },
+            PointerActions = PointerKinds.Count == 0 ? null : new EnginePointerActions { Kinds = [.. PointerKinds] },
+            Keyboard = new EngineKeyboard
+            {
+                Type = (options, _) =>
                 {
-                    Screenshot = (_, context) =>
-                        Task.FromException<Blob>(
-                            new EngineException(
-                                "UNSUPPORTED_CAPABILITY",
-                                "screenshots is not supported by this engine."
-                            )
-                        ),
-                },
-                StartAttempt = context =>
-                {
-                    context.Signal.ThrowIfCancellationRequested();
-                    StartAttempt?.Invoke();
+                    TypeText?.Invoke(options.Text, options.Replace);
                     return Task.CompletedTask;
                 },
-            }
-        );
+                Press = (_, _) => Task.CompletedTask,
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+            Back = _ => Task.CompletedTask,
+            Restart = _ => Task.CompletedTask,
+            Reset = _ => Task.CompletedTask,
+            MeasureViewportIntersection = ViewportIntersection is null
+                ? null
+                : (nodeRef, _) =>
+                    Task.FromResult(
+                        ViewportIntersection(
+                            _nodes.Find(nodeRef)
+                                ?? throw new EngineException(
+                                    "NODE_STALE",
+                                    $"node {nodeRef.Id} is not in the current observation."
+                                )
+                        )
+                    ),
+            Artifacts = new EngineArtifacts
+            {
+                Screenshot = (_, _) =>
+                    Task.FromException<Blob>(
+                        new EngineException("UNSUPPORTED_CAPABILITY", "screenshots is not supported by this engine.")
+                    ),
+            },
+            Dispose = _ => Task.CompletedTask,
+        };
 
     private string[] FilteredKinds() => [.. LocatorKinds.Where(kind => kind is not "setInputFiles")];
 

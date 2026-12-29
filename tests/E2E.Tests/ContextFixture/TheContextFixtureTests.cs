@@ -75,7 +75,7 @@ public sealed class TheContextFixtureTests
     public async Task Has_no_screens_of_its_own_on_an_engine_that_declares_none()
     {
         var fake = new FakeScreensEngine();
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         var context = session.Context.Context!;
 
         Assert.Equal(("default", ScreenPinningSession.Target), (context.Name, context.Target));

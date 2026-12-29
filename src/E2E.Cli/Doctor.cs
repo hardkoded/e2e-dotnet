@@ -186,6 +186,12 @@ internal sealed class DoctorOptions
     public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
 
     /// <summary>
+    /// Builds the v2 engine of a target, given whether the run is headed. An engine it returns is checked through its own doctor, as a
+    /// target that holds one is, and <see cref="CreateEngineHandle"/> and <see cref="CreateEngine"/> are not asked. .NET-only.
+    /// </summary>
+    public Func<TargetConfig, bool, IEngineDefinition?>? CreateEngineDefinition { get; init; }
+
+    /// <summary>
     /// A config value instead of a discovered file, for a host that builds one in code, as <c>ExploreOptions.RawConfig</c>: <see cref="Cwd"/>
     /// is the project root then, and <see cref="Config"/> is not read. A target that holds an <see cref="EngineHandle"/> runs that handle's
     /// <see cref="EngineHandle.Doctor"/>, as upstream's doctor runs the doctor of the engine the config holds.
@@ -448,6 +454,11 @@ internal static partial class Doctor
             {
                 // An explicit CreateEngine stays ahead of every engine the target declares, as it was before handles could be built here.
                 definition = options.CreateEngine is null ? target.Engine : null;
+                if (options.CreateEngine is null && definition is null)
+                {
+                    definition = options.CreateEngineDefinition?.Invoke(target, options.Headed);
+                }
+
                 held =
                     options.CreateEngine is null && definition is null
                         ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)

@@ -191,7 +191,7 @@ public sealed class EngineMembersTests
                     ],
             }
         );
-        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
         var locator = ((WindowContext)session.Context.Context!).Screen.GetByTestId("badge");
 
         var error = await Assert.ThrowsAnyAsync<E2EException>(() => Expect.That(locator).ToHaveClassAsync("active"));

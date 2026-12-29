@@ -45,7 +45,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
         try
         {
             await using var context = await Launch.LaunchAsync(
-                fake.Handle,
+                fake.Engine,
                 new LaunchOptions
                 {
                     App = FakeApp,
@@ -86,7 +86,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                         })],
-                    EngineHandle = fake.Handle,
+                    EngineDefinition = fake.Engine,
                 }
             );
 
