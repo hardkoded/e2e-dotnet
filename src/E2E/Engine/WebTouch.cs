@@ -715,6 +715,7 @@ internal static class WebTouch
         public bool? Detached { get; set; }
         public TouchPointDto? Point { get; set; }
         public bool? Guarded { get; set; }
+        public TouchRectDto? Box { get; set; }
     }
 
     private sealed class TouchViewDto
@@ -760,8 +761,14 @@ internal static class WebTouch
         bool Scaled = false
     );
 
-    /// <summary>Where to press. <c>Guarded</c>: upstream's <c>guardPress</c> already runs on the element. <c>Framed</c>: it is in a child frame.</summary>
-    internal sealed record ActionableTarget(Point Point, Point Local, bool Guarded = false, bool Framed = false);
+    /// <summary>Where to press. <c>Guarded</c>: upstream's <c>guardPress</c> already runs on the element. <c>Framed</c>: it is in a child frame. <c>OwnBox</c>: the element's own box, what a swipe measures its wheel by.</summary>
+    internal sealed record ActionableTarget(
+        Point Point,
+        Point Local,
+        bool Guarded = false,
+        bool Framed = false,
+        TouchRectDto? OwnBox = null
+    );
 
     /// <summary>The page point Playwright's click should aim at for an element in a child frame, and whether the frame's drawn scale makes Playwright's own hit test unreliable (<c>Force</c>).</summary>
     internal sealed record SubframeClickPoint(Point Point, bool Scaled);
@@ -1041,7 +1048,7 @@ internal static class WebTouch
     /// point, or the hit test's reason when the point is covered, or neither when no quad remains in view. .NET-only: where the engine
     /// has no DevTools session for the element's quads, they come from <see cref="PageScript.ContentQuads"/>, as Playwright exposes none.
     /// </summary>
-    private static async Task<(Point? Point, string? Reason)> AimAtQuadsAsync(
+    private static async Task<(Point? Point, string? Reason, TouchRectDto? Box)> AimAtQuadsAsync(
         IElementHandle element,
         TouchViewDto view,
         OperationBudget budget,
@@ -1063,7 +1070,7 @@ internal static class WebTouch
 
         if (quads is not { ValueKind: JsonValueKind.Array } list)
         {
-            return (null, null);
+            return (null, null, null);
         }
 
         foreach (var quad in list.EnumerateArray())
@@ -1090,13 +1097,14 @@ internal static class WebTouch
                 .ConfigureAwait(false);
             if (hit is null || hit.Ok != true)
             {
-                return (null, hit?.Reason ?? "it is not hit there");
+                return (null, hit?.Reason ?? "it is not hit there", null);
             }
 
-            return (point, null);
+            var box = await OpAsync<TouchRectDto>(element, "box", [], budget).ConfigureAwait(false);
+            return (point, null, box);
         }
 
-        return (null, null);
+        return (null, null, null);
     }
 
     /// <summary>The part of a flat content quad that stays inside the frame's viewport, as upstream's <c>clipToView</c> (Sutherland–Hodgman).</summary>
@@ -1232,7 +1240,7 @@ internal static class WebTouch
                     local = new Point(probed.Point?.X ?? 0, probed.Point?.Y ?? 0);
                     if (probed.Turned is { } view)
                     {
-                        var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, attempt, closedRootsKey)
+                        var (quadPoint, quadReason, _) = await AimAtQuadsAsync(element, view, attempt, closedRootsKey)
                             .ConfigureAwait(false);
                         if (quadReason is not null)
                         {
@@ -1247,7 +1255,7 @@ internal static class WebTouch
                 }
                 else if (probed.Turned is { } view)
                 {
-                    var (quadPoint, _) = await AimAtQuadsAsync(element, view, attempt, closedRootsKey)
+                    var (quadPoint, _, _) = await AimAtQuadsAsync(element, view, attempt, closedRootsKey)
                         .ConfigureAwait(false);
                     if (quadPoint is not { } point)
                     {
@@ -1345,17 +1353,19 @@ internal static class WebTouch
         Func<bool> dialogOpen,
         bool followFrame = false,
         bool guard = false,
-        Position? position = null
+        Position? position = null,
+        ScrollDirection? swipe = null
     )
     {
         const string closedRootsKey = DocumentScripts.ClosedShadowRootsKey;
+        var isSwipe = swipe is not null;
         var reason = "it never became actionable";
         var covered = false;
         var retries = 0;
         var frameRetries = 0;
         var frameScrolled = false;
         var frame = await ElementFrameAsync(element).ConfigureAwait(false);
-        var scrollsFrameFirst = scroll && frame.ParentFrame is not null;
+        var scrollsFrameFirst = scroll && !isSwipe && frame.ParentFrame is not null;
         ActionableTarget? found = null;
 
         var deadline = budget.PollWindowLeft;
@@ -1403,33 +1413,52 @@ internal static class WebTouch
                 TouchProbeDto? probed;
                 try
                 {
-                    var still = await EvaluateProbeAsync(
-                            budget,
-                            element,
-                            new Dictionary<string, object?>
-                            {
-                                ["op"] = "stableBox",
-                                ["closedRootsKey"] = closedRootsKey,
-                            }
-                        )
-                        .ConfigureAwait(false);
-                    probed = still is { Ok: false }
-                        ? still
-                        : await EvaluateProbeAsync(
+                    if (isSwipe)
+                    {
+                        // Upstream's swipeBox: enabled, scrolled into view, aimed, and wheel-aimed when a container inside the element covers it.
+                        probed = await EvaluateProbeAsync(
                                 budget,
                                 element,
                                 new Dictionary<string, object?>
                                 {
-                                    ["op"] = "probe",
-                                    ["enabled"] = enabled,
-                                    ["scroll"] = scroll,
+                                    ["op"] = "swipeBox",
+                                    ["vertical"] = swipe is ScrollDirection.Up or ScrollDirection.Down,
                                     ["align"] = align,
-                                    ["guard"] = guard && frame.ParentFrame is null,
-                                    ["at"] = position is null ? null : new { x = position.X, y = position.Y },
                                     ["closedRootsKey"] = closedRootsKey,
                                 }
                             )
                             .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var still = await EvaluateProbeAsync(
+                                budget,
+                                element,
+                                new Dictionary<string, object?>
+                                {
+                                    ["op"] = "stableBox",
+                                    ["closedRootsKey"] = closedRootsKey,
+                                }
+                            )
+                            .ConfigureAwait(false);
+                        probed = still is { Ok: false }
+                            ? still
+                            : await EvaluateProbeAsync(
+                                    budget,
+                                    element,
+                                    new Dictionary<string, object?>
+                                    {
+                                        ["op"] = "probe",
+                                        ["enabled"] = enabled,
+                                        ["scroll"] = scroll,
+                                        ["align"] = align,
+                                        ["guard"] = guard && frame.ParentFrame is null,
+                                        ["at"] = position is null ? null : new { x = position.X, y = position.Y },
+                                        ["closedRootsKey"] = closedRootsKey,
+                                    }
+                                )
+                                .ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                     when (ex is PlaywrightException or EngineException
@@ -1450,9 +1479,10 @@ internal static class WebTouch
                     throw NotActionable($"the element cannot take the action: {probed.Reason}");
                 }
 
-                // A caller's own point is pressed as given: nothing below aims elsewhere on the element.
+                // A caller's own point is pressed as given, and upstream's aimFrameInPage runs only for the boolean form: nothing below aims
+                // elsewhere on the element.
                 var aimed =
-                    frame.ParentFrame is null || position is not null
+                    frame.ParentFrame is null || position is not null || isSwipe
                         ? null
                         : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey)
                             .ConfigureAwait(false);
@@ -1462,7 +1492,12 @@ internal static class WebTouch
                     chosen = probed;
                     if (position is null && probed.Turned is { } view)
                     {
-                        var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                        var (quadPoint, quadReason, quadBox) = await AimAtQuadsAsync(
+                                element,
+                                view,
+                                budget,
+                                closedRootsKey
+                            )
                             .ConfigureAwait(false);
                         if (quadReason is not null)
                         {
@@ -1476,6 +1511,7 @@ internal static class WebTouch
                             {
                                 Ok = true,
                                 Point = new TouchPointDto { X = point.X, Y = point.Y },
+                                Box = quadBox,
                             };
                         }
                     }
@@ -1486,7 +1522,7 @@ internal static class WebTouch
                     reason = probed.Reason ?? reason;
                     if (position is null && probed.Turned is { } view)
                     {
-                        var (quadPoint, _) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                        var (quadPoint, _, quadBox) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
                             .ConfigureAwait(false);
                         if (quadPoint is { } point)
                         {
@@ -1495,6 +1531,7 @@ internal static class WebTouch
                             {
                                 Ok = true,
                                 Point = new TouchPointDto { X = point.X, Y = point.Y },
+                                Box = quadBox,
                             };
                         }
                     }
@@ -1505,7 +1542,12 @@ internal static class WebTouch
                     var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
                     if (frame.ParentFrame is null)
                     {
-                        found = new ActionableTarget(Hundredths(local), local, chosen.Guarded == true);
+                        found = new ActionableTarget(
+                            Hundredths(local),
+                            local,
+                            chosen.Guarded == true,
+                            OwnBox: chosen.Box
+                        );
                     }
                     else
                     {
@@ -1553,10 +1595,16 @@ internal static class WebTouch
                                 reason = "the frame it is in is hidden, or something covers the frame there";
                             }
                         }
-                        else if (followFrame)
+                        else if (isSwipe || followFrame)
                         {
-                            // The press follows a frame that moves, as upstream's clickNode reads it again just before pressing.
-                            found = new ActionableTarget(Hundredths(first.Point), local, Framed: true);
+                            // A swipe takes the first placed point, and the press follows a frame that moves, as upstream's clickNode reads
+                            // it again just before pressing.
+                            found = new ActionableTarget(
+                                Hundredths(first.Point),
+                                local,
+                                Framed: true,
+                                OwnBox: chosen.Box
+                            );
                         }
                         else
                         {

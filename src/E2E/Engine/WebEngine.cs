@@ -8768,9 +8768,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             );
 
         /// <summary>
-        /// Upstream's <c>performElementSwipe</c>: a wheel gesture over the node, sized by its own box. A node the pointer
-        /// already hovers takes the wheel where it is; one hit at its centre takes it there; otherwise hover waits for it to
-        /// be actionable, scrolls it into view, and reports whatever intercepts the pointer.
+        /// Upstream's <c>swipeNode</c> (<c>web/src/chromium/actions.ts</c>): a wheel gesture over the node, sized by its own box, aimed by
+        /// <c>actionableTarget</c>'s swipe form. The node is waited on, scrolled into view, aimed at with covered-retry alignments, and a
+        /// point the wheel reaches is picked when a scroll container inside it covers the centre.
         /// </summary>
         private async Task PerformElementSwipeAsync(
             IElementHandle element,
@@ -8778,39 +8778,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            var aimed = await PageWorld
-                .ElementEvaluateAsync<WheelAimDto>(element, PageScript.WheelAim)
-                .ConfigureAwait(false);
-            if (aimed.Aim == "blocked")
-            {
-                // A display: contents element has no box, so upstream's <c>swipeBox</c> refuses it once it shows, moving no pointer.
-                if (
-                    await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
-                    && await WebTouch.CheckVisibleAsync(element, budget).ConfigureAwait(false)
+            var found = await WebTouch
+                .ActionableTargetAsync(
+                    Page,
+                    element,
+                    budget,
+                    enabled: false,
+                    scroll: true,
+                    () => _dialogs.HasOpenDialog,
+                    swipe: swipe.Direction
                 )
-                {
-                    throw NoBoxToSwipe();
-                }
-
-                await element
-                    .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
-            }
-
+                .ConfigureAwait(false);
             budget.ThrowIfExpired();
-            var box =
-                aimed.Aim == "blocked"
-                    ? await element.BoundingBoxAsync().ConfigureAwait(false) is { } hovered
-                        ? new WebRect
-                        {
-                            X = hovered.X,
-                            Y = hovered.Y,
-                            Width = hovered.Width,
-                            Height = hovered.Height,
-                        }
-                        : null
-                    : aimed.Box;
-            if (box is null)
+            // Upstream's swipeNode refuses a node it found no box for; swipeBox reports the display: contents case as NOT_ACTIONABLE.
+            if (found.OwnBox is not { } box)
             {
                 throw NoBoxToSwipe();
             }
@@ -8818,13 +8799,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var extent = swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
             var distance = Math.Max(1, Math.Round(extent * swipe.Distance, MidpointRounding.AwayFromZero));
             var (deltaX, deltaY) = WheelDelta(swipe.Direction, distance);
-            if (aimed.Aim == "centre")
-            {
-                await Page
-                    .Mouse.MoveAsync((float)(box.X + box.Width / 2), (float)(box.Y + box.Height / 2))
-                    .ConfigureAwait(false);
-            }
-
+            // Playwright wheels where the pointer is; upstream's wheelAt names the point.
+            await Page.Mouse.MoveAsync((float)found.Point.X, (float)found.Point.Y).ConfigureAwait(false);
             await WheelRenderedAsync(deltaX, deltaY).ConfigureAwait(false);
         }
 
@@ -14400,13 +14376,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>The iframe selectors enclosing this node's document, outermost first; null for the main document.</summary>
         public List<string>? FramePath { get; set; }
-    }
-
-    private sealed class WheelAimDto
-    {
-        public string Aim { get; set; } = "blocked";
-
-        public WebRect? Box { get; set; }
     }
 
     private sealed class WebPoint
