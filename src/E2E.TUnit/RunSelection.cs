@@ -194,13 +194,16 @@ internal static class RunSelection
     }
 
     /// <summary>
-    /// The type TUnit closes the generic class <paramref name="definition"/> with for a fixture it builds with no arguments, as its
-    /// <c>[GenerateGenericTest]</c> names it. Read off the class: a run filtered to the dependent builds none of the setup's class.
+    /// The types TUnit closes the generic class <paramref name="definition"/> with for a fixture it builds with no arguments, as its
+    /// <c>[GenerateGenericTest]</c> attributes name them. Read off the class: a run filtered to the dependent builds none of the setup's class.
     /// </summary>
-    public static Type? CloseGeneric(Type definition) =>
-        definition.GetCustomAttributes<GenerateGenericTestAttribute>(false).FirstOrDefault() is { } generic
-            ? definition.MakeGenericType(generic.TypeArguments)
-            : null;
+    public static IReadOnlyList<Type> CloseGeneric(Type definition) =>
+        [
+            .. definition
+                .GetCustomAttributes<GenerateGenericTestAttribute>(false)
+                .Select(generic => definition.MakeGenericType(generic.TypeArguments))
+                .Distinct(),
+        ];
 
     // Each instance TUnit builds of the class. [Arguments] alone are read off the class, where a skipped set runs no test. A data source
     // (MethodDataSource, ClassDataSource) or a generic class is what TUnit resolved for the tests it built, so no source runs a second time.

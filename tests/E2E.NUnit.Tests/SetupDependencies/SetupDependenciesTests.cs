@@ -60,6 +60,16 @@ public sealed class SetupDependenciesTests
     }
 
     [Test]
+    public void A_setup_test_of_a_class_closed_with_two_types_is_not_run_for_a_dependent()
+    {
+        var results = NestedSessionRun.Run(nameof(TwiceClosedConsumerFixture.Consumes_the_twice_closed_session));
+
+        var result = results[nameof(TwiceClosedConsumerFixture.Consumes_the_twice_closed_session)];
+        Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed), result.Message);
+        Assert.That(result.Message, Does.Contain("session \"twice-closed\" was not produced"));
+    }
+
+    [Test]
     public void The_setup_test_does_not_run_again_when_the_run_reaches_it()
     {
         var results = NestedSessionRun.Run(

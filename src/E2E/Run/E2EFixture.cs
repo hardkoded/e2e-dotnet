@@ -793,10 +793,20 @@ public abstract class E2EFixture
         (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName;
 
     /// <summary>
-    /// The type the framework closes the generic setup class <paramref name="definition"/> with, to build it for a test that restores its
-    /// session (see <see cref="SetupDependencies"/>); null when the framework runs no such class (.NET-only).
+    /// The type arguments of a generic class, which keep apart the serial groups of the types a framework closes it with, since they
+    /// share one file; null for any other class (.NET-only).
     /// </summary>
-    internal virtual Type? CloseGenericSetup(Type definition) => null;
+    internal static string? TypeArgumentsOf(Type type) =>
+        type.IsGenericType ? "<" + string.Join(",", type.GetGenericArguments().AsEnumerable()) + ">" : null;
+
+    /// <summary>
+    /// The types the framework closes the generic setup class <paramref name="definition"/> with, for a test that restores its session
+    /// (see <see cref="SetupDependencies"/>); empty when the framework runs no such class (.NET-only).
+    /// </summary>
+    internal virtual IReadOnlyList<Type> CloseGenericSetup(Type definition) => [];
+
+    /// <summary>The class name in the title of a setup test that runs for a dependent, as the framework titles it (.NET-only).</summary>
+    internal virtual string? SetupClassTitle(Type fixture) => fixture.FullName;
 
     /// <summary>The line that declares <paramref name="testMethod"/> (upstream's <c>source</c> of a registered test), or null when the host knows none.</summary>
     internal virtual SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) => null;
@@ -1251,6 +1261,7 @@ public abstract class E2EFixture
                         TestTitle = title,
                         TestFile = TestFile,
                         SerialGroup = InSerialGroup,
+                        SerialTypeArguments = TypeArgumentsOf(GetType()),
                         EmitRunEvents = EmitsRunEvents,
                         EmitsTestLifecycle = EmitsTestLifecycle,
                         EventIdentity = EventIdentity,
@@ -1321,7 +1332,7 @@ public abstract class E2EFixture
         CancellationToken cancellationToken
     )
     {
-        var title = TestFileOf(fixture.GetType()) + "." + method.Name;
+        var title = fixture.SetupClassTitle(fixture.GetType()) + "." + method.Name;
         TestException? soft = null;
         var failed = false;
         await fixture

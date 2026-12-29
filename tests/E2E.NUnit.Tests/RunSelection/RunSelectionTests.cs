@@ -197,6 +197,33 @@ public sealed class RunSelectionTests
         }
     }
 
+    [Test]
+    public void Titles_the_setup_test_of_a_generic_class_as_NUnit_does()
+    {
+        var reported = NestedRun.Run(nameof(LeftOutGenericFixture<>.Is_reported_by_its_generic_class));
+
+        Assert.That(
+            E2E.NUnit.RunSelection.FixtureNameOf(typeof(LeftOutGenericFixture<int>))
+                + "."
+                + nameof(LeftOutGenericFixture<>.Is_reported_by_its_generic_class),
+            Is.EqualTo(reported.FullName)
+        );
+    }
+
+    [Test]
+    public void Keeps_apart_the_serial_groups_of_the_types_a_generic_class_is_closed_with()
+    {
+        var file = E2EFixture.TestFileOf(typeof(LeftOutGenericFixture<int>))!;
+
+        Assert.That(E2EFixture.TestFileOf(typeof(LeftOutGenericFixture<string>)), Is.EqualTo(file));
+        Assert.That(
+            AttemptReport.SerialIdOf(file, E2EFixture.TypeArgumentsOf(typeof(LeftOutGenericFixture<int>))),
+            Is.Not.EqualTo(
+                AttemptReport.SerialIdOf(file, E2EFixture.TypeArgumentsOf(typeof(LeftOutGenericFixture<string>)))
+            )
+        );
+    }
+
     private sealed class LeaveEverythingOut(string root) : E2ERunFixture
     {
         private sealed class All : ITestFilter

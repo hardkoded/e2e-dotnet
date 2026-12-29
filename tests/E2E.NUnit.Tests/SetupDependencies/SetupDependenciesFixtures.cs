@@ -93,6 +93,25 @@ public sealed class GenericSetupFixture<T> : SessionFixtureBase
     }
 }
 
+/// <summary>A setup test in a class closed with two types, so neither says which one saves the session.</summary>
+[Explicit("Run by SetupDependenciesTests")]
+[TestFixture(typeof(int))]
+[TestFixture(typeof(string))]
+public sealed class TwiceClosedSetupFixture<T> : SessionFixtureBase
+{
+    [E2ESetup("save the twice closed session", Saves = ["twice-closed"])]
+    public Task SaveTwiceClosedSession() => SaveSessionAsync("twice-closed");
+}
+
+/// <summary>The consumer of <see cref="TwiceClosedSetupFixture{T}"/>.</summary>
+[Explicit("Run by SetupDependenciesTests")]
+public sealed class TwiceClosedConsumerFixture : SessionFixtureBase
+{
+    [Test]
+    [E2ESession("twice-closed")]
+    public Task Consumes_the_twice_closed_session() => Task.CompletedTask;
+}
+
 /// <summary>The consumer of <see cref="GenericSetupFixture{T}"/>.</summary>
 [Explicit("Run by SetupDependenciesTests")]
 public sealed class GenericConsumerFixture : SessionFixtureBase

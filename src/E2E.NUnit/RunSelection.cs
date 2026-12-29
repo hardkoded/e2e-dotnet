@@ -199,21 +199,29 @@ internal static class RunSelection
         return found;
     }
 
-    /// <summary>The type NUnit closes the generic class <paramref name="definition"/> with for a fixture it builds with no arguments.</summary>
-    public static Type? CloseGeneric(Type definition) =>
-        ConstructionsOf(definition).FirstOrDefault(each => each.Arguments.Length == 0)?.Fixture;
+    /// <summary>The types NUnit closes the generic class <paramref name="definition"/> with.</summary>
+    public static IReadOnlyList<Type> CloseGeneric(Type definition) =>
+        [.. ConstructionsOf(definition).Select(each => each.Fixture).Distinct()];
+
+    /// <summary>The full name NUnit gives the fixture it builds of <paramref name="fixture"/>, a closed generic class, with no arguments.</summary>
+    public static string? FixtureNameOf(Type fixture) =>
+        SuitesOf(fixture.GetGenericTypeDefinition())
+            .FirstOrDefault(suite => suite.TypeInfo!.Type == fixture && suite.Arguments.Length == 0)
+            ?.FullName;
 
     // Each fixture NUnit builds of the class, from [TestFixture(...)] and [TestFixtureSource], which NUnit's own builders read, so a
     // generic class comes closed; an ignored or explicit one runs no test here. No test case is built, so no [TestCaseSource] runs again.
     private static IEnumerable<FixtureConstruction> ConstructionsOf(Type type) =>
+        SuitesOf(type).Select(suite => new FixtureConstruction(suite.TypeInfo!.Type, suite.Arguments));
+
+    private static IEnumerable<TestSuite> SuitesOf(Type type) =>
         FixtureBuildersOf(type)
             .SelectMany(builder => builder.BuildFrom(new TypeWrapper(type), NoTestCases.Instance))
             // A source's fixtures come inside one suite for them all.
             .SelectMany(suite => suite is ParameterizedFixtureSuite source ? source.Tests.Cast<TestSuite>() : [suite])
             .Where(suite =>
                 suite.RunState == RunState.Runnable || (suite.RunState == RunState.Explicit && IsExplicit(type))
-            )
-            .Select(suite => new FixtureConstruction(suite.TypeInfo!.Type, suite.Arguments));
+            );
 
     // As NUnit's DefaultSuiteBuilder: the attributes of the nearest class that has any, so a base class's do not add to a derived one's.
     private static IEnumerable<IFixtureBuilder2> FixtureBuildersOf(Type type)
