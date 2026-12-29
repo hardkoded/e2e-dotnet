@@ -110,6 +110,11 @@ public sealed class LifecycleTests
         var session = await second.Boot("ios", 1, Harness.BindingOf(prepared, 1));
         Assert.Equal([Harness.SessionFor("ios", 1, prefix: "qa")], second.Sessions);
         JsonAssert.Args("""{"platform":"ios","udid":"U-17P"}""", second.Fake.LastArgs(DeviceMethods.DevicesBoot));
+        await session.RestartAsync(CancellationToken.None);
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","udid":"U-17P","relaunch":true}""",
+            second.Fake.LastArgs(DeviceMethods.AppsOpen)
+        );
         await session.DisposeAsync();
     }
 

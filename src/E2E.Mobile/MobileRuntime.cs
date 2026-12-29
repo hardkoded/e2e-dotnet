@@ -49,7 +49,7 @@ internal sealed record MobileStartInfo
     /// <summary>The directory the worker keeps its storage cleanup receipts in, shared by the workers of a run and by a replacement worker. Upstream's <c>MobileResource.receiptDir</c>. Default: the one <c>prepare</c> made, else one of the worker's own.</summary>
     public string? ReceiptDir { get; init; }
 
-    /// <summary>The run's environment, the same prepare saw; the worker reads it for <c>E2E_DEVICE</c> and provider options, never the process environment.</summary>
+    /// <summary>The environment the worker reads <c>E2E_DEVICE</c> and provider options from: the process environment with the run's variables over it.</summary>
     public IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 
     public Action<string> Log { get; init; } = static _ => { };

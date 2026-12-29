@@ -170,6 +170,26 @@ public sealed class DeviceProviderTests
     ) => Harness.Create(options => options with { Provider = provider }, pinned, app);
 
     [Fact]
+    public void A_printed_worker_resource_leaves_out_the_daemon_token_and_client_configuration()
+    {
+        var resource = new MobileResource
+        {
+            RunId = "run",
+            TargetName = "ios",
+            Binding = new SlotBinding
+            {
+                Daemon = new DeviceDaemon("https://daemon.example", "daemon-token"),
+                Client = new JsonObject { ["leaseId"] = "client-secret" },
+            },
+        };
+
+        var printed = resource.ToString();
+
+        Assert.DoesNotContain("daemon-token", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("client-secret", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_a_provider_without_a_name()
     {
         var error = Assert.Throws<ConfigurationException>(() =>

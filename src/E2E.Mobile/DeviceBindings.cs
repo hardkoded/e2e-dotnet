@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace E2E.Mobile;
@@ -43,6 +45,16 @@ public sealed record MobileResource
 
     /// <summary>.NET-only: the worker slot, the index of this worker's device among those <c>Prepare</c> bound.</summary>
     public int WorkerSlot { get; init; }
+
+    // .NET-only: a record prints its members, and the binding holds the daemon's token and client configuration.
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append(
+            CultureInfo.InvariantCulture,
+            $"RunId = {RunId}, TargetName = {TargetName}, Session = {Session}, WorkerSlot = {WorkerSlot}"
+        );
+        return true;
+    }
 }
 
 /// <summary>An agent-device daemon other than the local one.</summary>
