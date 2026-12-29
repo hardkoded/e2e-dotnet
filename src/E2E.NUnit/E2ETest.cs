@@ -208,7 +208,7 @@ public abstract partial class E2ETest : E2EFixture
         _bodyThrew = false;
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
-        if (RunSelection.ReasonFor(GetType(), current.Test.MethodName) is { } leftOut)
+        if (RunSelection.ReasonFor(GetType(), current.Test.MethodName, () => DeclaredTarget.Name) is { } leftOut)
         {
             Assert.Ignore(leftOut);
         }

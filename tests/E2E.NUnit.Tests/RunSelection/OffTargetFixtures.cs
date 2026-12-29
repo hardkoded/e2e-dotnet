@@ -44,6 +44,23 @@ internal static class OffTargetResults
         _ => null
     );
 
+    /// <summary>The two targets with the output directory that holds the fixture's report, so <c>--last-failed</c> reads it.</summary>
+    public static E2EConfig ReadingFrom(Type fixture) =>
+        E2EConfig.Parse(
+            $$"""
+            {
+              "cache": { "mode": "off" },
+              "output": "{{fixture.Name}}",
+              "targets": [
+                { "name": "web", "platform": "web", "app": { "url": "https://web.test" } },
+                { "name": "other", "platform": "web", "app": { "url": "https://other.test" } }
+              ]
+            }
+            """,
+            Root,
+            _ => null
+        );
+
     public static string Of(Type fixture) => Path.Combine(Root, fixture.Name, "results");
 
     public static string ReportOf(Type fixture) => Path.Combine(Root, fixture.Name, "report.json");
@@ -290,6 +307,28 @@ public sealed class FixmeTargetFixture(string target) : E2ETest
     [Test]
     [Fixme]
     public void Not_ready() => throw new InvalidOperationException("must never run");
+}
+
+// A fixture NUnit builds once per target, whose test passes on web and fails on the other.
+[Explicit("Run by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("other")]
+public sealed class PartlyLeftOutFixture(string target) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => target;
+
+    protected override string? ResultsDirectory => OffTargetResults.Of(GetType());
+
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        DocumentEngine.Create(new DocumentWorld()) with
+        {
+            Platform = "web",
+        };
+
+    [Test]
+    public void Passes_on_web_only() => Assert.That(TargetName, Is.EqualTo("web"));
 }
 
 // No [Test] on the member: e2e mcp's collection reads every test of the assembly, and would refuse the run for this one.
