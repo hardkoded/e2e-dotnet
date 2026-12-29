@@ -49,6 +49,11 @@ session from a shell without an MCP client. Differences from the TypeScript
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
+A breaking engine change: `MobilePrepareResult` carries `Resources` — each a
+`MobileResource` with its `Binding`, `Session`, and `ReceiptDir` — in place of
+the old `Env` dictionary. See [references/mobile.md](references/mobile.md),
+"Choosing a device".
+
 References keep the rules and point to the docs for full API tables. A
 pointer such as `Full reference: docs/reference/cli.mdx.` names a page of the
 docs site: it is `docs-site/src/content/docs/reference/cli.mdx` in the
