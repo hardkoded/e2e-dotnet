@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using E2E.Electron.Cdp;
 using E2E.Electron.InPage;
 using E2E.Engine;
+using E2E.Internal;
 using CdpSession = E2E.Electron.Cdp.Session;
 
 namespace E2E.Electron;
@@ -264,6 +265,12 @@ internal class DevTools
     private static readonly JsonSerializerOptions s_wire = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    // The page's answer may hold a lone surrogate, which only this read takes.
+    private static readonly JsonSerializerOptions s_read = new(s_wire)
+    {
+        Converters = { new LoneSurrogateStringConverter() },
     };
 
     /// <summary>
@@ -709,7 +716,7 @@ internal class DevTools
             throw ElectronErrors.Stale("the window answered no read");
         }
 
-        var answer = Transfer.DecodeJsonTransfer<PageRead>(value, s_wire);
+        var answer = Transfer.DecodeJsonTransfer<PageRead>(value, s_read);
         return answer ?? throw ElectronErrors.Stale("the window answered no read");
     }
 

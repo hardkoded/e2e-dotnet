@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Internal;
 using Codec = global::E2E.Engine.Transfer;
 
 namespace E2E.Tests.Transfer;
@@ -18,7 +19,7 @@ public sealed class DecodeJsonTransferTests
             { "emoji", """{"name":"🙂👍🏽 flags 🇵🇱"}""", "🙂👍🏽 flags 🇵🇱" },
             { "CJK", """{"name":"日本語のテキスト 中文 한국어"}""", "日本語のテキスト 中文 한국어" },
             { "escapes", """{"name":"a \"quoted\" \\ back\nslash\t\u0000"}""", "a \"quoted\" \\ back\nslash\t\0" },
-            { "a lone surrogate", """{"name":"\ud800 alone"}""", null }, // System.Text.Json cannot read a lone surrogate as a string: the raw text stands for it.
+            { "a lone surrogate", """{"name":"\ud800 alone"}""", null }, // null: xunit would carry the lone surrogate as U+FFFD.
         };
 
     [Theory]
@@ -29,11 +30,14 @@ public sealed class DecodeJsonTransferTests
         var decoded = Codec.DecodeJsonTransfer<JsonElement>(TransferValues.BrowserEncoded(json));
         using var original = JsonDocument.Parse(json);
         Assert.Equal(original.RootElement.GetRawText(), decoded.GetRawText());
-        if (name is not null)
-        {
-            Assert.Equal(name, decoded.GetProperty("name").GetString());
-        }
+        var typed = Codec.DecodeJsonTransfer<Named>(
+            TransferValues.BrowserEncoded(json),
+            JsonDefaults.ObservationOptions
+        );
+        Assert.Equal(name ?? "\ud800 alone", typed!.Name);
     }
+
+    private sealed record Named(string Name);
 
     [Fact]
     public void Parses_JSON_text()
