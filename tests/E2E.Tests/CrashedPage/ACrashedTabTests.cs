@@ -72,19 +72,134 @@ public sealed class ACrashedTabTests
         Assert.Contains("the page crashed", failure.Message, StringComparison.Ordinal);
     }
 
-    private static Task<TinySite> StartSiteAsync() =>
+    // .NET-only: the port rebuilds the history on the page that replaces the crashed one, where upstream's CDP page keeps it.
+    [Fact]
+    public async Task Recovers_it_with_back_and_forward_and_keeps_its_history()
+    {
+        var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var site = await StartSiteAsync(requests);
+        await using var session = await StartAsync(site.Url);
+        var browser = (IBrowserSession)session;
+        await session.OpenAsync("/analytics", CancellationToken.None);
+        await session.OpenAsync("/tickets", CancellationToken.None);
+        await browser.EvaluateAsync("history.pushState(null, '', '/pushed')", null, false, CancellationToken.None);
+        // A second entry with the URL of the one before it.
+        await browser.EvaluateAsync("history.pushState(null, '')", null, false, CancellationToken.None);
+        await session.OpenAsync("/reports#first", CancellationToken.None);
+        await session.OpenAsync("/reports#second", CancellationToken.None);
+        await session.OpenAsync("/settings", CancellationToken.None);
+        await browser.BackAsync(CancellationToken.None);
+
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        requests.Clear();
+        var seen = browser.WaitForRequestAsync(
+            request => Task.FromResult(request.Url.EndsWith("/analytics", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(3),
+            CancellationToken.None
+        );
+        await browser.BackAsync(CancellationToken.None);
+        await AssertShownAsync(session, "/reports#first", "Reports");
+        // The entries the move does not land on are restored without asking the app, and without a request the test sees.
+        Assert.DoesNotContain("/analytics", requests);
+        Assert.IsType<EngineException>(await Record.ExceptionAsync(() => seen));
+
+        // Between two fragments of one document, where a move requests nothing.
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        await browser.ForwardAsync(CancellationToken.None);
+        await AssertShownAsync(session, "/reports#second", "Reports");
+
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        await browser.ForwardAsync(CancellationToken.None);
+        await AssertShownAsync(session, "/settings", "Settings");
+
+        // A reload keeps the history too, down to the about:blank the tab started on.
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        await browser.ReloadAsync(CancellationToken.None);
+        await AssertShownAsync(session, "/settings", "Settings");
+        string[] earlier = ["/reports#second", "/reports#first", "/pushed", "/pushed", "/tickets", "/analytics"];
+        foreach (var path in earlier)
+        {
+            await browser.BackAsync(CancellationToken.None);
+            Assert.Equal(site.Url.TrimEnd('/') + path, await UrlAsync(session));
+        }
+
+        await browser.BackAsync(CancellationToken.None);
+        Assert.Equal("about:blank", await UrlAsync(session));
+    }
+
+    // .NET-only, as above.
+    [Fact]
+    public async Task Keeps_the_history_of_a_tab_the_app_opened()
+    {
+        using var site = await StartSiteAsync();
+        await using var session = await StartAsync(site.Url);
+        var browser = (IBrowserSession)session;
+        await session.OpenAsync("/analytics", CancellationToken.None);
+        var popup = await browser.WaitForPopupAsync(
+            () => browser.EvaluateAsync("window.open('/tickets') && null", null, false, CancellationToken.None),
+            Call,
+            CancellationToken.None
+        );
+        await browser.ActivateTabAsync(popup, CancellationToken.None);
+        await session.OpenAsync("/reports", CancellationToken.None);
+
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        await browser.BackAsync(CancellationToken.None);
+        await AssertShownAsync(session, "/tickets", "Tickets");
+
+        var failure = Assert.IsType<EngineException>(
+            await Record.ExceptionAsync(() => browser.BackAsync(CancellationToken.None))
+        );
+        Assert.Equal(EngineErrorCodes.NotActionable, failure.Code);
+    }
+
+    // .NET-only, as above.
+    [Fact]
+    public async Task Fails_a_move_with_no_page_to_go_to_and_stays_crashed()
+    {
+        using var site = await StartSiteAsync();
+        await using var session = await StartAsync(site.Url);
+        var page = await OpenAsync(session, "/analytics");
+        await CrashAsync(page);
+
+        var failure = Assert.IsType<EngineException>(
+            await Record.ExceptionAsync(() => ((IBrowserSession)session).ForwardAsync(CancellationToken.None))
+        );
+        Assert.Equal(EngineErrorCodes.NotActionable, failure.Code);
+        Assert.Contains("the tab has no page to go forward to", failure.Message, StringComparison.Ordinal);
+        AssertCrashed(
+            await Record.ExceptionAsync(() => ((IBrowserSession)session).GetTitleAsync(CancellationToken.None))
+        );
+    }
+
+    private static Task<string> UrlAsync(IEngineSession session) =>
+        ((IBrowserSession)session).GetUrlAsync(CancellationToken.None);
+
+    private static async Task AssertShownAsync(IEngineSession session, string path, string heading)
+    {
+        Assert.EndsWith(path, await UrlAsync(session), StringComparison.Ordinal);
+        Assert.Single(await LocateAsync(session, "heading", heading));
+    }
+
+    private static Task<TinySite> StartSiteAsync(
+        System.Collections.Concurrent.ConcurrentQueue<string>? requests = null
+    ) =>
         TinySite.StartAsync(context =>
-            TinySite.RespondAsync(
+        {
+            requests?.Enqueue(context.Request.Url!.AbsolutePath);
+            return TinySite.RespondAsync(
                 context,
                 context.Request.Url!.AbsolutePath switch
                 {
                     "/analytics" =>
                         "<!doctype html><title>Analytics</title><h1>Analytics</h1><button onclick=\"while (true) {}\">Export everything</button>",
                     "/tickets" => "<!doctype html><title>Tickets</title><h1>Tickets</h1>",
+                    "/reports" => "<!doctype html><title>Reports</title><h1>Reports</h1>",
+                    "/settings" => "<!doctype html><title>Settings</title><h1>Settings</h1>",
                     _ => "<!doctype html>",
                 }
-            )
-        );
+            );
+        });
 
     private static Task<IEngineSession> StartAsync(string baseUrl) =>
         new WebEngineAdapter(headless: true).StartAsync(

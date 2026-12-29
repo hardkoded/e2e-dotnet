@@ -195,6 +195,11 @@ internal static partial class Network
         context.Request += (_, request) => requestStarts.AddOrUpdate(request, time.GetUtcNow());
         context.RequestFailed += (_, request) =>
         {
+            if (Silenced(request))
+            {
+                return;
+            }
+
             failed.AddOrUpdate(request, request);
             trace.Failed(
                 request,
@@ -202,10 +207,21 @@ internal static partial class Network
                 new RequestFacts(request.Method, request.Url, request.ResourceType)
             );
         };
-        context.RequestFinished += (_, request) => trace.Finished(request);
+        context.RequestFinished += (_, request) =>
+        {
+            if (!Silenced(request))
+            {
+                trace.Finished(request);
+            }
+        };
         context.Response += (_, response) =>
         {
             var request = response.Request;
+            if (Silenced(request))
+            {
+                return;
+            }
+
             trace.Response(
                 request,
                 new ResponseFacts(
@@ -241,6 +257,11 @@ internal static partial class Network
     /// </summary>
     public static bool OfPage(IRequest request)
     {
+        if (Silenced(request))
+        {
+            return false;
+        }
+
         if (request.IsNavigationRequest)
         {
             return true;
@@ -258,6 +279,18 @@ internal static partial class Network
             return false;
         }
     }
+
+    // Pages whose requests are the engine's own, such as the ones that restore a crashed tab's history (.NET-only).
+    private static readonly ConditionalWeakTable<IPage, object> s_silenced = new();
+
+    /// <summary>Leaves <paramref name="page"/>'s requests out of the tab's network events until <see cref="Unsilence"/>.</summary>
+    public static void Silence(IPage page) => s_silenced.AddOrUpdate(page, new object());
+
+    /// <summary>Ends <see cref="Silence"/>.</summary>
+    public static void Unsilence(IPage page) => s_silenced.Remove(page);
+
+    private static bool Silenced(IRequest request) =>
+        PageOf(request) is { } page && s_silenced.TryGetValue(page, out _);
 
     private static IPage? PageOf(IRequest request)
     {
