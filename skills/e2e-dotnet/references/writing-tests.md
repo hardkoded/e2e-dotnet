@@ -521,6 +521,8 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `TextContentAsync`, `InputValueAsync`, `GetAttributeAsync`, `IsEnabledAsync`,
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
+On web, an `<input>` of type `submit`, `button`, or `reset` reads its `value`,
+the caption it shows, as its text.
 On web, as in Playwright, the box of a stroked SVG shape includes its stroke, so
 a horizontal `<line>` with `stroke-width="12"` is 12 pixels tall.
 An attribute name matches in any letter case, as in a page:

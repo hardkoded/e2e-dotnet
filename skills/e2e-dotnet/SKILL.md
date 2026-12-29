@@ -43,6 +43,7 @@ session from a shell without an MCP client. Differences from the TypeScript
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |
 | Driving a browser, device, or Mac app from plain code, or from a test runner with no adapter (`Launch`) | `host` | [references/host.md](references/host.md) |
 | Testing an iOS or Android app (`MobileEngine`, `Device` context members, `MobileContext`, hosted devices; parallel `MobileAppTest` fixtures on `MobileOptions.Devices` lease one device each and swap a held device for the next free pool entry) | `mobile` | [references/mobile.md](references/mobile.md) |
+| Testing an iOS or Android app with the experimental managed engine (`E2E.MobileExperimental`, `E2E.MobileExperimental.NUnit`/`.XUnit.V3`/`.TUnit` `MobileAppTest`; no daemon, no Rust) | `mobile` (Mobile experimental section) | [references/mobile.md](references/mobile.md#mobile-experimental-e2emobileexperimental) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
@@ -64,7 +65,10 @@ judgments), `features/project-tools`, `features/custom-executors`,
 Writing your own engine (`reference/engine`): a session is built over the
 `EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes
 that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
-with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
+with `EngineHandleBridge.ToSessionHandle`. A target or a launch refuses an
+engine whose `Name`, `Version`, or `Platform` is blank, or whose `AppIdentity` is
+null (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch).
+`EngineArtifacts.Screenshot` returns
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
@@ -327,7 +331,8 @@ of either cancels the other, is a run error, and no test runs.
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
-  its todo in its arrange block.
+  its todo in its arrange block. The exception is a state held between a
+  desktop `Mouse.DownAsync()` and `Mouse.UpAsync()`, such as a drag preview.
 - **Test isolation:** each test owns its starting state. Clean up shared
   server data in the framework's teardown, never at the end of a test body,
   and never chain tests across shared state.

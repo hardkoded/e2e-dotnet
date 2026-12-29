@@ -109,6 +109,62 @@ public sealed record Envelope<T>
 /// <summary>The window a point was taken in, which must still take a click at it. Port of upstream's <c>PointerTarget</c>.</summary>
 public sealed record PointerTarget(int Pid, string WindowId, bool Sheet, string? SheetId = null, bool? Content = null);
 
+/// <summary>The options of <see cref="IDesktopDriver.MouseMoveAsync"/>. Upstream's <c>MouseMoveOptions</c>.</summary>
+public sealed record MouseMoveRequest
+{
+    public double X { get; init; }
+
+    public double Y { get; init; }
+
+    /// <summary>Pointer events along the path from the last point to the destination; null is one, or interpolated steps while a button is held.</summary>
+    public int? Steps { get; init; }
+
+    /// <summary>Names the session holding the pointer (an id from <see cref="IDesktopDriver.InputId"/>), so held buttons send drag events and <see cref="IDesktopDriver.ReleasePointerAsync"/> releases them.</summary>
+    public uint PointerHolder { get; init; }
+
+    /// <summary>Names the move, so <see cref="IDesktopDriver.CancelInput"/> can stop it before it sends input.</summary>
+    public uint? InputId { get; init; }
+
+    public int TimeoutMs { get; init; }
+
+    public PointerTarget? Target { get; init; }
+}
+
+/// <summary>The options of <see cref="IDesktopDriver.MouseDownAsync"/>. Upstream's <c>MouseDownOptions</c>.</summary>
+public sealed record MouseDownRequest
+{
+    public double X { get; init; }
+
+    public double Y { get; init; }
+
+    /// <summary><c>left</c>, <c>right</c>, or <c>middle</c>.</summary>
+    public required string Button { get; init; }
+
+    public uint PointerHolder { get; init; }
+
+    public uint? InputId { get; init; }
+
+    public int TimeoutMs { get; init; }
+
+    public PointerTarget? Target { get; init; }
+}
+
+/// <summary>The options of <see cref="IDesktopDriver.MouseUpAsync"/>. Upstream's <c>MouseUpOptions</c>.</summary>
+public sealed record MouseUpRequest
+{
+    /// <summary><c>left</c>, <c>right</c>, or <c>middle</c>.</summary>
+    public required string Button { get; init; }
+
+    public uint PointerHolder { get; init; }
+
+    public uint? InputId { get; init; }
+
+    public int TimeoutMs { get; init; }
+}
+
+/// <summary>What <see cref="IDesktopDriver.ReleasePointerAsync"/> answers: how many buttons were released.</summary>
+public sealed record ReleasedPointer(int Released);
+
 /// <summary>One window of a process, as <c>listWindows</c> answers. Port of upstream's <c>RawWindow</c>.</summary>
 public sealed record RawWindow
 {
@@ -433,6 +489,18 @@ public interface IDesktopDriver
         int? timeoutMs = null,
         PointerTarget? target = null
     );
+
+    /// <summary>Moves the real pointer, sending drag events while the request's holder has a button down. Upstream's <c>mouseMove</c>.</summary>
+    Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request);
+
+    /// <summary>Presses a physical button down at a point without releasing it. Upstream's <c>mouseDown</c>.</summary>
+    Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request);
+
+    /// <summary>Releases a button the request's holder has down, at its last point (Windows releases where the pointer is, as upstream does); one it does not hold is left alone. Upstream's <c>mouseUp</c>.</summary>
+    Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request);
+
+    /// <summary>Releases every button <paramref name="holder"/> still has down and forgets its pointer state. Upstream's <c>releasePointer</c>.</summary>
+    Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder);
 
     Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request);
 

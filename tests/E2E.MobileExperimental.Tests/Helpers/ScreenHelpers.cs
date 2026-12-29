@@ -52,12 +52,72 @@ internal sealed record Node(string Role)
     public bool HintShowing { get; init; }
 
     public bool OnKeyboard { get; init; }
+
+    public bool Scrollable { get; init; }
+
+    public bool HiddenAbove { get; init; }
+
+    public bool HiddenBelow { get; init; }
+
+    public IReadOnlyList<string>? Actions { get; init; }
+
+    public uint? ViewId { get; init; }
+
+    public string? WindowId { get; init; }
+
+    public string? WindowTitle { get; init; }
+
+    public string? AppName { get; init; }
+}
+
+/// <summary>Upstream's <c>ScreenFixture</c>: a snapshot fixture with everything but its nodes left out.</summary>
+internal sealed record ScreenFixture
+{
+    public required IReadOnlyList<Node> Nodes { get; init; }
+
+    public ViewportSize? Viewport { get; init; }
+
+    public KeyboardInfo? Keyboard { get; init; }
+
+    public string? AppName { get; init; }
+
+    public string? AppBundleId { get; init; }
+
+    public bool? Truncated { get; init; }
+
+    public IReadOnlyList<string>? Warnings { get; init; }
+
+    public double? CaptureMs { get; init; }
+
+    public double? Scale { get; init; }
+
+    public CoordinateUnit? Unit { get; init; }
+
+    public Orientation? Orientation { get; init; }
 }
 
 /// <summary>Upstream's <c>tests/helpers/screens.ts</c>.</summary>
 internal static class ScreenHelpers
 {
     public const string AndroidAppPackage = "dev.e2e.examples.maui";
+
+    public const string SettingsId = "com.apple.Preferences";
+
+    public static ScreenFixture SettingsSnapshot =>
+        new()
+        {
+            Nodes = SettingsNodes,
+            AppName = "Settings",
+            AppBundleId = SettingsId,
+        };
+
+    public static ScreenFixture AndroidIdSnapshot =>
+        new()
+        {
+            Nodes = AndroidIdNodes,
+            AppName = "with-maui",
+            AppBundleId = AndroidAppPackage,
+        };
 
     public static ViewportSize Phone { get; } = new(390, 844);
 
@@ -208,7 +268,6 @@ internal static class ScreenHelpers
                         Placeholder = fixture.Placeholder,
                         Rect = rect,
                         Enabled = enabled,
-                        Selected = fixture.Selected,
                         Checked = fixture.Checked,
                         Focused = fixture.Focused,
                         Secure = fixture.Secure,
@@ -219,6 +278,15 @@ internal static class ScreenHelpers
                         Invisible = fixture.Invisible,
                         BundleId = fixture.BundleId,
                         OnKeyboard = fixture.OnKeyboard,
+                        Scrollable = fixture.Scrollable,
+                        HiddenAbove = fixture.HiddenAbove,
+                        HiddenBelow = fixture.HiddenBelow,
+                        Actions = fixture.Actions ?? [],
+                        ViewId = fixture.ViewId,
+                        WindowId = fixture.WindowId,
+                        WindowTitle = fixture.WindowTitle,
+                        AppName = fixture.AppName,
+                        Selected = fixture.Selected,
                     };
                 }
             ),
@@ -239,6 +307,57 @@ internal static class ScreenHelpers
             viewport ?? Phone,
             keyboard
         );
+    }
+
+    /// <summary>Upstream's <c>placed</c>: gives a fixture without a rect the layout its depth implies.</summary>
+    private static IReadOnlyList<Node> Placed(IReadOnlyList<Node> fixtures, ViewportSize viewport)
+    {
+        var placed = new List<Node>(fixtures.Count);
+        for (var index = 0; index < fixtures.Count; index++)
+        {
+            var fixture = fixtures[index];
+            placed.Add(
+                fixture.Rect is not null
+                    ? fixture
+                    : fixture with
+                    {
+                        Rect =
+                            (fixture.Depth ?? 0) == 0
+                                ? new Rect(0, 0, viewport.Width, viewport.Height)
+                                : new Rect(0, index * 40, viewport.Width, 40),
+                    }
+            );
+        }
+
+        return placed;
+    }
+
+    /// <summary>Upstream's <c>screenOf</c>: a raw snapshot from a screen fixture.</summary>
+    public static RawSnapshot ScreenOf(
+        ScreenFixture fixture,
+        Platform platform = Platform.Ios,
+        CoordinateUnit? unit = null,
+        double? scale = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(fixture);
+        var viewport = fixture.Viewport ?? Phone;
+        var resolvedUnit = fixture.Unit ?? unit ?? (platform == Platform.Ios ? CoordinateUnit.Pt : CoordinateUnit.Dp);
+        var resolvedScale = fixture.Scale ?? scale ?? (platform == Platform.Ios ? 3 : 2.625);
+        return new RawSnapshot
+        {
+            Nodes = RawNodes(Placed(fixture.Nodes, viewport), viewport),
+            Viewport = viewport,
+            Scale = resolvedScale,
+            Unit = resolvedUnit,
+            Orientation = fixture.Orientation ?? Orientation.Portrait,
+            AppName = fixture.AppName,
+            AppBundleId = fixture.AppBundleId,
+            Keyboard = fixture.Keyboard ?? new KeyboardInfo.Absent(),
+            Truncated = fixture.Truncated ?? false,
+            Warnings = fixture.Warnings ?? [],
+            CaptureMs = fixture.CaptureMs ?? 0,
+        };
     }
 
     private static Rect Row(double y, double height = 44) => new(0, y, 390, height);

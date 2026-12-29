@@ -98,7 +98,7 @@ internal enum ElementType : ushort
 }
 
 /// <summary>An element of a tree that is a list in depth-first order. Upstream's <c>Nested</c>.</summary>
-internal interface INested
+public interface INested
 {
     uint Depth { get; }
 }

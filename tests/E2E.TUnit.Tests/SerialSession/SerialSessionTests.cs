@@ -67,6 +67,7 @@ public sealed class SerialSessionTests
             .DoesNotContain("screen.navigate");
         await Assert.That((string?)members[2]!["error"]!["message"]).Contains("the serial group fails here");
         await Assert.That((string?)members[3]!["skip"]!["cause"]).IsEqualTo("serial-predecessor-failed");
+        await Assert.That((string?)members[3]!["skip"]!["reason"]).Contains("C_fails\" failed in this group attempt");
         await Assert.That((string?)results["C_fails"]["status"]).IsEqualTo("failed");
         await Assert.That((string?)results["D_is_skipped_after_the_failure"]["status"]).IsEqualTo("skipped");
     }

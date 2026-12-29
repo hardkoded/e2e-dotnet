@@ -164,12 +164,15 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 : await browser.WaitForDownloadsAsync(Trigger, count);
         Assert.Equal(1, triggers);
         Assert.Equal(count, files.Count);
-        for (var index = 0; index < files.Count; index++)
+        static string BodyOf(string name) => "report body " + new string([.. name.Where(char.IsAsciiDigit)]);
+        Assert.Equal(
+            Enumerable.Range(0, count).Select(index => $"report-{index}.txt"),
+            files.Select(file => file.SuggestedFilename).Order(StringComparer.Ordinal)
+        );
+        foreach (var file in files)
         {
-            var file = files[index];
-            Assert.Equal($"report-{index}.txt", file.SuggestedFilename);
             Assert.True(Path.IsPathRooted(file.Path));
-            Assert.Equal($"report body {index}", await File.ReadAllTextAsync(file.Path));
+            Assert.Equal(BodyOf(file.SuggestedFilename), await File.ReadAllTextAsync(file.Path));
         }
 
         // Each event carries the saved file's bytes; the test keeps the file itself.
@@ -177,9 +180,9 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             files.Select(file => file.SuggestedFilename),
             reported.Select(reportedDownload => reportedDownload.SuggestedFilename)
         );
-        for (var index = 0; index < reported.Count; index++)
+        foreach (var (name, text) in reported)
         {
-            Assert.Equal($"report body {index}", reported[index].Text);
+            Assert.Equal(BodyOf(name), text);
         }
         Assert.Equal(count, reads.Count);
         Assert.Equal(

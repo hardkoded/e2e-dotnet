@@ -116,6 +116,33 @@ internal sealed partial class DesktopSurface
     /// <summary>Names this engine to the driver's clipboard keeper: a Copy or Cut it presses saves the user's clipboard, and <see cref="ReleaseClipboardAsync"/> puts it back. Upstream's <c>clipboardHolder</c>.</summary>
     private uint? _clipboardHolder;
 
+    /// <summary>Serializes everything that moves or presses the real pointer. Upstream's <c>pointerQueue</c>.</summary>
+    private readonly LifecycleQueue _pointerQueue = new();
+
+    /// <summary>How many closes or restarts of the app are releasing the pointer and have not settled. Upstream's <c>closingApp</c>.</summary>
+    private int _closingApp;
+
+    /// <summary>Names the holder of the pointer to the driver, renewed once its state is given up. Upstream's <c>pointerHolder</c>.</summary>
+    private uint? _pointerHolder;
+
+    /// <summary>Whether the current holder sent mouse input the driver keeps state for. Upstream's <c>pointerUsed</c>.</summary>
+    private bool _pointerUsed;
+
+    /// <summary>Holders whose buttons may still be down, to release before more input. Upstream's <c>pendingHeldHolders</c>.</summary>
+    private readonly List<uint> _pendingHeldHolders = [];
+
+    /// <summary>Holders with no button down whose state the driver still keeps. Upstream's <c>pendingIdleHolders</c>.</summary>
+    private readonly List<uint> _pendingIdleHolders = [];
+
+    /// <summary>Where the last <c>screen.mouse.move</c> left the pointer; null after anything else moved it. Upstream's <c>pointerPosition</c>.</summary>
+    private PointerPosition? _pointerPosition;
+
+    /// <summary>The buttons held down. Upstream's <c>heldButtons</c>.</summary>
+    private readonly Dictionary<DesktopMouseButton, ButtonOwner> _heldButtons = [];
+
+    /// <summary>The buttons whose press or release may or may not have reached the app. Upstream's <c>uncertainButtons</c>.</summary>
+    private readonly Dictionary<DesktopMouseButton, ButtonOwner> _uncertainButtons = [];
+
     /// <summary><paramref name="loadDriver"/> is how the native driver is loaded; tests pass a scripted one. Upstream's <c>loadDriver</c> parameter.</summary>
     public DesktopSurface(ResolvedDesktopOptions options, string platform, Func<IDesktopDriver>? loadDriver = null)
     {
@@ -182,6 +209,7 @@ internal sealed partial class DesktopSurface
         _foreground = Options.PhysicalInput || info.Headed;
         var driver = _driver = _loadDriver();
         _clipboardHolder = driver.InputId();
+        _pointerHolder = driver.InputId();
         _appEnv = LaunchOwnership.InheritedEnv(info.Env, Platform);
         // A worker that was killed left its launch record behind, and maybe the app it launched.
         await LaunchOwnership.SweepStateDirectoriesAsync(driver).ConfigureAwait(false);
@@ -268,6 +296,7 @@ internal sealed partial class DesktopSurface
             _handle = null;
             _copied = null;
             Forget();
+            await ReleasePointerAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
             await ReleaseClipboardAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
             await _appProcess.QuitAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
         }
@@ -283,6 +312,7 @@ internal sealed partial class DesktopSurface
         var quit = false;
         try
         {
+            await ReleasePointerAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
             await ReleaseClipboardAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
             await _appProcess.QuitAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
             quit = true;
@@ -293,6 +323,8 @@ internal sealed partial class DesktopSurface
             _driver = null;
             _handle = null;
             _copied = null;
+            _pendingHeldHolders.Clear();
+            _pendingIdleHolders.Clear();
             Forget();
         }
     }
@@ -465,43 +497,55 @@ internal sealed partial class DesktopSurface
     {
         var target = _launchTarget
             ?? throw Unsupported("launching the app needs the target's app.bundleId or app.appPath");
-        if (Options.Attach)
+        Interlocked.Increment(ref _closingApp);
+        Launched launched;
+        try
         {
-            var copy = await _appProcess.AttachAsync(target, operation).ConfigureAwait(false);
-            Forget();
-            if (copy is not null)
+            await ReleasePointerAsync(operation.Signal, operation.TimeoutMs, operation.TimeoutSignal)
+                .ConfigureAwait(false);
+            if (Options.Attach)
             {
-                // The copy runs with the arguments the user started it with: a session that needs its own cannot have them, so it fails rather than drive a copy set up otherwise.
-                if (DesktopLaunchArguments.LaunchArgumentList(_app, Platform).Count > 0)
+                var copy = await _appProcess.AttachAsync(target, operation).ConfigureAwait(false);
+                Forget();
+                if (copy is not null)
                 {
-                    _appProcess.Drop();
-                    throw InvalidState(
-                        $"{(copy.App == "" ? target.Label : copy.App)} is already running (process {copy.Pid}), and desktop({{ attach: true }}) cannot give a running copy the target's launchArguments; quit the app, or remove launchArguments"
-                    );
-                }
+                    // The copy runs with the arguments the user started it with: a session that needs its own cannot have them, so it fails rather than drive a copy set up otherwise.
+                    if (DesktopLaunchArguments.LaunchArgumentList(_app, Platform).Count > 0)
+                    {
+                        _appProcess.Drop();
+                        throw InvalidState(
+                            $"{(copy.App == "" ? target.Label : copy.App)} is already running (process {copy.Pid}), and desktop({{ attach: true }}) cannot give a running copy the target's launchArguments; quit the app, or remove launchArguments"
+                        );
+                    }
 
-                _log(
-                    $"attached to the copy of {_appProcess.AppName ?? target.Label} the user already runs (process {copy.Pid}), with the user's own documents and accounts; closing the session leaves it open"
-                );
-                await ReopenAttachedAsync(copy, operation).ConfigureAwait(false);
-                await WaitReadableAsync(operation, target.Label, attached: true, []).ConfigureAwait(false);
-                return;
+                    _log(
+                        $"attached to the copy of {_appProcess.AppName ?? target.Label} the user already runs (process {copy.Pid}), with the user's own documents and accounts; closing the session leaves it open"
+                    );
+                    await ReopenAttachedAsync(copy, operation).ConfigureAwait(false);
+                    await WaitReadableAsync(operation, target.Label, attached: true, []).ConfigureAwait(false);
+                    return;
+                }
             }
+
+            launched = await _appProcess
+                .LaunchAsync(
+                    target,
+                    new LaunchSpec(
+                        DesktopLaunchArguments.LaunchArgumentList(_app, Platform),
+                        Platform == "macos",
+                        _appEnv,
+                        _foreground
+                    ),
+                    operation
+                )
+                .ConfigureAwait(false);
+            Forget();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _closingApp);
         }
 
-        var launched = await _appProcess
-            .LaunchAsync(
-                target,
-                new LaunchSpec(
-                    DesktopLaunchArguments.LaunchArgumentList(_app, Platform),
-                    Platform == "macos",
-                    _appEnv,
-                    _foreground
-                ),
-                operation
-            )
-            .ConfigureAwait(false);
-        Forget();
         // A driver built before it reported them answers without the list.
         var surface = new LaunchedSurface(
             this,
@@ -831,7 +875,23 @@ internal sealed partial class DesktopSurface
                 Unsupported(
                     $"{_appProcess.AppName ?? "the app"} is a copy the user started, which the session attached to; the engine never quits it. Ask the user to quit it"
                 ),
-            operation.TimeoutSignal
+            operation.TimeoutSignal,
+            async () =>
+            {
+                Interlocked.Increment(ref _closingApp);
+                try
+                {
+                    await ReleasePointerAsync(operation.Signal, operation.TimeoutMs, operation.TimeoutSignal)
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    Interlocked.Decrement(ref _closingApp);
+                    throw;
+                }
+
+                return () => Interlocked.Decrement(ref _closingApp);
+            }
         );
 
     /// <summary>Every binding of the screen before: after a launch or a quit, none names a control that still exists.</summary>
@@ -839,6 +899,7 @@ internal sealed partial class DesktopSurface
     {
         _opened = false;
         _points.Clear();
+        _pointerPosition = null;
         _chosenWindow = null;
         _openWindows.Reset();
         _bindings.Clear();

@@ -10,13 +10,13 @@ namespace E2E.MobileExperimental;
 /// <summary>The local device one worker slot drives.</summary>
 /// <param name="Device">The device's name.</param>
 /// <param name="DeviceId">The device's id: a simulator or iPhone's UDID, an Android serial, or an <c>apksim:</c> instance.</param>
-internal sealed record SlotBinding(string Device, string DeviceId);
+public sealed record SlotBinding(string Device, string DeviceId);
 
 /// <summary>One device a worker drives. JSON only, since a worker can start in a different process.</summary>
 /// <param name="Binding">The device.</param>
 /// <param name="Session">The session's name, made from the run and the slot.</param>
 /// <param name="ReceiptDir">Shared by replacement workers even if their temporary directories differ.</param>
-internal sealed record MobileResource(SlotBinding Binding, string Session, string? ReceiptDir = null);
+public sealed record MobileResource(SlotBinding Binding, string Session, string? ReceiptDir = null);
 
 /// <summary>Upstream's `bindings.ts`.</summary>
 internal static partial class Bindings

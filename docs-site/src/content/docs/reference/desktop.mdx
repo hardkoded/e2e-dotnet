@@ -36,7 +36,7 @@ A `DesktopTest` takes the app from `targets[0]` of `e2e.config.json`:
 | `Attach` | `bool` | `false` |
 
 - `Snapshot`: what an observation captures. `Full` includes static text, so judgments can read labels. `Interactive` keeps only the controls and the nodes that hold them. Locators read the whole window either way.
-- `PhysicalInput`: turns on the real pointer and keyboard. `App.OpenAsync()` brings the app it launches forward (a copy it [attaches](#attach) to stays where it is), keys and typing go through the real keyboard, and the engine also offers `DoubleTapAsync`, `HoverAsync`, and taps at a point.
+- `PhysicalInput`: turns on the real pointer and keyboard. `App.OpenAsync()` brings the app it launches forward (a copy it [attaches](#attach) to stays where it is), keys and typing go through the real keyboard, and the engine also offers `DoubleTapAsync`, `HoverAsync`, taps at a point, and [`screen.mouse`](#screen-mouse).
 - `Settle` and `SettleMilliseconds`: how long the engine waits after an action the agent took before the agent observes again. `Settle = false` skips the wait. A test's own steps never wait: `Expect` polls their outcome.
 - `MaxDepth`: how many levels of the accessibility tree a read walks. Raise it for an app nested deeper.
 
@@ -144,7 +144,7 @@ The engine reports these doctor checks. `e2e doctor` runs them for a `macos` tar
 
 ### The desktop context
 
-A desktop target's `Context` is a [`WindowContext`](/reference/context/) (upstream's `DesktopContext`): the app, with every window it has open as a screen. The engine adds no members to it. `context.Metadata` is a `DesktopMetadata` whose `DriverVersion` is the version of the package the native driver came from. `DesktopTest` holds the context as `WindowContext`.
+A desktop target's `Context` is a [`WindowContext`](/reference/context/) (upstream's `DesktopContext`): the app, with every window it has open as a screen. The engine adds no members to it; each screen has [`DesktopScreenMembers`](#screen-mouse). `context.Metadata` is a `DesktopMetadata` whose `DriverVersion` is the version of the package the native driver came from. `DesktopTest` holds the context as `WindowContext`.
 
 Open and quit the app with `App.OpenAsync()` and [`App.CloseAsync()`](#close). Send keys with [`Screen.Keyboard`](#screen-keyboard).
 
@@ -166,6 +166,7 @@ public async Task Quits_and_reopens()
 | `WaitForScreenAsync(trigger, options)` | `WindowScreen` |
 | `WaitForScreenAsync(matcher, options)` | `WindowScreen` |
 | [`Screen.Keyboard`](#screen-keyboard) | `PressAsync(key)` and `TypeAsync(text)` |
+| [`Screen.Members<DesktopScreenMembers>().Mouse`](#screen-mouse) | `DesktopMouse`: `MoveAsync`, `DownAsync`, `UpAsync` |
 | [`App.CloseAsync()`](#close) | nothing |
 
 `Keyboard` is on each screen. `WaitForScreenAsync` takes an `ActionOptions.Timeout` that replaces the action timeout.
@@ -245,6 +246,44 @@ On macOS, a session's Copy or Cut shortcut leaves your clipboard as it was once 
 - If the worker is killed, nothing is put back.
 - e2e keeps what it saved in memory only, and never logs or reports it.
 
+<a id="mouse"></a>
+<a id="screen-mouse"></a>
+
+#### `screen.Members<DesktopScreenMembers>().Mouse`
+
+```csharp
+var box = await Screen.GetByTestId("timeline").BoundingBoxAsync();
+var y = box!.Y + box.Height / 2;
+var mouse = Screen.Members<DesktopScreenMembers>().Mouse;
+await mouse.MoveAsync(box.X + box.Width * 0.25, y);
+await mouse.DownAsync();
+await mouse.MoveAsync(box.X + box.Width * 0.5, y);
+await Expect.That(Screen.GetByTestId("preview")).ToHaveTextAsync("50%");
+await mouse.UpAsync();
+await Expect.That(Screen.GetByTestId("committed")).ToHaveTextAsync("50%");
+```
+
+| Method | Returns |
+| --- | --- |
+| `MoveAsync(x, y, DesktopMouseMoveOptions?)` | nothing |
+| `DownAsync(DesktopMouseButtonOptions?)` | nothing |
+| `UpAsync(DesktopMouseButtonOptions?)` | nothing |
+
+- Requires `PhysicalInput`. Coordinates are in window points from the screen's top-left corner, the same coordinate space as `BoundingBoxAsync()`.
+- `MoveAsync` moves the real pointer inside the screen's window. While a button is held down, it sends drag events and interpolates points along the path by default, so AppKit and SwiftUI drag handlers update while the button stays down. Set `Steps` (from 1 to 1000) to choose the event count when moving from a previous `MoveAsync` position in the same window. The first `MoveAsync` in a session, a non-drag one onto a different window, or one after another physical pointer action, jumps directly to the point in one event.
+- `DownAsync` presses `Button` (`Left` by default, `Right`, or `Middle`) at the pointer's current position in that window without releasing it. Call `MoveAsync` on that screen first (and again after `TapAtAsync`, `DoubleTapAsync`, or `HoverAsync`).
+- `UpAsync` releases a button held on this screen (the screen that pressed it or last dragged it). A button not held on this screen does nothing.
+- A button still held when a test ends, fails, closes the app, or restarts it is released automatically, so the host mouse button does not stay stuck down.
+- While a button is held down, other physical pointer actions (`TapAtAsync`, `DoubleTapAsync`, `SecondaryTapAsync`, `HoverAsync`) fail with `ACTION_FAILED` until you call `UpAsync`.
+- Each method takes `Timeout`, which replaces the action timeout, and is a recorded step named `screen.mouse.<method>`.
+
+| Throws | When |
+| --- | --- |
+| `UNSUPPORTED_CAPABILITY` | `PhysicalInput` is `false`. |
+| `INVALID_ARGUMENT` | `x` or `y` is not a finite number, `Steps` is not from 1 to 1000, or `Button` is not a `DesktopMouseButton`. |
+| `APP_NOT_OPEN` | The app is not running. |
+| `ACTION_FAILED` | The point is outside the window, `DownAsync` runs before `MoveAsync` on that window or for a button already held down, the screen closed, or another app covers the point. |
+
 <a id="close"></a>
 
 #### `App.CloseAsync`
@@ -283,7 +322,7 @@ Without `PhysicalInput`, the app runs in the background and your mouse and keybo
 
 ### Physical input
 
-`DoubleTapAsync`, `HoverAsync`, and coordinate taps require `PhysicalInput`, which brings the app forward and uses the real pointer. Keys and typing then use the real keyboard.
+`DoubleTapAsync`, `HoverAsync`, coordinate taps, and [`screen.mouse`](#screen-mouse) require `PhysicalInput`, which brings the app forward and uses the real pointer. Keys and typing then use the real keyboard.
 
 - A click is refused when another window, of the app or any other, or a control inside the element (a row's button or text field) is under the pointer, before the move or after it.
 - A tap at a point, or a hover, is refused when another window is on top there.

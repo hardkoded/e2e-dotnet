@@ -74,6 +74,23 @@ Unprompted events on this handle: what the app did, where it went, what failed. 
 
 **Value:** [Action&lt;EngineEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EngineOpenOptions_OnTiming_"></a>
+<a id="E2E_Engine_EngineOpenOptions_OnTiming"></a>
+
+### OnTiming
+
+
+```csharp
+public Action<string, double>? OnTiming { get; init; }
+```
+
+
+Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging
+(`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineLaunchOptions.onTiming`. Keep arguments and
+app content out of phase names.
+
+**Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+
 <a id="E2E_Engine_EngineOpenOptions_Overrides_"></a>
 <a id="E2E_Engine_EngineOpenOptions_Overrides"></a>
 

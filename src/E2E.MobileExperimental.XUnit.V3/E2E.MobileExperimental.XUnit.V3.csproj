@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.MobileExperimental.XUnit.V3</RootNamespace>
+    <AssemblyName>E2E.MobileExperimental.XUnit.V3</AssemblyName>
+    <PackageId>E2E.MobileExperimental.XUnit.V3</PackageId>
+    <Description>MobileAppTest for the E2E .NET port's experimental mobile engine (E2E.MobileExperimental): a ready base class that drives an iOS simulator or Android emulator.</Description>
+    <PackageTags>e2e;testing;agent;mobile;ios;android;experimental;xunit</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../E2E.XUnit.V3/E2E.XUnit.V3.csproj" />
+    <ProjectReference Include="../E2E.MobileExperimental/E2E.MobileExperimental.csproj" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

@@ -279,18 +279,74 @@ public sealed class WindowsDriver : IDesktopDriver
         var deadline = Deadline(timeoutMs ?? 60_000);
         return Blocking(() =>
         {
-            var point = target is null
-                ? null
-                : new PointTarget(
-                    target.Pid,
-                    WindowId(target.WindowId),
-                    target.Sheet ? Sheet.Any : Sheet.None,
-                    target.Content ?? false
-                );
-            Actions.PointerAt(x, y, kind, inputId, deadline, point);
+            Actions.PointerAt(x, y, kind, inputId, deadline, ParsePointerTarget(target));
             return Nothing.Value;
         });
     }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Actions.MouseMove(
+                request.X,
+                request.Y,
+                request.Steps,
+                request.PointerHolder,
+                request.InputId,
+                deadline,
+                ParsePointerTarget(request.Target)
+            );
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Actions.MouseDown(
+                request.X,
+                request.Y,
+                request.Button,
+                request.PointerHolder,
+                request.InputId,
+                deadline,
+                ParsePointerTarget(request.Target)
+            );
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Actions.MouseUp(request.Button, request.PointerHolder, request.InputId, deadline);
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder) =>
+        Blocking(() => new ReleasedPointer(Actions.ReleasePointer(holder)));
+
+    /// <summary>The driver's own form of a <see cref="PointerTarget"/>. Rust's <c>parse_pointer_target</c>.</summary>
+    private static PointTarget? ParsePointerTarget(PointerTarget? target) =>
+        target is null
+            ? null
+            : new PointTarget(
+                target.Pid,
+                WindowId(target.WindowId),
+                target.Sheet ? Sheet.Any : Sheet.None,
+                target.Content ?? false
+            );
 
     /// <inheritdoc />
     /// <remarks>Refused on Windows: a Windows app has no menu bar of the system's, and each window draws its own menu, if any.</remarks>

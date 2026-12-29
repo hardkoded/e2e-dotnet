@@ -52,6 +52,28 @@ public sealed class RoleMappingTests
         });
     }
 
+    [Fact]
+    public async Task Treats_an_opaque_background_as_paint_whatever_its_blue_channel()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <div data-testid="red" style="width:40px;height:40px;background-color:rgb(255,0,0)"></div>
+                <div data-testid="black" style="width:40px;height:40px;background-color:rgb(0,0,0)"></div>
+                <div data-testid="green" style="width:40px;height:40px;background-color:rgb(0,128,0)"></div>
+                <div data-testid="blue" style="width:40px;height:40px;background-color:rgb(0,0,255)"></div>
+                <div data-testid="clear" style="width:40px;height:40px;background-color:rgba(255,0,0,0)"></div>
+                """
+            )
+        );
+        var nodes = ByTestId(await CaptureAsync(site.Url));
+        Assert.Equal("box", nodes["red"].Role);
+        Assert.Equal("box", nodes["black"].Role);
+        Assert.Equal("box", nodes["green"].Role);
+        Assert.Equal("box", nodes["blue"].Role);
+        Assert.Null(nodes.GetValueOrDefault("clear")?.Role);
+    }
+
     [Theory]
     [InlineData("open")]
     [InlineData("closed")]

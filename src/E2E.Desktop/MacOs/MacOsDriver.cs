@@ -308,21 +308,79 @@ public sealed class MacOsDriver : IDesktopDriver
         var deadline = Deadline(timeoutMs ?? 60_000);
         return Blocking(() =>
         {
-            MacOs.PointTarget? point = null;
-            if (target is not null)
-            {
-                Sheet sheet = (target.Sheet, target.SheetId) switch
-                {
-                    (false, _) => new Sheet.None(),
-                    (true, { } key) => new Sheet.Key(key),
-                    (true, null) => new Sheet.Unnamed(),
-                };
-                point = new MacOs.PointTarget(target.Pid, WindowId(target.WindowId), sheet, target.Content ?? false);
-            }
-
-            Actions.PointerAt(x, y, kind, inputId, deadline, point);
+            Actions.PointerAt(x, y, kind, inputId, deadline, ParsePointerTarget(target));
             return Nothing.Value;
         });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Actions.MouseMove(
+                request.X,
+                request.Y,
+                request.Steps,
+                request.PointerHolder,
+                request.InputId,
+                deadline,
+                ParsePointerTarget(request.Target)
+            );
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Actions.MouseDown(
+                request.X,
+                request.Y,
+                request.Button,
+                request.PointerHolder,
+                request.InputId,
+                deadline,
+                ParsePointerTarget(request.Target)
+            );
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Actions.MouseUp(request.Button, request.PointerHolder, request.InputId, deadline);
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder) =>
+        Blocking(() => new ReleasedPointer(Actions.ReleasePointer(holder)));
+
+    /// <summary>The driver's own form of a <see cref="PointerTarget"/>. Rust's <c>parse_pointer_target</c>.</summary>
+    private static MacOs.PointTarget? ParsePointerTarget(PointerTarget? target)
+    {
+        if (target is null)
+        {
+            return null;
+        }
+
+        Sheet sheet = (target.Sheet, target.SheetId) switch
+        {
+            (false, _) => new Sheet.None(),
+            (true, { } key) => new Sheet.Key(key),
+            (true, null) => new Sheet.Unnamed(),
+        };
+        return new MacOs.PointTarget(target.Pid, WindowId(target.WindowId), sheet, target.Content ?? false);
     }
 
     /// <inheritdoc />

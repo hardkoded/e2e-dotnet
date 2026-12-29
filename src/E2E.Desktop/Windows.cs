@@ -102,6 +102,13 @@ internal static class DesktopWindows
     public static string? SheetKey(RawWindow window) =>
         window.SheetFocused == true ? window.SheetId ?? UnknownSheet : null;
 
+    /// <summary>What happened to the sheet between two reads, for a refusal; null when it is the same one. Upstream's <c>sheetChange</c>.</summary>
+    public static string? SheetChange(string? before, string? now) =>
+        SameSheet(before, now) ? null
+        : before is null ? "a sheet opened over the window"
+        : now is null ? "the sheet the point was taken on closed"
+        : "another sheet took the place of the one the point was taken on";
+
     /// <summary>Whether two sheet keys name the same sheet: both none, or both sheets with the same key. A sheet with no key matches none. Upstream's <c>sameSheet</c>.</summary>
     public static bool SameSheet(string? a, string? b)
     {

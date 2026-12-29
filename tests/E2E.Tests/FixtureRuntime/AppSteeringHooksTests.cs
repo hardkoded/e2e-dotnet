@@ -31,31 +31,22 @@ public sealed class AppSteeringHooksTests
     public async Task Partial_Validates_core_open_options_and_spends_the_timeout_before_passing_engine_options_on()
     {
         object? given = null;
-        OperationContext? call = null;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
+        EngineCall? call = null;
+        var engine = TestEngines.Of("fake", () => new EngineSessionHandle
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "fake",
                 Observe = (_, _) =>
                     Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
-                Session = new EngineSessionSpec
+                OpenApp = (options, operation) =>
                 {
-                    OpenApp = (options, operation) =>
-                    {
-                        given = options;
-                        call = operation;
-                        return Task.CompletedTask;
-                    },
+                    given = options;
+                    call = operation;
+                    return Task.CompletedTask;
                 },
-            }
-        );
+            });
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 TestTitle = "open options",
                 CacheEnabled = false,
             }
@@ -76,14 +67,14 @@ public sealed class AppSteeringHooksTests
         session.Complete();
     }
 
-    // .NET-only: upstream's web engine always has an openApp hook, so core makes one call with the spent timeout. The port's engines without
-    // that hook open the web page through session.open in core (`OpenAtAsync`), and a restart runs restart + open in core; both take the
+    // .NET-only: upstream's web engine always has an openApp hook, so core makes one call with the spent timeout. For a handle without
+    // that hook core opens the web page through `navigate` (`OpenAtAsync`), and a restart runs restart + open in core; both take the
     // open's timeout as upstream's openApp would.
     [Fact]
     public async Task App_open_hands_its_timeout_to_the_open_and_restart_hooks_of_a_web_target_without_openApp()
     {
         var calls = new List<string>();
-        var operations = new List<OperationContext>();
+        var operations = new List<EngineCall>();
         await using var session = await StartAsync(calls, "http://127.0.0.1:4599", operations: operations);
 
         await session.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromMilliseconds(123) });
@@ -198,7 +189,7 @@ public sealed class AppSteeringHooksTests
         Assert.DoesNotMatch("user:pw|private|#test", System.Text.Json.JsonSerializer.Serialize(session.Steps()));
     }
 
-    // Upstream's engine has back and no navigate; here the engine has no Open or OpenLink hook.
+    // Upstream's engine has back and no navigate, and so does this handle.
     [Fact]
     public async Task Supports_screen_back_on_a_handle_with_history_but_no_navigation_hook()
     {
@@ -237,13 +228,13 @@ public sealed class AppSteeringHooksTests
         bool links = true,
         Action? back = null,
         Func<string, Exception>? openFailure = null,
-        List<OperationContext>? operations = null
+        List<EngineCall>? operations = null
     )
     {
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new SteerableEngine(
+                Definition = new SteerableEngine(
                     calls,
                     device,
                     restartFailure,
@@ -251,7 +242,7 @@ public sealed class AppSteeringHooksTests
                     back,
                     openFailure,
                     operations
-                ).Handle,
+                ).Engine,
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,
@@ -266,88 +257,84 @@ public sealed class AppSteeringHooksTests
         bool links,
         Action? back,
         Func<string, Exception>? openFailure,
-        List<OperationContext>? operations
+        List<EngineCall>? operations
     )
     {
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine => TestEngines.Of("fake", Open);
+
+        private EngineSessionHandle Open()
+        {
+            Task Restart(EngineCall call)
+            {
+                operations?.Add(call);
+                if (restartFailure is not null)
                 {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "1",
-                    Platform = "fake",
-                    Observe = (context, options) =>
-                        Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
-                    Session = new EngineSessionSpec
-                    {
-                        // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
-                        OpenLink =
-                            device && links
-                                ? (url, context) =>
-                                {
-                                    operations?.Add(context);
-                                    calls.Add("navigate " + url);
-                                    return Task.CompletedTask;
-                                }
-                                : null,
-                        Open = device
-                            ? null
-                            : (url, context) =>
-                            {
-                                operations?.Add(context);
-                                // An engine with no address to open refuses before it does anything, as upstream's does.
-                                if (string.IsNullOrWhiteSpace(url))
-                                {
-                                    return Task.FromException(
-                                        new ConfigurationException("APP_URL_REQUIRED", "no app.url configured")
-                                    );
-                                }
-
-                                if (openFailure is not null)
-                                {
-                                    return Task.FromException(openFailure(url));
-                                }
-
-                                calls.Add("open " + url);
-                                return Task.CompletedTask;
-                            },
-                        Back = context =>
-                        {
-                            operations?.Add(context);
-                            if (back is null)
-                            {
-                                return Task.FromException(
-                                    new EngineException(
-                                        "UNSUPPORTED_CAPABILITY",
-                                        "screen.back is not supported by this engine."
-                                    )
-                                );
-                            }
-
-                            back();
-                            return Task.CompletedTask;
-                        },
-                        Restart = context =>
-                        {
-                            operations?.Add(context);
-                            if (restartFailure is not null)
-                            {
-                                return Task.FromException(restartFailure);
-                            }
-
-                            calls.Add("restart");
-                            return Task.CompletedTask;
-                        },
-                        Reset = context =>
-                        {
-                            operations?.Add(context);
-                            calls.Add("reset");
-                            return Task.CompletedTask;
-                        },
-                    },
+                    return Task.FromException(restartFailure);
                 }
-            );
+
+                calls.Add("restart");
+                return Task.CompletedTask;
+            }
+
+            return new EngineSessionHandle
+            {
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Navigate = device ? (links ? OpenLink : null) : OpenUrl,
+                // A pinned app opens no URL: openApp launches it (upstream's launchesPinnedApp).
+                OpenApp = device ? (_, call) => Restart(call) : null,
+                LaunchesPinnedApp = device,
+                OpensLinks = device && links,
+                Back = call =>
+                {
+                    operations?.Add(call);
+                    if (back is null)
+                    {
+                        return Task.FromException(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "screen.back is not supported by this engine."
+                            )
+                        );
+                    }
+
+                    back();
+                    return Task.CompletedTask;
+                },
+                Restart = Restart,
+                Reset = call =>
+                {
+                    operations?.Add(call);
+                    calls.Add("reset");
+                    return Task.CompletedTask;
+                },
+            };
+        }
+
+        private Task OpenLink(EngineNavigateOptions options, EngineCall call)
+        {
+            operations?.Add(call);
+            calls.Add("navigate " + options.Url);
+            return Task.CompletedTask;
+        }
+
+        private Task OpenUrl(EngineNavigateOptions options, EngineCall call)
+        {
+            operations?.Add(call);
+            // An engine with no address to open refuses before it does anything, as upstream's does.
+            if (string.IsNullOrWhiteSpace(options.Url))
+            {
+                return Task.FromException(new ConfigurationException("APP_URL_REQUIRED", "no app.url configured"));
+            }
+
+            if (openFailure is not null)
+            {
+                return Task.FromException(openFailure(options.Url));
+            }
+
+            calls.Add("open " + options.Url);
+            return Task.CompletedTask;
+        }
     }
 }
