@@ -89,6 +89,12 @@ public sealed record WebResource(string RunId, string TargetName, int Slot, int 
 
     /// <summary>.NET-only: the run environment the worker's browser provider reads, as upstream's <c>process.env</c>.</summary>
     internal IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
+
+    /// <summary>
+    /// .NET-only: resource ids the run's prepare reserved, which the attempt's own prepare receives as
+    /// <see cref="EnginePrepareInfo.ReservedResources"/>.
+    /// </summary>
+    internal IReadOnlyList<string> ReservedResources { get; init; } = [];
 }
 
 /// <summary>
@@ -596,11 +602,27 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     }
 
     /// <summary>
+    /// .NET-only: marks <paramref name="targetName"/> as having workers that lease for themselves, so <see cref="FinishAsync"/> sweeps the leases
+    /// a release could not give back, with nothing held from prepare. A per-attempt fixture worker uses it: its lease is the attempt's own and
+    /// the run's finish is the one that sweeps it.
+    /// </summary>
+    public void TrackPerAttemptLeases(string targetName)
+    {
+        lock (_held)
+        {
+            _held[targetName] = [];
+            _declared.Remove(targetName);
+            _workersRan.Add(targetName);
+        }
+    }
+
+    /// <summary>
     /// Releases what prepare leased for the target, every lease before the first failure is reported, then has the
     /// provider sweep up the leases a worker that died left open, in either scope, once workers ran: the sweep runs
-    /// whatever the releases did, and is skipped when prepare failed and no worker started.
+    /// whatever the releases did, and is skipped when prepare failed and no worker started. <paramref name="sweep"/> false releases only:
+    /// a per-attempt worker leaves the sweep to the run's finish.
     /// </summary>
-    public async Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
+    public async Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken, bool sweep = true)
     {
         List<BrowserLease>? leases;
         bool swept;
@@ -635,7 +657,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         finally
         {
             // Past its deadline there is no budget left for the sweep: it is only a backstop.
-            if (swept && !cancellationToken.IsCancellationRequested)
+            if (sweep && swept && !cancellationToken.IsCancellationRequested)
             {
                 await SweepAsync(context, cancellationToken).ConfigureAwait(false);
             }
