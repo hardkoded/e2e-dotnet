@@ -23,7 +23,6 @@ The Electron engine: an Electron app's windows and captures, driven with trusted
 | [CallWindow.Found](/api/E2E.Electron/CallWindow.Found/) | The open window the call goes to. |
 | [CallWindow.None](/api/E2E.Electron/CallWindow.None/) | The app has no open window. |
 | [CheckedLaunchOptions](/api/E2E.Electron/CheckedLaunchOptions/) | What app.open() was given, checked. Upstream's return shape of checkLaunchOptions. |
-| [ConsoleTexts](/api/E2E.Electron/ConsoleTexts/) | The text of a console call, and where it was made, and an exception nothing caught as a pageError entry, from what the DevTools protocol reports them with. Port of upstream's console-text.ts. .NET-only holder name: C# has no free functions. An argument is a protocol Runtime.RemoteObject as JSON. |
 | [Dialog](/api/E2E.Electron/Dialog/) | An alert or confirm as a test's handler sees it. Upstream's Dialog. |
 | [DialogHandler](/api/E2E.Electron/DialogHandler/) | What answers a dialog: Accept, Dismiss, or a function that must call AcceptAsync() or DismissAsync() before it returns. Upstream's DialogHandler. |
 | [ElectronApp](/api/E2E.Electron/ElectronApp/) | The app of an Electron target, what App.Members&lt;ElectronApp&gt;() reads: the directory it keeps its data in, its menu bar, and code run in its main process. Each async call is an app.&lt;method&gt; step. Upstream's ElectronApp (fixtures.ts), whose open and close are the core app's, with ElectronAppOpenOptions. |

@@ -643,6 +643,8 @@ Your tests can read console messages and uncaught errors from every window throu
 - Same-site frames report logs and errors under their parent window. Workers and frames from another site do not appear in `Logs` or `Errors`.
 - When a window's renderer crashes, `App.Errors` and that window's `Errors` add an entry with `Name` set to `Crash`, `Message` set to `a window's renderer crashed`, and an empty `Stack`.
 - Chromium's own messages, such as failed loads, and app dialogs appear in the test trace only.
+- A logged plain object or array prints from a short preview, such as `{a: 1, b: Object}`. A getter property prints as `undefined`, and an array-like value lists only its indexed items. A long list is cut with no mark.
+- An uncaught error reports a name it inherits apart from its message, and keeps an empty `name` of its own empty.
 - A string over 100 characters inside a logged object or array appears as `…`. Chromium keeps only its start and end, and redaction cannot match a part of a secret.
 - `App.Logs` and a window's `Logs` capture messages logged while the app starts, in arrival order. Only `App.Logs` includes main-process lines. After that, a window that is slow to load can add its first messages after messages other windows logged later.
 

@@ -8,7 +8,6 @@ using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
-using CdpConnection = E2E.Electron.Cdp.Connection;
 using WindowRegistry = E2E.Electron.Windows;
 
 namespace E2E.Electron.Tests.HistoryCommitting;
@@ -54,11 +53,11 @@ public sealed class ElectronHistoryAndReloadDuringRenderDocumentCommitTests
 
         public ScriptedSession(Func<string, int, JsonNode?, string> reply)
         {
-            Connection = new CdpConnection(new Transport(this, reply));
+            Connection = new E2E.Electron.Cdp.Connection(new Transport(this, reply));
             Session = Connection.Root;
         }
 
-        public CdpConnection Connection { get; }
+        public E2E.Electron.Cdp.Connection Connection { get; }
 
         public Session Session { get; }
 

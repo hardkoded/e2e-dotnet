@@ -5,8 +5,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using E2E.Engine;
 
 namespace E2E.Electron;
 
@@ -16,19 +16,6 @@ namespace E2E.Electron;
 /// </summary>
 internal static class Ffmpeg
 {
-    /// <summary>The pinned <c>eugeneware/ffmpeg-static</c> release. Upstream's <c>BUILD</c>.</summary>
-    private const string Build = "b6.1.1";
-
-    /// <summary>The SHA-256 of each platform's <c>.gz</c> asset. Upstream's <c>SHA256</c>.</summary>
-    private static readonly Dictionary<string, string> Sha256 = new(StringComparer.Ordinal)
-    {
-        ["darwin-arm64"] = "8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa",
-        ["darwin-x64"] = "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106",
-        ["linux-x64"] = "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa",
-        ["linux-arm64"] = "754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0",
-        ["win32-x64"] = "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77",
-    };
-
     private static readonly Lock Gate = new();
 
     // `ffmpeg` on the PATH when it encodes VP9, else null; probed once. Upstream's `systemFfmpeg`.
@@ -72,7 +59,7 @@ internal static class Ffmpeg
             return configured;
         }
 
-        var cached = CachedFfmpeg(env);
+        var (cached, platform, pinned) = BrowserCache.PinnedFfmpeg(env);
         if (File.Exists(cached))
         {
             return cached;
@@ -108,9 +95,7 @@ internal static class Ffmpeg
             return system;
         }
 
-        // Windows on Arm runs the x64 build.
-        var platform = OperatingSystem.IsWindows() ? "win32-x64" : $"{PlatformName()}-{ArchitectureName()}";
-        if (!Sha256.TryGetValue(platform, out var sha256))
+        if (pinned is null)
         {
             throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
@@ -122,7 +107,7 @@ internal static class Ffmpeg
         Task<string> downloading;
         lock (Gate)
         {
-            s_downloading ??= DownloadClearingAsync(platform, sha256, cached);
+            s_downloading ??= DownloadClearingAsync(pinned, cached);
             downloading = s_downloading;
         }
 
@@ -137,12 +122,12 @@ internal static class Ffmpeg
         return await downloading.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<string> DownloadClearingAsync(string platform, string sha256, string target)
+    private static async Task<string> DownloadClearingAsync(FfmpegDownload download, string target)
     {
         try
         {
             // Shared by every caller, so no one caller's cancel may stop it: it is bounded by its own timeout, and each caller's wait is cancellable.
-            return await DownloadAsync(platform, sha256, target, CancellationToken.None).ConfigureAwait(false);
+            return await DownloadAsync(download, target, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -152,53 +137,6 @@ internal static class Ffmpeg
             }
         }
     }
-
-    /// <summary>The cache directory e2e's engines keep downloaded binaries in.</summary>
-    private static string CacheDirectory(IReadOnlyDictionary<string, string?> env)
-    {
-        static string? Get(IReadOnlyDictionary<string, string?> source, string name) =>
-            source.TryGetValue(name, out var value) ? value : null;
-
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var configured = Get(env, "E2E_BROWSERS_PATH");
-        if (!string.IsNullOrEmpty(configured))
-        {
-            return Path.GetFullPath(configured);
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            return Path.Combine(Get(env, "LOCALAPPDATA") ?? Path.Combine(home, "AppData", "Local"), "e2e", "browsers");
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            return Path.Combine(home, "Library", "Caches", "e2e", "browsers");
-        }
-
-        return Path.Combine(Get(env, "XDG_CACHE_HOME") ?? Path.Combine(home, ".cache"), "e2e", "browsers");
-    }
-
-    private static string CachedFfmpeg(IReadOnlyDictionary<string, string?> env) =>
-        Path.Combine(CacheDirectory(env), $"ffmpeg-{Build}", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
-
-    /// <summary>Node's <c>process.platform</c>.</summary>
-    private static string PlatformName() =>
-        OperatingSystem.IsWindows() ? "win32"
-        : OperatingSystem.IsMacOS() ? "darwin"
-        : OperatingSystem.IsLinux() ? "linux"
-        : "other";
-
-    /// <summary>Node's <c>process.arch</c>.</summary>
-    private static string ArchitectureName() =>
-        RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.X64 => "x64",
-            Architecture.Arm64 => "arm64",
-            Architecture.X86 => "ia32",
-            Architecture.Arm => "arm",
-            var other => other.ToString().ToLowerInvariant(),
-        };
 
     private static bool DefaultEncodesVp9(string executable)
     {
@@ -236,13 +174,12 @@ internal static class Ffmpeg
     }
 
     private static async Task<string> DownloadAsync(
-        string platform,
-        string sha256,
+        FfmpegDownload download,
         string target,
         CancellationToken cancellationToken
     )
     {
-        var url = $"https://github.com/eugeneware/ffmpeg-static/releases/download/{Build}/ffmpeg-{platform}.gz";
+        var (url, sha256) = download;
         InfrastructureException Failed(string why, Exception? cause = null)
         {
             var message =

@@ -51,8 +51,10 @@ public sealed class MainProcess
                     : Enumerable.Empty<JsonElement>();
                 onConsole(
                     type,
-                    ConsoleTexts.ConsoleText(args),
-                    ConsoleTexts.LocationOf(@event.TryGetProperty("stackTrace", out var stackTrace) ? stackTrace : null)
+                    E2E.Engine.ConsoleTexts.ConsoleText(args),
+                    E2E.Engine.ConsoleTexts.LocationOf(
+                        @event.TryGetProperty("stackTrace", out var stackTrace) ? stackTrace : null
+                    )
                 );
             });
             await root.SendAsync("Runtime.enable").ConfigureAwait(false);
