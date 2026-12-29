@@ -37,7 +37,7 @@ public sealed class AnOpeningTheTestNeverAwaitedWhichRejectsWhileTheTestRunsTest
                             // Long enough for the opening to have failed while the body still runs.
                             await Task.Delay(300);
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config = """{ "cleanupTimeout": 5000 }""",
                 }
             );

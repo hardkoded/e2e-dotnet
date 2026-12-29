@@ -59,10 +59,10 @@ internal static class McpServicesHost
             dir,
             _ => null
         );
-        config = config.WithTarget(name, new E2E.Cli.Tests.Helpers.FakeEngine().Handle);
+        config = config.WithTarget(name, new E2E.Cli.Tests.Helpers.FakeEngine().Engine);
         if (held)
         {
-            config = config.WithTarget("independent", new E2E.Cli.Tests.Helpers.FakeEngine().Handle);
+            config = config.WithTarget("independent", new E2E.Cli.Tests.Helpers.FakeEngine().Engine);
         }
 
         var alpha = slow ? Slow(log) : Logged("alpha", log);

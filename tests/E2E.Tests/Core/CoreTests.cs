@@ -401,7 +401,7 @@ public sealed class CoreTests : IAsyncLifetime
             }
         );
         var opened = await Launch.LaunchAsync(
-            fake.Handle,
+            fake.Engine,
             new LaunchOptions
             {
                 App = FakeApp,
@@ -434,7 +434,7 @@ public sealed class CoreTests : IAsyncLifetime
         var worker = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = fake.Handle,
+                Definition = fake.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _dir,
             },
@@ -444,7 +444,7 @@ public sealed class CoreTests : IAsyncLifetime
         {
             ResultsDirectory = Path.Combine(_dir, "results"),
             TargetName = "kiosk",
-            EngineHandle = fake.Handle,
+            Definition = fake.Engine,
             CacheEnabled = false,
             TestTitle = "retire",
         };
@@ -467,7 +467,7 @@ public sealed class CoreTests : IAsyncLifetime
         var fake = new FakeScreensEngine();
         var artifactsDir = Path.Combine(_dir, "kept");
         await using var runtime = Launch.Prepare(
-            fake.Handle,
+            fake.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -501,7 +501,7 @@ public sealed class CoreTests : IAsyncLifetime
             onEndAttempt: () => throw new InvalidOperationException("isolation did not close")
         );
         var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
-            Launch.LaunchAsync(fake.Handle, new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() })
+            Launch.LaunchAsync(fake.Engine, new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() })
         );
         Assert.Contains("launch broke", failure.Message);
         Assert.Contains("isolation did not close", failure.Message);
@@ -516,7 +516,7 @@ public sealed class CoreTests : IAsyncLifetime
     {
         var fake = new LaunchFailureEngine();
         var context = await Launch.LaunchAsync(
-            fake.Handle,
+            fake.Engine,
             new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
         );
         _hosts.Add(context);

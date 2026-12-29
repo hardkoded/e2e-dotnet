@@ -147,6 +147,13 @@ internal static partial class Snapshot
     /// <summary>Whether a failed read leaves a hole: the app did not answer in time (it stalled), so an element that is there was not read. Any other error is the element's own answer (gone, no such value, a SwiftUI element that answers <c>kAXErrorFailure</c>), which a read of it again would give too, so it is left out as before.</summary>
     internal static bool Missed(int error) => error == AxError.CannotComplete;
 
+    /// <summary>
+    /// Whether a failed read of the window's own root means the window was not read: every error but a closed window, which has no
+    /// tree. A window whose root answered with an error (a stall, a <c>kAXErrorFailure</c>, an unsupported attribute) is a bare window
+    /// the snapshot calls incomplete, never an empty window that reads as complete. Upstream's <c>root_unread</c>.
+    /// </summary>
+    internal static bool RootUnread(int error) => error != AxError.InvalidElement;
+
     private static string? Label(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     /// <summary>
@@ -608,6 +615,9 @@ internal static partial class Snapshot
         /// <summary>Whether the app did not answer for the window itself.</summary>
         public bool RootUnread { get; private set; }
 
+        /// <summary>A test's stand-in for the error a node's read answers with, so a walk can take a failed read without an app. Upstream's <c>failed</c>.</summary>
+        internal int? Failed { get; set; }
+
         public bool Truncated { get; private set; }
 
         public List<(string Reference, Entry Entry)> Refs { get; } = [];
@@ -1000,6 +1010,10 @@ internal static partial class Snapshot
 
         private static Read RootFallback() => new() { Role = "window", AxRole = "AXWindow" };
 
+        /// <summary>A node's read. A test sets <c>Failed</c> to make it answer with an AX error without asking an app. Upstream's <c>read_node</c>.</summary>
+        private AxResult<Read> ReadNode(Element element, bool withChildren, bool retry) =>
+            Failed is { } error ? AxResult<Read>.Err(error) : ReadElement(element, withChildren, retry);
+
         /// <summary>
         /// Reads one node and the levels under it. Null for a node an interactive read leaves out, or one that is gone.
         /// <paramref name="clip"/> is the part of the screen the node can show in: the window, cut by every scroll area above it.
@@ -1019,7 +1033,7 @@ internal static partial class Snapshot
             _nodes++;
             Read read;
             // Once the app has left a request unanswered a stall is the app's, not one node's children: no second try.
-            var readResult = ReadElement(element, level < MaxDepth && !apart, _lost == 0);
+            var readResult = ReadNode(element, level < MaxDepth && !apart, _lost == 0);
             if (readResult.IsOk)
             {
                 read = readResult.Value!;
@@ -1040,18 +1054,15 @@ internal static partial class Snapshot
                     return null;
                 }
 
-                if (error == AxError.InvalidElement)
+                if (!Snapshot.RootUnread(error))
                 {
                     // The window closed after it was found: no tree, rather than an empty one that reads as complete.
                     return null;
                 }
 
-                if (Missed(error))
-                {
-                    Lose();
-                    RootUnread = true;
-                }
-
+                // The window's own root did not answer: a bare window, never an empty one that reads as complete.
+                Lose();
+                RootUnread = true;
                 read = RootFallback();
             }
 

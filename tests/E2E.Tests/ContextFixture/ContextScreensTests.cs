@@ -67,7 +67,7 @@ public sealed class ContextScreensTests
 
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal(
-            $"engine {windowed.Fake.Handle.Name} reported a screen with the id \"first\", which names the first screen wherever a screen id goes and is never an id; the engine must give the screen another id",
+            $"engine {windowed.Fake.Engine.Name} reported a screen with the id \"first\", which names the first screen wherever a screen id goes and is never an id; the engine must give the screen another id",
             error.Message
         );
     }

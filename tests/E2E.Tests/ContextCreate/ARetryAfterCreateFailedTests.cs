@@ -53,7 +53,7 @@ public sealed class ARetryAfterCreateFailedTests
                                 )
                             ).Message;
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config = """{ "video": "on", "cache": { "mode": "read-write" } }""",
                 }
             );
@@ -116,7 +116,7 @@ public sealed class ARetryAfterCreateFailedTests
                             await alice.Agent.ActAsync("increment the counter");
                             await Expect.That(alice.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config =
                         """{ "video": "on", "actionTimeout": 300, "assertionTimeout": 300, "cache": { "mode": "read-write" } }""",
                     Agents = new Dictionary<string, AgentOptions>

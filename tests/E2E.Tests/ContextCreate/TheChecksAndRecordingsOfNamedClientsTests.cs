@@ -112,7 +112,7 @@ public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecord
                                 await reviewer.CloseAsync();
                             }
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config = """{ "actionTimeout": 300, "assertionTimeout": 300, "cache": { "mode": "read-write" } }""",
                     Agents = new Dictionary<string, AgentOptions>
                     {
@@ -168,7 +168,7 @@ public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecord
                             await Expect.Soft(screen.GetByRole("status", "Count")).ToHaveTextAsync("9");
                             throw skips ? new SkipException("later") : new InvalidOperationException("hard");
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config = """{ "actionTimeout": 300, "assertionTimeout": 300 }""",
                 }
             );
@@ -217,7 +217,7 @@ public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecord
                 new RunProjectOptions
                 {
                     Tests = Suite(),
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config =
                         """{ "video": "on", "actionTimeout": 300, "assertionTimeout": 300, "cache": { "mode": "read-write" } }""",
                     Agents = new Dictionary<string, AgentOptions>

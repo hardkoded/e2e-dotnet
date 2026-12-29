@@ -64,7 +64,7 @@ public sealed class AListingTheEngineSaysToRetryTests
         var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineHandleBridge.ToSessionHandle(fake.Handle),
+                Engine = await fake.StartHandleAsync(),
                 TargetName = ScreenPinningSession.Target,
             }
         );

@@ -70,7 +70,7 @@ public sealed class ListReporterOutputTests
                     Tests = new InMemoryTests("tests/repeat.e2e.ts", tests),
                     Env = new Dictionary<string, string?> { ["CI"] = "" },
                     RepeatEach = 3,
-                    EngineHandle = new FakeEngine().Handle,
+                    EngineDefinition = new FakeEngine().Engine,
                 }
             );
 

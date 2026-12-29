@@ -30,7 +30,7 @@ public sealed class ADownloadInAMadeContextTests
                             await engine.EmitDownloadAsync(1, "report body", "report.txt");
                             await other.CloseAsync();
                         })],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                 }
             );
             var attempt = RunProject.ResultByTitle(outcome, "keeps what the made context downloaded").Attempts[0];

@@ -28,7 +28,7 @@ internal sealed class WindowedAttempt(E2ESession session, FakeScreensEngine fake
                 Errors = errors,
             }
         );
-        return new WindowedAttempt(await ScreenPinningSession.StartAsync(fake.Handle), fake);
+        return new WindowedAttempt(await ScreenPinningSession.StartAsync(fake.Engine), fake);
     }
 
     public void Report(AppLogEntry entry, DateTimeOffset? at = null) =>

@@ -107,7 +107,7 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
         }
     }
 
-    private static SessionHost AppErrorsHost(string dir, EngineHandle? engine = null)
+    private static SessionHost AppErrorsHost(string dir, Engine<object>? engine = null)
     {
         var config =
             """{ "testAssembly": """
@@ -150,8 +150,8 @@ public sealed class FailOnAppErrorSessionFixture : E2ETest
 
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
-    protected override EngineHandle? CreateEngineHandle() =>
-        SessionHandover.HostTarget?.EngineHandle ?? FailOnAppErrorEngine.Create();
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        SessionHandover.HostTarget?.Engine ?? FailOnAppErrorEngine.Create();
 
     [Test]
     public async Task Throws() => await Screen.NavigateAsync("/boom");
