@@ -4,11 +4,12 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using static E2E.Electron.Tests.ConsoleText.ConsoleTextFrames;
+using E2E.Engine;
+using static E2E.Tests.ConsoleText.ConsoleTextFrames;
 
-namespace E2E.Electron.Tests.ConsoleText;
+namespace E2E.Tests.ConsoleText;
 
-/// <summary>Ported from <c>describe('locationOf')</c> in upstream's <c>packages/electron/tests/unit/console-text.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('locationOf')</c> in upstream's <c>packages/dom/tests/unit/console-text.test.ts</c>.</summary>
 public sealed class LocationOfTests
 {
     private static JsonElement? Of(JsonObject stack) => JsonSerializer.SerializeToElement(stack);

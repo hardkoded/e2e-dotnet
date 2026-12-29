@@ -9,7 +9,6 @@ using E2E.Electron.InPage;
 using E2E.Engine;
 using E2E.Internal;
 using AppWindows = E2E.Electron.Windows;
-using CdpConnection = E2E.Electron.Cdp.Connection;
 using ElectronActions = E2E.Electron.Actions;
 
 namespace E2E.Electron.Tests.Touch;
@@ -839,7 +838,7 @@ public sealed class ATouchscreenTests
     public async Task Reports_a_tap_whose_connection_to_the_app_dropped_as_the_finger_went_down_as_one_that_may_have_landed()
     {
         var dropping = new DroppingTransport();
-        var connection = new CdpConnection(dropping);
+        var connection = new E2E.Electron.Cdp.Connection(dropping);
         var page = new PageTarget("T1", connection.Session("S1"), "about:blank");
         var window = new AppWindow(page, 1);
         var error = await TouchSupport.RejectsAsync(TouchSupport.AtAsync(window, new PointerAction.Tap()));

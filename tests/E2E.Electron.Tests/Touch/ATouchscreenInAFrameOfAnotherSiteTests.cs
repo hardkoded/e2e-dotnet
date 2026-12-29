@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
-using CdpConnection = E2E.Electron.Cdp.Connection;
 using ElectronActions = E2E.Electron.Actions;
 
 namespace E2E.Electron.Tests.Touch;
@@ -57,7 +56,7 @@ public sealed class ATouchscreenInAFrameOfAnotherSiteTests
     private static FramePlay Open(bool touchscreen)
     {
         var transport = new FrameTransport();
-        var connection = new CdpConnection(transport);
+        var connection = new E2E.Electron.Cdp.Connection(transport);
         var failures = new List<Exception>();
         var scopes = new List<TouchEmulationScope>();
         var page = new PageTarget("T1", connection.Session("P1"), "about:blank");

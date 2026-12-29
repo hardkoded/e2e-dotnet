@@ -11,7 +11,6 @@ using E2E.Electron.InPage;
 using E2E.Engine;
 using E2E.Internal;
 using AppWindows = E2E.Electron.Windows;
-using CdpConnection = E2E.Electron.Cdp.Connection;
 using ElectronActions = E2E.Electron.Actions;
 using ElectronBudget = E2E.Electron.Budget;
 
@@ -78,7 +77,7 @@ internal sealed class TouchWindow
     private readonly Dictionary<JsonObject, double> _times = new(ReferenceEqualityComparer.Instance);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly TouchTransport _transport;
-    private readonly CdpConnection _connection;
+    private readonly E2E.Electron.Cdp.Connection _connection;
     private readonly AppWindows _windows = new();
     private int _openChecks;
     private bool _hung;
@@ -87,7 +86,7 @@ internal sealed class TouchWindow
     {
         Options = options ?? new TouchWindowOptions();
         _transport = new TouchTransport(this);
-        _connection = new CdpConnection(_transport);
+        _connection = new E2E.Electron.Cdp.Connection(_transport);
         Page = new PageTarget("1", _connection.Session("S1"), "about:blank");
         Window = _windows.Add(Page) ?? new AppWindow(Page, 1);
         Page.EvaluateHook = EvaluateAsync;

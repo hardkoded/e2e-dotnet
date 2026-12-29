@@ -1,6 +1,6 @@
 ---
 title: "Transports"
-description: "The transports of cdp/connection.ts (pipeTransport, webSocketTransport). .NET-only holder name: C# has no free functions. Commands and events are untyped JSO..."
+description: "The transports: pipeTransport of upstream's dom/src/cdp/connection.ts here, webSocketTransport of electron/src/cdp/websocket.ts in WebSocket.cs. .NET-only ho..."
 editUrl: false
 prev: false
 next: false
@@ -19,12 +19,12 @@ public static class Transports
 ```
 
 
-The transports of `cdp/connection.ts` (`pipeTransport`, `webSocketTransport`). .NET-only holder name: C# has no
-free functions. Commands and events are untyped JSON, since there is no `devtools-protocol` typing package.
+The transports: `pipeTransport` of upstream's `dom/src/cdp/connection.ts` here, `webSocketTransport` of
+`electron/src/cdp/websocket.ts` in `WebSocket.cs`. .NET-only holder name: C# has no free functions. Commands and events are untyped JSON, since there is no `devtools-protocol` typing package.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Cdp/Connection.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Cdp/WebSocket.cs)
 
 ## Methods
 

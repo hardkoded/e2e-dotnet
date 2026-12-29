@@ -4,10 +4,11 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using E2E.Engine;
 
-namespace E2E.Electron.Tests.ConsoleText;
+namespace E2E.Tests.ConsoleText;
 
-/// <summary>The <c>frame</c> and <c>thrown</c> helpers at the top of upstream's <c>packages/electron/tests/unit/console-text.test.ts</c>.</summary>
+/// <summary>The <c>frame</c> and <c>thrown</c> helpers at the top of upstream's <c>packages/dom/tests/unit/console-text.test.ts</c>.</summary>
 internal static class ConsoleTextFrames
 {
     /// <summary>One frame of a stack, its line and column counted from 0 as the protocol counts them. Upstream's <c>frame</c>.</summary>

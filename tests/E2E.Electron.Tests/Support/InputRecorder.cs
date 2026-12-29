@@ -4,7 +4,6 @@
 
 using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
-using CdpConnection = E2E.Electron.Cdp.Connection;
 using CdpSession = E2E.Electron.Cdp.Session;
 
 namespace E2E.Electron.Tests.Support;
@@ -16,11 +15,11 @@ internal sealed class InputRecorder : IInputTarget
 
     public InputRecorder()
     {
-        Connection = new CdpConnection(_transport);
+        Connection = new E2E.Electron.Cdp.Connection(_transport);
         Session = Connection.Session("S1");
     }
 
-    public CdpConnection Connection { get; }
+    public E2E.Electron.Cdp.Connection Connection { get; }
 
     public CdpSession Session { get; }
 

@@ -4,11 +4,11 @@
 
 using System.Text.Json.Nodes;
 using E2E.Engine;
-using static E2E.Electron.Tests.ConsoleText.ConsoleTextFrames;
+using static E2E.Tests.ConsoleText.ConsoleTextFrames;
 
-namespace E2E.Electron.Tests.ConsoleText;
+namespace E2E.Tests.ConsoleText;
 
-/// <summary>Ported from <c>describe('exceptionEvent')</c> in upstream's <c>packages/electron/tests/unit/console-text.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('exceptionEvent')</c> in upstream's <c>packages/dom/tests/unit/console-text.test.ts</c>.</summary>
 public sealed class ExceptionEventTests
 {
     private const string Load = "    at load (file:///app/index.js:3:1)";
@@ -58,7 +58,7 @@ public sealed class ExceptionEventTests
             Of("HTTP Error", $"HTTP Error: blocked: by policy\n{Load}")
         );
         Assert.Equal(new ErrorParts("Not-Found", "", $"Not-Found\n{Load}"), Of("Not-Found", $"Not-Found\n{Load}"));
-        Assert.Equal(new ErrorParts("Error", "a: b", $"Error: a: b\n{Load}"), Of("", $"Error: a: b\n{Load}"));
+        Assert.Equal(new ErrorParts("", "a: b", $"Error: a: b\n{Load}"), Of("", $"Error: a: b\n{Load}"));
     }
 
     [Fact]
