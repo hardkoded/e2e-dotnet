@@ -24,3 +24,7 @@ tests/E2E.MobileExperimental.Tests/Core/IosXctest/pending_test.m from
 crates/e2e-mobile-core/src/ios_xctest, under the Apache License, Version 2.0.
 This product includes software developed at TesterArmy, Inc.
 (https://e2e.com).
+
+src/E2E.Mobile/CanonicalLocales.Aliases.cs holds locale alias data of the
+Unicode CLDR, Copyright Unicode, Inc., under the Unicode License v3
+(https://www.unicode.org/license.txt).
