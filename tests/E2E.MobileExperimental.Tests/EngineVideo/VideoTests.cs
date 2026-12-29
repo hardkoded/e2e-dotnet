@@ -492,13 +492,20 @@ public sealed class VideoTests : HarnessTestBase
     [Fact]
     public async Task Closes_the_device_within_the_cleanup_budget_when_the_recorder_never_finishes_its_stop()
     {
-        var h = NewHarness();
+        var clock = new TestClock { ManualTimers = true };
+        var h = NewHarness(new HarnessOptions { Time = clock });
         h.Fake.RespondAsync("stopVideo", () => new TaskCompletionSource<object?>().Task);
         await h.OpenHandleAsync();
         await h.Handle.Artifacts!.StartVideo!(Harness.Operation());
         var directory = Path.GetDirectoryName(Requested(h))!;
         var before = h.Fake.Calls.Count;
-        await h.Worker.Dispose(Harness.Cleanup() with { Timeout = TimeSpan.FromMilliseconds(20) });
+        var disposing = h.Worker.Dispose(Harness.Cleanup() with { Timeout = TimeSpan.FromMilliseconds(20) });
+        await WaitFor(() => h.Fake.Of("stopVideo").Count > 0);
+        clock.Advance(10);
+        await WaitFor(() => h.Fake.Of("close").Count > 0);
+        await WaitFor(() => !Directory.Exists(directory));
+        clock.Advance(10);
+        await disposing;
         Assert.Equal(["stopVideo", "close"], h.Fake.Methods(before));
         Assert.False(Directory.Exists(directory));
     }
