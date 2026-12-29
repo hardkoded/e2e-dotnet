@@ -413,7 +413,11 @@ public sealed class AdbTests
     private static void Hang(string service, Socket stream) => Drain(stream);
 
     /// <summary>A server that takes a command and resets the connection, before or after its <c>OKAY</c>.</summary>
-    private static Device Resetting(Socket listener, Server server, bool acknowledges)
+    private static E2E.MobileExperimental.Core.Android.Device Resetting(
+        Socket listener,
+        Server server,
+        bool acknowledges
+    )
     {
         Serve(listener, stream =>
         {
@@ -427,7 +431,7 @@ public sealed class AdbTests
 
             Reset(stream);
         });
-        return new Device(server, "emulator-5554", abb: true);
+        return new E2E.MobileExperimental.Core.Android.Device(server, "emulator-5554", abb: true);
     }
 
     /// <summary>A file that the engine cancels while it is read for the second time.</summary>

@@ -43,14 +43,14 @@ internal sealed class NamedEnumConverter<TEnum>()
     where TEnum : struct, Enum;
 
 [JsonConverter(typeof(KebabCaseEnumConverter<Platform>))]
-internal enum Platform
+public enum Platform
 {
     Ios,
     Android,
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<DeviceKind>))]
-internal enum DeviceKind
+public enum DeviceKind
 {
     Simulator,
     Emulator,
@@ -64,7 +64,7 @@ internal enum DeviceKind
 
 /// <summary>The module that drives a device.</summary>
 [JsonConverter(typeof(KebabCaseEnumConverter<DeviceBackend>))]
-internal enum DeviceBackend
+public enum DeviceBackend
 {
     IosSim,
     IosXctest,
@@ -74,7 +74,7 @@ internal enum DeviceBackend
     Apksim,
 }
 
-internal sealed record DeviceInfo
+public sealed record DeviceInfo
 {
     /// <summary>A simulator or iPhone's UDID, an Android serial, or <c>apksim:&lt;instance&gt;</c>.</summary>
     public required string Id { get; init; }
@@ -99,7 +99,7 @@ internal sealed record DeviceInfo
 /// The devices of a platform. A backend that could not list its own is named in <see cref="Warnings"/>, while another one's
 /// devices are still here.
 /// </summary>
-internal sealed record DeviceList
+public sealed record DeviceList
 {
     public required IReadOnlyList<DeviceInfo> Devices { get; init; }
 
@@ -108,14 +108,14 @@ internal sealed record DeviceList
 
 /// <summary>The unit an Android session measures in; iOS always uses points.</summary>
 [JsonConverter(typeof(KebabCaseEnumConverter<AndroidCoordinates>))]
-internal enum AndroidCoordinates
+public enum AndroidCoordinates
 {
     Dp,
     Px,
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record DeviceSessionConfig
+public sealed record DeviceSessionConfig
 {
     public required Platform Platform { get; init; }
 
@@ -144,7 +144,7 @@ internal sealed record DeviceSessionConfig
     public ushort? AdbPort { get; init; }
 }
 
-internal sealed record SessionInfo
+public sealed record SessionInfo
 {
     public required string SessionId { get; init; }
 
@@ -159,7 +159,7 @@ internal sealed record SessionInfo
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal readonly record struct Rect(double X, double Y, double Width, double Height)
+public readonly record struct Rect(double X, double Y, double Width, double Height)
 {
     [JsonIgnore]
     public bool IsEmpty => Width <= 0.0 || Height <= 0.0;
@@ -192,9 +192,9 @@ internal readonly record struct Rect(double X, double Y, double Width, double He
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal readonly record struct Point(double X, double Y);
+public readonly record struct Point(double X, double Y);
 
-internal readonly record struct ViewportSize(double Width, double Height)
+public readonly record struct ViewportSize(double Width, double Height)
 {
     public Rect Rect() => new(0.0, 0.0, Width, Height);
 
@@ -202,7 +202,7 @@ internal readonly record struct ViewportSize(double Width, double Height)
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<Orientation>))]
-internal enum Orientation
+public enum Orientation
 {
     Portrait,
     PortraitUpsideDown,
@@ -211,7 +211,7 @@ internal enum Orientation
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<CoordinateUnit>))]
-internal enum CoordinateUnit
+public enum CoordinateUnit
 {
     /// <summary>Points, on iOS.</summary>
     Pt,
@@ -228,18 +228,18 @@ internal enum CoordinateUnit
 [JsonDerivedType(typeof(Visible), "visible")]
 [JsonDerivedType(typeof(Absent), "absent")]
 [JsonDerivedType(typeof(Unknown), "unknown")]
-internal abstract record KeyboardInfo
+public abstract record KeyboardInfo
 {
-    internal sealed record Visible(Rect Frame) : KeyboardInfo;
+    public sealed record Visible(Rect Frame) : KeyboardInfo;
 
-    internal sealed record Absent : KeyboardInfo;
+    public sealed record Absent : KeyboardInfo;
 
-    internal sealed record Unknown : KeyboardInfo;
+    public sealed record Unknown : KeyboardInfo;
 }
 
 /// <summary>Whether a control is checked: <c>true</c>, <c>false</c>, or <c>"mixed"</c>.</summary>
 [JsonConverter(typeof(CheckedConverter))]
-internal enum Checked
+public enum Checked
 {
     False,
     True,
@@ -275,7 +275,7 @@ internal sealed class CheckedConverter : JsonConverter<Checked>
 /// One element of the tree. The nodes of a snapshot are in depth-first order, so a node's parent is the nearest one before it
 /// with a smaller <see cref="Depth"/>. A text that the platform did not report is absent, never empty.
 /// </summary>
-internal sealed record RawNode : INested
+public sealed record RawNode : INested
 {
     /// <summary>The node's position in the snapshot.</summary>
     public required uint Index { get; init; }
@@ -399,7 +399,7 @@ internal sealed record RawNode : INested
         };
 }
 
-internal sealed record RawSnapshot
+public sealed record RawSnapshot
 {
     public required IReadOnlyList<RawNode> Nodes { get; init; }
 
@@ -429,7 +429,7 @@ internal sealed record RawSnapshot
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record AppOpenParams
+public sealed record AppOpenParams
 {
     /// <summary>May be left out only with a <see cref="Url"/>, which Android then opens in the app that handles it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -450,7 +450,7 @@ internal sealed record AppOpenParams
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record AppInstallParams
+public sealed record AppInstallParams
 {
     /// <summary>An absolute path to an <c>.app</c>, <c>.ipa</c>, or <c>.apk</c>.</summary>
     public required string Path { get; init; }
@@ -463,7 +463,7 @@ internal sealed record AppInstallParams
     public required bool Reinstall { get; init; }
 }
 
-internal sealed record InstalledAppInfo
+public sealed record InstalledAppInfo
 {
     public required string BundleId { get; init; }
 
@@ -477,7 +477,7 @@ internal sealed record InstalledAppInfo
     public required bool System { get; init; }
 }
 
-internal sealed record ForegroundAppInfo
+public sealed record ForegroundAppInfo
 {
     public required string BundleId { get; init; }
 
@@ -489,7 +489,7 @@ internal sealed record ForegroundAppInfo
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record SnapshotParams
+public sealed record SnapshotParams
 {
     /// <summary>Leaves out nodes that only hold text or layout.</summary>
     public required bool InteractiveOnly { get; init; }
@@ -503,14 +503,14 @@ internal sealed record SnapshotParams
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<ImageFormat>))]
-internal enum ImageFormat
+public enum ImageFormat
 {
     Png,
     Jpeg,
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record ScreenshotParams
+public sealed record ScreenshotParams
 {
     public required ImageFormat Format { get; init; }
 
@@ -528,14 +528,14 @@ internal sealed record ScreenshotParams
 /// <param name="Height">Pixels.</param>
 /// <param name="Scale">Pixels per unit of the session.</param>
 /// <param name="Format">The encoding of <paramref name="Data"/>.</param>
-internal sealed record ScreenshotResult(byte[] Data, uint Width, uint Height, double Scale, ImageFormat Format);
+public sealed record ScreenshotResult(byte[] Data, uint Width, uint Height, double Scale, ImageFormat Format);
 
 /// <summary>
 /// The element an action was aimed at, as the snapshot that resolved it read it. With it, a backend finds the element again and
 /// acts once it holds still, at the center it has by then; without it, the action goes to its point as given.
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record NodeTarget
+public sealed record NodeTarget
 {
     public required string Role { get; init; }
 
@@ -601,7 +601,7 @@ internal sealed record NodeTarget
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record NodeTargetParent
+public sealed record NodeTargetParent
 {
     public required string Role { get; init; }
 
@@ -613,7 +613,7 @@ internal sealed record NodeTargetParent
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record TapParams
+public sealed record TapParams
 {
     public required Point Point { get; init; }
 
@@ -622,7 +622,7 @@ internal sealed record TapParams
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record MultiTapParams
+public sealed record MultiTapParams
 {
     public required Point Point { get; init; }
 
@@ -637,7 +637,7 @@ internal sealed record MultiTapParams
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record LongPressParams
+public sealed record LongPressParams
 {
     public required Point Point { get; init; }
 
@@ -649,7 +649,7 @@ internal sealed record LongPressParams
 
 /// <summary>A finger that moves from one point to another and lifts there.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record SwipeParams
+public sealed record SwipeParams
 {
     public required Point From { get; init; }
 
@@ -660,7 +660,7 @@ internal sealed record SwipeParams
 
 /// <summary>A press that picks an element up, carries it, and drops it.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record DragParams
+public sealed record DragParams
 {
     public required Point From { get; init; }
 
@@ -677,7 +677,7 @@ internal sealed record DragParams
 
 /// <summary>Replaces what a field holds; an empty <see cref="Text"/> clears it.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record FillParams
+public sealed record FillParams
 {
     public required Point Point { get; init; }
 
@@ -706,7 +706,7 @@ internal sealed record FillParams
 
 /// <summary>Types into whatever has the focus.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record TypeParams
+public sealed record TypeParams
 {
     public required string Text { get; init; }
 
@@ -729,7 +729,7 @@ internal sealed record TypeParams
 
 /// <summary>A key with a name of its own. A character goes through <see cref="TypeParams"/>.</summary>
 [JsonConverter(typeof(NamedEnumConverter<Key>))]
-internal enum Key
+public enum Key
 {
     Enter,
     Backspace,
@@ -743,13 +743,13 @@ internal enum Key
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record PressKeyParams
+public sealed record PressKeyParams
 {
     public required Key Key { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record SettleParams
+public sealed record SettleParams
 {
     /// <summary>How long the screen must hold still.</summary>
     public required uint QuietMs { get; init; }
@@ -762,7 +762,7 @@ internal sealed record SettleParams
 /// <see cref="Settled"/> is false when the screen was still moving at the timeout, which is an answer and not a failure: some
 /// screens never stop.
 /// </summary>
-internal sealed record SettleResult
+public sealed record SettleResult
 {
     public required bool Settled { get; init; }
 
@@ -773,7 +773,7 @@ internal sealed record SettleResult
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<Permission>))]
-internal enum Permission
+public enum Permission
 {
     /// <summary>Every permission the platform can set for the app.</summary>
     All,
@@ -791,7 +791,7 @@ internal enum Permission
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<PermissionState>))]
-internal enum PermissionState
+public enum PermissionState
 {
     Grant,
     Deny,
@@ -799,7 +799,7 @@ internal enum PermissionState
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record PermissionParams
+public sealed record PermissionParams
 {
     public required string BundleId { get; init; }
 
@@ -809,7 +809,7 @@ internal sealed record PermissionParams
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record LocationParams
+public sealed record LocationParams
 {
     public required double Latitude { get; init; }
 
@@ -817,7 +817,7 @@ internal sealed record LocationParams
 }
 
 [JsonConverter(typeof(LowerCaseEnumConverter<BiometricSensor>))]
-internal enum BiometricSensor
+public enum BiometricSensor
 {
     FaceId,
     TouchId,
@@ -825,14 +825,14 @@ internal enum BiometricSensor
 }
 
 [JsonConverter(typeof(LowerCaseEnumConverter<BiometricMatch>))]
-internal enum BiometricMatch
+public enum BiometricMatch
 {
     Match,
     Nonmatch,
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record BiometricParams
+public sealed record BiometricParams
 {
     public required BiometricSensor Sensor { get; init; }
 
@@ -840,7 +840,7 @@ internal sealed record BiometricParams
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record EnrollBiometricParams
+public sealed record EnrollBiometricParams
 {
     public required BiometricSensor Sensor { get; init; }
 
@@ -848,14 +848,14 @@ internal sealed record EnrollBiometricParams
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<Appearance>))]
-internal enum Appearance
+public enum Appearance
 {
     Light,
     Dark,
 }
 
 /// <summary>What <c>setLocale</c> replaced, to put back when a test ends.</summary>
-internal sealed record LocaleChange
+public sealed record LocaleChange
 {
     /// <summary>
     /// Null when the device had no locale set, which <c>setLocale(null)</c> restores. An Android device with several languages has
@@ -865,7 +865,7 @@ internal sealed record LocaleChange
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<FoldPose>))]
-internal enum FoldPose
+public enum FoldPose
 {
     Closed,
     HalfOpen,
@@ -873,7 +873,7 @@ internal enum FoldPose
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<HardwareButton>))]
-internal enum HardwareButton
+public enum HardwareButton
 {
     VolumeUp,
     VolumeDown,
@@ -882,7 +882,7 @@ internal enum HardwareButton
 
 /// <summary>A button of a TV remote.</summary>
 [JsonConverter(typeof(KebabCaseEnumConverter<RemoteKey>))]
-internal enum RemoteKey
+public enum RemoteKey
 {
     Up,
     Down,
@@ -903,14 +903,14 @@ internal enum RemoteKey
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<AlertAction>))]
-internal enum AlertAction
+public enum AlertAction
 {
     Accept,
     Dismiss,
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record VideoStartParams
+public sealed record VideoStartParams
 {
     /// <summary>An absolute path for the MP4, whose directory exists.</summary>
     public required string Path { get; init; }
@@ -920,7 +920,7 @@ internal sealed record VideoStartParams
 }
 
 /// <summary>A recording that plays: the file is complete when the stop resolves.</summary>
-internal sealed record VideoStopResult
+public sealed record VideoStopResult
 {
     public required string Path { get; init; }
 
@@ -928,14 +928,14 @@ internal sealed record VideoStopResult
 }
 
 [JsonConverter(typeof(KebabCaseEnumConverter<DoctorStatus>))]
-internal enum DoctorStatus
+public enum DoctorStatus
 {
     Pass,
     Warn,
     Fail,
 }
 
-internal sealed record DoctorCheck
+public sealed record DoctorCheck
 {
     public required string Name { get; init; }
 
@@ -948,7 +948,7 @@ internal sealed record DoctorCheck
     public string? Hint { get; init; }
 }
 
-internal sealed record DoctorReport
+public sealed record DoctorReport
 {
     /// <summary>No check failed.</summary>
     public required bool Ok { get; init; }
@@ -957,7 +957,7 @@ internal sealed record DoctorReport
 }
 
 [JsonConverter(typeof(ScreamingSnakeCaseEnumConverter<DriverErrorCode>))]
-internal enum DriverErrorCode
+public enum DriverErrorCode
 {
     /// <summary>The session's configuration cannot work, whatever the device does.</summary>
     InvalidConfig,
@@ -979,7 +979,7 @@ internal enum DriverErrorCode
     Cancelled,
 }
 
-internal sealed record DriverFailure
+public sealed record DriverFailure
 {
     /// <summary>A failure that changed nothing. Upstream's <c>DriverFailure::new</c>.</summary>
     public DriverFailure(DriverErrorCode code, string message)
@@ -1027,14 +1027,14 @@ internal sealed record DriverFailure
 }
 
 /// <summary>A <see cref="DriverFailure"/> on its way up the driver core. .NET-only: Rust's <c>Err</c> of <c>Outcome</c>.</summary>
-internal sealed class DriverFailureException(DriverFailure failure) : Exception(failure.Message)
+public sealed class DriverFailureException(DriverFailure failure) : Exception(failure.Message)
 {
     public DriverFailure Failure { get; } = failure;
 }
 
 /// <summary>What every call answers: <c>{ ok: true, value }</c> or <c>{ ok: false, error }</c>. Upstream's <c>envelope</c>.</summary>
 [JsonConverter(typeof(EnvelopeConverterFactory))]
-internal sealed record Envelope<T>
+public sealed record Envelope<T>
 {
     private Envelope(bool ok, T? value, DriverFailure? error)
     {

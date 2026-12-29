@@ -3,12 +3,17 @@
     <RootNamespace>E2E.MobileExperimental</RootNamespace>
     <AssemblyName>E2E.MobileExperimental</AssemblyName>
     <Description>Experimental managed mobile engine (iOS and Android) for the community .NET port of the e2e agentic testing framework. Not an official TesterArmy product.</Description>
-    <!-- Not published yet: the package holds the driver core and the backends, and no engine a test can run. -->
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <PackageId>E2E.MobileExperimental</PackageId>
+    <PackageTags>e2e;testing;agent;mobile;ios;android;experimental</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../E2E/E2E.csproj" />
     <InternalsVisibleTo Include="E2E.MobileExperimental.Tests" />
+    <InternalsVisibleTo Include="E2E.MobileExperimental.NUnit" />
+    <InternalsVisibleTo Include="E2E.MobileExperimental.XUnit.V3" />
+    <InternalsVisibleTo Include="E2E.MobileExperimental.TUnit" />
   </ItemGroup>
   <ItemGroup>
     <!-- The server that runs on an Android device, built by AndroidServer/build.ts: upstream's `include_bytes!`. -->
@@ -24,5 +29,6 @@
     />
     <!-- Upstream's `plist` crate: the reader of XML and binary property lists that `E2E.Mobile` has. -->
     <Compile Include="../E2E.Mobile/Plist.cs" Link="Core/IosXctest/Plist.cs" />
+    <None Include="../../README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

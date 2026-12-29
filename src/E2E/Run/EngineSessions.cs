@@ -702,6 +702,7 @@ internal sealed class EngineSessions
                                 BasicAuth = start.BasicAuth,
                                 Overrides = plan.Overrides,
                                 Traced = plan.Traced,
+                                OnTiming = opening.OnTiming,
                                 OnEvent = Route(sinks, opening, plan.Traced),
                                 Signal = openSignal = launchSignal,
                             }

@@ -390,6 +390,13 @@ public sealed record EngineOpenOptions
     /// The engine-specific settings for this client alone, as upstream's <c>EngineLaunchOptions.overrides</c>.
     /// </summary>
     public object? Overrides { get; init; }
+
+    /// <summary>
+    /// Takes one completed phase in milliseconds, named with a fixed <c>mobile.*</c>-style label, when the run is debugging
+    /// (<c>E2E_DEBUG</c>, the port's <c>--debug</c>). Null otherwise. Upstream's <c>EngineLaunchOptions.onTiming</c>. Keep arguments and
+    /// app content out of phase names.
+    /// </summary>
+    public Action<string, double>? OnTiming { get; init; }
 }
 
 /// <summary>One worker or host scope, as <see cref="Engine{TWorkerData}.Start"/> returns it (upstream's <c>EngineWorker</c>).</summary>

@@ -67,6 +67,7 @@ export default defineConfig({
                     items: [
                         { label: "Web", slug: "get-started/web" },
                         { label: "Mobile", slug: "get-started/mobile" },
+                        { label: "Mobile (experimental)", slug: "get-started/mobile-experimental" },
                         { label: ".NET MAUI", slug: "get-started/maui" },
                         { label: "Windows", slug: "get-started/windows" },
                         { label: "macOS", slug: "get-started/macos" },

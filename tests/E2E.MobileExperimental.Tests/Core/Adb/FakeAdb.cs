@@ -69,7 +69,7 @@ internal sealed class FakeAdb : IDisposable
     /// <summary>The same, but a service that <paramref name="refuse"/> has a reason for gets <c>FAIL</c> instead.</summary>
     public static FakeAdb Refusing(Func<string, string?> refuse, Action<string, Socket> answer) => new(refuse, answer);
 
-    public Device Device() => Server.Device("emulator-5554", Call(5000));
+    public E2E.MobileExperimental.Core.Android.Device Device() => Server.Device("emulator-5554", Call(5000));
 
     /// <summary>The services asked for, without the ones that only reach a device.</summary>
     public List<string> Services()
