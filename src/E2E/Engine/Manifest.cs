@@ -484,6 +484,7 @@ public static partial class EngineManifest
         "app",
         "screen",
         "context",
+        "launch",
         "platform",
         "request",
         "services",

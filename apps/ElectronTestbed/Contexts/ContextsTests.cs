@@ -17,7 +17,7 @@ public sealed class ContextsTests : TestbedTest
     public async Task A_second_app_process_keeps_data_of_its_own()
     {
         await App.OpenAsync();
-        var second = (WindowContext)await ScreenContext.CreateAsync(new ContextOptions { Name = "second" });
+        var second = (WindowContext)await LaunchAsync(new TestLaunchOptions { Name = "second" });
         Assert.Equal("second", second.Name);
         await second.App.OpenAsync();
 

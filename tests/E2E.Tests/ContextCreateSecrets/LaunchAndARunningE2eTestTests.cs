@@ -68,7 +68,7 @@ public sealed class LaunchAndARunningE2eTestTests
     }
 
     [Fact]
-    public async Task Allows_launch_in_a_worker_fixture_and_launch_1_as_a_context_create_name()
+    public async Task Keeps_a_standalone_worker_fixture_separate_from_a_client_named_launch_1()
     {
         var openStandalone = Fixture(
             "openStandalone",
