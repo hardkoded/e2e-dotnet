@@ -51,8 +51,7 @@ session from a shell without an MCP client. Differences from the TypeScript
 
 A breaking engine change: `MobilePrepareResult` carries `Resources` — each a
 `MobileResource` with its `Binding`, `Session`, and `ReceiptDir` — in place of
-the old `Env` dictionary. See [references/mobile.md](references/mobile.md),
-"Choosing a device".
+the old `Env` dictionary. See the mobile reference, "Choosing a device".
 
 References keep the rules and point to the docs for full API tables. A
 pointer such as `Full reference: docs/reference/cli.mdx.` names a page of the
