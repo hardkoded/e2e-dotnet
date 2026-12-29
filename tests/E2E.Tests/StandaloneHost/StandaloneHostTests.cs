@@ -28,7 +28,7 @@ public sealed class StandaloneHostTests : IDisposable
             ResultsDirectory = _report.Results,
             ProjectRoot = projectRoot ?? _report.Output,
             TargetName = "kiosk",
-            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+            Definition = engine.Engine,
             CacheEnabled = false,
             TestTitle = "standalone",
         };
@@ -40,7 +40,7 @@ public sealed class StandaloneHostTests : IDisposable
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
                 Env = new Dictionary<string, string?> { ["TOY_CACHE"] = "/run/cache" },
@@ -52,15 +52,13 @@ public sealed class StandaloneHostTests : IDisposable
         Assert.Empty(await host.CloseAsync());
 
         Assert.Equal(["prepare", "init", "dispose", "finish"], toy.Lifecycle);
-        Assert.Equal(1, toy.Prepared!.Slots);
+        Assert.Equal(1, toy.Prepared!.MaxWorkers);
         Assert.Equal("kiosk", toy.Prepared.TargetName);
         Assert.Equal(_report.Output, toy.Prepared.ProjectRoot);
-        Assert.Equal(toy.Prepared.RunId, toy.Finished!.RunId);
 
-        // What prepare left reaches the worker; the run's own variable wins.
-        var env = toy.Started!.Env!;
-        Assert.Equal("sim-a,sim-b", env["TOY_POOL"]);
-        Assert.Equal("/run/cache", env["TOY_CACHE"]);
+        // What prepare left reaches the worker as its entry, beside the run's own variables.
+        Assert.Equal("sim-a,sim-b", toy.Started!.Worker);
+        Assert.Equal("/run/cache", toy.Started.Env!["TOY_CACHE"]);
     }
 
     [Fact]
@@ -80,7 +78,7 @@ public sealed class StandaloneHostTests : IDisposable
     {
         var toy = new ToyEngine
         {
-            OnStart = (_, _) => throw new EngineException("ENVIRONMENT_UNAVAILABLE", "the app would not launch"),
+            OnStart = _ => throw new EngineException("ENVIRONMENT_UNAVAILABLE", "the app would not launch"),
         };
         var failure = await Assert.ThrowsAsync<EngineException>(() => Standalone.OpenAttemptAsync(Options(toy)));
         Assert.Equal("ENVIRONMENT_UNAVAILABLE", failure.Code);
@@ -92,7 +90,7 @@ public sealed class StandaloneHostTests : IDisposable
     {
         var toy = new ToyEngine
         {
-            OnStart = (_, _) => throw new EngineException("ENVIRONMENT_UNAVAILABLE", "the app would not launch"),
+            OnStart = _ => throw new EngineException("ENVIRONMENT_UNAVAILABLE", "the app would not launch"),
             OnFinish = _ => throw new InvalidOperationException("stop failed"),
         };
         var failure = await Assert.ThrowsAsync<EngineException>(() => Standalone.OpenAttemptAsync(Options(toy)));
@@ -136,7 +134,7 @@ public sealed class StandaloneHostTests : IDisposable
         var opening = Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
                 ReserveHost = new HostReservations().Reserve,
@@ -182,7 +180,7 @@ public sealed class StandaloneHostTests : IDisposable
         StandaloneHostOptions OptionsFor(ToyEngine engine, CancellationToken cancellationToken = default) =>
             new()
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Definition = engine.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
                 ReserveHost = reservations.Reserve,
@@ -235,10 +233,10 @@ public sealed class StandaloneHostTests : IDisposable
         var starting = new TaskCompletionSource();
         var toy = new ToyEngine
         {
-            OnStart = (_, token) =>
+            OnStart = options =>
             {
                 starting.SetResult();
-                return Task.Delay(Timeout.Infinite, token);
+                return Task.Delay(Timeout.Infinite, options.Signal);
             },
         };
         using var request = new CancellationTokenSource();
@@ -257,7 +255,7 @@ public sealed class StandaloneHostTests : IDisposable
         var owner = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
             }
@@ -265,7 +263,7 @@ public sealed class StandaloneHostTests : IDisposable
         var borrower = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
                 Borrows = owner,
@@ -294,7 +292,7 @@ public sealed class StandaloneHostTests : IDisposable
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
             }
@@ -321,7 +319,7 @@ public sealed class StandaloneHostTests : IDisposable
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
             }
@@ -346,7 +344,7 @@ public sealed class StandaloneHostTests : IDisposable
             host1 = await Standalone.OpenWorkerAsync(
                 new StandaloneHostOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(first),
+                    Definition = first.Engine,
                     TargetName = "kiosk",
                     ProjectRoot = _report.Output,
                 }
@@ -354,7 +352,7 @@ public sealed class StandaloneHostTests : IDisposable
             host2 = await Standalone.OpenWorkerAsync(
                 new StandaloneHostOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(second),
+                    Definition = second.Engine,
                     TargetName = "kiosk",
                     ProjectRoot = _report.Output,
                 }
@@ -364,7 +362,7 @@ public sealed class StandaloneHostTests : IDisposable
             var host3 = await Standalone.OpenWorkerAsync(
                 new StandaloneHostOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(third),
+                    Definition = third.Engine,
                     TargetName = "kiosk",
                     ProjectRoot = _report.Output,
                 }
@@ -383,7 +381,7 @@ public sealed class StandaloneHostTests : IDisposable
             var host4 = await Standalone.OpenWorkerAsync(
                 new StandaloneHostOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fourth),
+                    Definition = fourth.Engine,
                     TargetName = "kiosk",
                     ProjectRoot = _report.Output,
                 }

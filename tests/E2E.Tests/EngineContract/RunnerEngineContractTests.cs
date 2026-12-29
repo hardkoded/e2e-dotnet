@@ -11,7 +11,7 @@ namespace E2E.Tests.EngineContract;
 
 /// <summary>
 /// Ported from upstream's <c>engine-contract.test.ts</c>, whose tests run a project through the CLI over a fake engine. The
-/// port runs each body in a session over a custom <see cref="IEngine"/>. Not ported, because the port has no such feature:
+/// port runs each body in a session over a custom <see cref="Engine{TWorkerData}"/>. Not ported, because the port has no such feature:
 /// every other test of the file (the settleAttempt one is ported, as a partial) needs the <c>defineEngine</c> hooks (init, endAttempt), the runner
 /// (retries, workers, serial suites, plan notices), or sessions across tests and state. The tests that read a run are
 /// partial: one session stands for the run, and its report for the run's. "runs a contributed fixture with harness
@@ -41,7 +41,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    Definition = engine.Engine,
                     TestTitle = "launch hang",
                     LaunchTimeout = TimeSpan.FromMilliseconds(50),
                 }
@@ -60,7 +60,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    Definition = engine.Engine,
                     TestTitle = "artifact",
                     TargetName = "fake",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Target),
@@ -406,47 +406,53 @@ public sealed class RunnerEngineContractTests : IDisposable
         return failure;
     }
 
-    private sealed class NoVideoEngine : IEngine
+    private sealed class NoVideoEngine
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
         public int Started { get; private set; }
 
-        public string Platform => "web";
-
-        public string Version => "1.0";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.Observation;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-        {
-            Started++;
-            return Task.FromResult(
-                System.Reflection.DispatchProxy.Create<IEngineSession, VideoArtifactsTests.SessionProxy>()
+        public Engine<object> Engine =>
+            TestEngines.Of(
+                "web",
+                () =>
+                {
+                    Started++;
+                    return new EngineSessionHandle
+                    {
+                        Observe = (_, _) => throw new NotSupportedException("the handle is refused before it is used"),
+                    };
+                },
+                platform: "web",
+                version: "1.0"
             );
-        }
     }
 
-    internal sealed class HangingEngine : IEngine
+    internal sealed class HangingEngine
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
         private CancellationToken _token;
 
         public bool Stopped => _token.IsCancellationRequested;
 
-        public string Platform => "web";
-
-        public string Version => "1.0";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.None;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-        {
-            _token = cancellationToken;
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new InvalidOperationException("unreachable");
-        }
+        public Engine<object> Engine =>
+            new()
+            {
+                Name = "web",
+                Version = "1.0",
+                Platform = "web",
+                AppIdentity = (_, _) => "test-app",
+                Start = _ =>
+                    Task.FromResult(
+                        new EngineWorker
+                        {
+                            Open = async options =>
+                            {
+                                _token = options.Signal;
+                                await Task.Delay(Timeout.Infinite, options.Signal);
+                                throw new InvalidOperationException("unreachable");
+                            },
+                            Dispose = _ => Task.CompletedTask,
+                        }
+                    ),
+            };
     }
 
     /// <summary>Wraps an engine whose session throws from <c>Flush</c> (the fake engine's <c>onSettleAttempt</c>).</summary>

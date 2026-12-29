@@ -19,7 +19,7 @@ public sealed class ReplayingKeyboardDismissalTests
         var engine = new KeyboardDismissalEngine(initial, reports);
         var save = new RecordedTarget { Role = "button", Name = "Save" };
         await ChangeWaitFixture.ReplayAndSaveAsync(
-            engine,
+            engine.Engine,
             [new RecordedAction { Kind = "dismissKeyboard", Summary = "hide the keyboard" }],
             new RecordedAction
             {

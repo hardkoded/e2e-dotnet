@@ -58,7 +58,7 @@ public abstract class SessionFixtureBase : E2ETest
 
     internal static StateSpyEngine Spy { get; set; } = null!;
 
-    protected override IEngine CreateEngine() => Spy;
+    protected override IEngineDefinition? CreateEngineDefinition() => Spy.Engine;
 
     protected async Task SignInAsync(string value)
     {
@@ -147,6 +147,8 @@ public sealed class InitFactsFixture : SessionFixtureBase
     /// through <see cref="AppContext"/> data, as upstream's fixtures reach it through <c>globalThis</c>.
     /// </summary>
     internal const string InitsKey = "e2e.init-facts.inits";
+
+    protected override IEngineDefinition? CreateEngineDefinition() => null;
 
     protected override IEngine CreateEngine() =>
         throw new InvalidOperationException("this fixture hands the runner an engine handle");

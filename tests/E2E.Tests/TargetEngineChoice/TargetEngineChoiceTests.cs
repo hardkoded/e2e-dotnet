@@ -21,20 +21,6 @@ public sealed class TargetEngineChoiceTests
             App = new AppConfig { BundleId = "com.example.app" },
         };
 
-    private sealed class DeviceEngine(string platform) : IEngine
-    {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
-        public string Platform => platform;
-
-        public string Version => "1";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.PinnedApp;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
-
     [Fact]
     public void Builds_a_web_engine_for_a_web_target()
     {
