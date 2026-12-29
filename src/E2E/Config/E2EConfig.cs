@@ -129,8 +129,8 @@ public sealed class E2EConfig
     private static readonly string[] ReporterKeys = ["type", "options"];
 
     // The keys the `expect` group takes, in upstream's order: its unknown-key messages name them all, although the port reads
-    // `timeout`, `toPass`, and `toHaveScreenshot`.
-    private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
+    // `timeout`, `toPass`, `poll`, and `toHaveScreenshot`.
+    private static readonly string[] ExpectKeys = ["timeout", "toPass", "poll", "toHaveScreenshot"];
 
     private static readonly string[] TargetKeys =
     [
@@ -273,6 +273,12 @@ public sealed class E2EConfig
     /// </summary>
     public PassOptions ToPass { get; private init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
+
+    /// <summary>
+    /// Upstream's <c>expect.poll.intervals</c> (<c>ResolvedConfig.pollIntervals</c>): the pauses an <c>expect.poll</c> call starts from,
+    /// 100, 250, 500, and 1000 ms by default. Each is a positive whole number of milliseconds, and the last pause repeats.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> PollIntervals { get; private init; } = ExpectRetry.DefaultIntervals;
 
     /// <summary>
     /// Upstream's <c>expect.toHaveScreenshot</c> resolved (<c>ResolvedConfig.toHaveScreenshot</c>): the tolerance a <c>ToHaveScreenshotAsync</c> call
@@ -1197,6 +1203,7 @@ public sealed class E2EConfig
                 ActionTimeout = actionTimeout,
                 AssertionTimeout = assertionTimeout,
                 ToPass = expect.ToPass,
+                PollIntervals = expect.PollIntervals,
                 ToHaveScreenshot = expect.ToHaveScreenshot,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
@@ -2665,11 +2672,15 @@ public sealed class E2EConfig
     /// <summary>
     /// Upstream's <c>resolveExpectConfig</c> (#2676): the matcher defaults, read from the <c>expect</c> group or their older
     /// top-level spellings (<c>assertionTimeout</c> and <c>toPass</c>), with a default set under both spellings refused. The
-    /// group's <c>toHaveScreenshot</c> is the tolerance every screenshot call starts from (upstream's <c>resolveExpectConfig</c>, <c>config/expect-group.ts</c>).
+    /// group's <c>poll</c> is the default <c>Intervals</c> of <c>Expect.Poll</c>, and its <c>toHaveScreenshot</c> is the tolerance every
+    /// screenshot call starts from (upstream's <c>resolveExpectConfig</c>, <c>config/expect-group.ts</c>).
     /// </summary>
-    private static (TimeSpan Timeout, PassOptions ToPass, ScreenshotDefaults ToHaveScreenshot) ResolveExpectConfig(
-        JsonElement root
-    )
+    private static (
+        TimeSpan Timeout,
+        PassOptions ToPass,
+        IReadOnlyList<TimeSpan> PollIntervals,
+        ScreenshotDefaults ToHaveScreenshot
+    ) ResolveExpectConfig(JsonElement root)
     {
         var group = Property(root, "expect");
         if (group is { } raw)
@@ -2699,8 +2710,61 @@ public sealed class E2EConfig
                 ?? Command.PositiveMs(Property(root, "assertionTimeout"), "assertionTimeout")
                 ?? E2EDefaults.AssertionTimeout,
             toPass is not null ? ReadToPass(toPass, "expect.toPass") : ReadToPass(Property(root, "toPass")),
+            ReadPollIntervals(group is { } pollGroup ? Property(pollGroup, "poll") : null),
             ScreenshotTolerance.Resolve(group is { } screenshots ? Property(screenshots, "toHaveScreenshot") : null)
         );
+    }
+
+    /// <summary>Upstream's <c>resolvePollIntervals</c>: <c>expect.poll</c> is an object with only <c>intervals</c>, a non-empty list of positive milliseconds.</summary>
+    private static IReadOnlyList<TimeSpan> ReadPollIntervals(JsonElement? value)
+    {
+        if (value is not { } raw)
+        {
+            return ExpectRetry.DefaultIntervals;
+        }
+
+        if (raw.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("expect.poll must be an object, got " + Command.DescribeValue(raw));
+        }
+
+        foreach (var member in raw.EnumerateObject())
+        {
+            if (member.Name is not "intervals")
+            {
+                throw Invalid(
+                    "expect.poll has unknown key \""
+                        + member.Name
+                        + "\""
+                        + Suggestions.DidYouMean(member.Name, ["intervals"])
+                );
+            }
+        }
+
+        return Property(raw, "intervals") is { } list
+            ? CheckIntervals(list, "expect.poll.intervals")
+            : ExpectRetry.DefaultIntervals;
+    }
+
+    /// <summary>Upstream's <c>checkIntervals</c>: a non-empty array of positive safe integers of milliseconds, read as pauses.</summary>
+    private static IReadOnlyList<TimeSpan> CheckIntervals(JsonElement list, string label)
+    {
+        if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+        {
+            throw Invalid(label + " must be a non-empty array of milliseconds");
+        }
+
+        var index = 0;
+        var pauses = new List<TimeSpan>();
+        foreach (var entry in list.EnumerateArray())
+        {
+            pauses.Add(
+                Command.PositiveMs(entry, label + "[" + index++.ToString(CultureInfo.InvariantCulture) + "]")
+                    ?? TimeSpan.Zero
+            );
+        }
+
+        return pauses;
     }
 
     /// <summary>Upstream's <c>resolvePassOptions</c>: <c>timeout</c> 0 or a positive safe integer, <c>intervals</c> a non-empty list of them.</summary>
@@ -2736,28 +2800,9 @@ public sealed class E2EConfig
             && z == 0
                 ? TimeSpan.Zero
                 : Command.PositiveMs(Property(raw, "timeout"), label + ".timeout");
-        IReadOnlyList<TimeSpan> intervals = ExpectRetry.DefaultIntervals;
-        if (Property(raw, "intervals") is { } list)
-        {
-            if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
-            {
-                throw Invalid(label + ".intervals must be a non-empty array of milliseconds");
-            }
-
-            var index = 0;
-            var pauses = new List<TimeSpan>();
-            foreach (var entry in list.EnumerateArray())
-            {
-                pauses.Add(
-                    Command.PositiveMs(
-                        entry,
-                        label + ".intervals[" + index++.ToString(CultureInfo.InvariantCulture) + "]"
-                    ) ?? TimeSpan.Zero
-                );
-            }
-
-            intervals = pauses;
-        }
+        var intervals = Property(raw, "intervals") is { } list
+            ? CheckIntervals(list, label + ".intervals")
+            : ExpectRetry.DefaultIntervals;
 
         return new PassOptions { Timeout = timeout ?? TimeSpan.Zero, Intervals = intervals };
     }

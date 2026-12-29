@@ -49,6 +49,9 @@ internal sealed record PublishedAttempt
 
     /// <summary>The config's <c>toPass</c> defaults, which <see cref="ValueExpectation{T}.ToPassAsync(PassOptions?, CancellationToken)"/> falls back to (upstream's <c>toPass</c>).</summary>
     public PassOptions? ToPass { get; init; }
+
+    /// <summary>The config default for a poll's <c>Intervals</c> (upstream's <c>pollIntervals</c>). Null where the attempt names none.</summary>
+    public IReadOnlyList<TimeSpan>? PollIntervals { get; init; }
 }
 
 /// <summary>

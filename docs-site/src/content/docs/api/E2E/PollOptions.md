@@ -58,8 +58,9 @@ public IReadOnlyList<TimeSpan>? Intervals { get; init; }
 ```
 
 
-Pauses between reads. The default is 100, 250, 500 and 1000 milliseconds, and the last pause repeats. Each is a positive whole number of
-milliseconds, and the list is not empty (`INVALID_CONFIG` otherwise).
+Pauses between reads. The default is the config's `expect.poll.intervals` in a test or suite hook, else 100, 250, 500 and 1000
+milliseconds, and the last pause repeats. Each is a positive whole number of milliseconds, and the list is not empty
+(`INVALID_CONFIG` otherwise).
 
 **Value:** [IReadOnlyList&lt;TimeSpan&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
