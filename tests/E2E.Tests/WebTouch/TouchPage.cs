@@ -333,9 +333,10 @@ internal static class TouchPage
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true, Touchscreen = touchscreen })
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(new WebEngineOptions { Headless = true, Touchscreen = touchscreen })
                 ),
+                HookApp = HookApps.At(site.Url),
                 Model =
                     named is null && defaultExecutor is null
                         ? new ScriptedModel(_ => throw new InvalidOperationException("no model call expected"))

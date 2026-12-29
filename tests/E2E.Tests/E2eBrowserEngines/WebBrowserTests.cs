@@ -368,7 +368,7 @@ public sealed class WebBrowserTests
         Action<SessionEvent>? onEvent = null
     ) =>
         Launch.LaunchAsync(
-            new WebEngineAdapter(
+            WebEngine.Create(
                 new WebEngineOptions
                 {
                     Headless = true,

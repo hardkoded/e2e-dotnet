@@ -39,7 +39,7 @@ public sealed class ObservationDepthTests
 
         using var site = await TinySite.StartAsync(DeepListsHtml(NestedLists));
         await using var client = await Launch.LaunchAsync(
-            new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser }),
+            WebEngine.Create(new WebEngineOptions { Headless = true, BrowserName = browser }),
             new LaunchOptions { App = new LaunchApp { Url = site.Url } }
         );
         var web = Assert.IsType<WebContext>(client);

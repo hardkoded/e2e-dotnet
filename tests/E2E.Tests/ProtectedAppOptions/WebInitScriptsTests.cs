@@ -23,7 +23,7 @@ public sealed class WebInitScriptsTests
         foreach (var (scripts, message) in cases)
         {
             var error = Assert.Throws<EngineException>(() =>
-                new WebEngineAdapter(new WebEngineOptions { InitScripts = scripts! })
+                WebEngine.Create(new WebEngineOptions { InitScripts = scripts! })
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Matches(message, error.Message);

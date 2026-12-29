@@ -54,9 +54,8 @@ public sealed class ASecretInAnEngineOptionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
                 Model = judge,
                 Judge = judge,
@@ -217,9 +216,8 @@ public sealed class ASecretInAnEngineOptionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
                 BaseUrl = site.Url,
                 CacheEnabled = false,
@@ -289,9 +287,8 @@ public sealed class ASecretInAnEngineOptionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
                 BaseUrl = site.Url,
                 CacheEnabled = false,

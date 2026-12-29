@@ -28,7 +28,7 @@ public sealed class UploadsTests
                 "<input type=file aria-label=File><input type=file aria-label=Folder webkitdirectory>"
             );
             await using var context = await Launch.LaunchAsync(
-                new WebEngineAdapter(new WebEngineOptions { Headless = true }),
+                WebEngine.Create(new WebEngineOptions { Headless = true }),
                 new LaunchOptions { App = new LaunchApp { Url = site.Url } }
             );
             var web = Assert.IsType<WebContext>(context);
