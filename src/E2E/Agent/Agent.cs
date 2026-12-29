@@ -1456,15 +1456,16 @@ public sealed partial class Agent
             );
         }
 
+        // The caller's schema (`agent.extract`) is read by the model like the prompt, so its descriptions go through the same ledger. A
+        // schema too deep to mask fails before the call is counted.
+        schema = schema is { } responseSchema
+            ? ToolDefinitions.MaskSchemaDescriptions(responseSchema, _scope.Redactor.Redact, "the response schema")
+            : null;
         // Upstream's consumeModelCall: the call counts before the model runs, so a call that throws still leaves the adapter's
         // provenance and its count on the step.
         _scope.ModelCalls++;
         _scope.Steps.CountModelCall(ModelInfo(model));
 
-        // The caller's schema (`agent.extract`) is read by the model like the prompt, so its descriptions go through the same ledger.
-        schema = schema is { } responseSchema
-            ? ToolDefinitions.MaskSchemaDescriptions(responseSchema, _scope.Redactor.Redact, "the response schema")
-            : null;
         var redactedSystem = _scope.Redactor.Redact(system);
         CheckInputBound(redactedSystem, messages, agent.MaxInputTokens);
         ModelResponse response;

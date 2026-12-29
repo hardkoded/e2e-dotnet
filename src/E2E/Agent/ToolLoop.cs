@@ -272,7 +272,13 @@ public sealed record PreparedMessages(IReadOnlyList<ModelMessage> Messages, stri
         new((IReadOnlyList<ModelMessage>)messages);
 }
 
-internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepExecutor
+/// <summary>
+/// An executor that runs the port's tool loop. Upstream's loop names each call's provider from the AI SDK model; an
+/// <see cref="IAgentModel"/> has only its <see cref="IAgentModel.Name"/>, so the step takes no provider from the executor's name.
+/// </summary>
+internal interface IToolLoopExecutor : IStepExecutor;
+
+internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IToolLoopExecutor
 {
     // Upstream's WIND_DOWN_TURNS: turns remaining when the loop warns the model to wrap up.
     private const int WindDownTurns = 5;

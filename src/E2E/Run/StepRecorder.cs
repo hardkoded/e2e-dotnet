@@ -2230,8 +2230,9 @@ internal sealed partial class StepRecorder : IStepReport
     private void MergeModel(StepRecord current, StepModelInfo provenance, int calls)
     {
         var before = current.Model;
-        var provider = provenance.Provider;
-        var model = provenance.Model;
+        var provider = provenance.Provider is { } named ? RedactText(named) : null;
+        // Redacted whole, before the split: a secret that holds a slash would match neither half.
+        var model = provenance.Model is { } label ? RedactText(label) : null;
         if (provider is null && model is not null && model.IndexOf('/') is var slash and > 0)
         {
             provider = model[..slash];
@@ -2240,8 +2241,8 @@ internal sealed partial class StepRecorder : IStepReport
 
         var merged = new StepModelInfo
         {
-            Provider = provider is not null ? RedactText(provider) : before?.Provider,
-            Model = model is not null ? RedactText(model) : before?.Model,
+            Provider = provider ?? before?.Provider,
+            Model = model ?? before?.Model,
             Endpoint = provenance.Endpoint ?? before?.Endpoint,
             AdapterVersion = provenance.AdapterVersion is not null
                 ? RedactText(provenance.AdapterVersion)
