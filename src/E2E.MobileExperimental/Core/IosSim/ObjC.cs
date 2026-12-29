@@ -145,15 +145,27 @@ internal static class ObjC
     /// <summary>The class of this name, as a handle.</summary>
     public static nint Class(string name)
     {
-        var found = FindClass(name);
+        var found = TryClass(name);
         return found != 0
             ? found
             : throw new DriverFailureException(DriverFailure.Engine($"the class {name} is missing"));
     }
 
+    public static nint TryClass(string name) => LookUpClass(name);
+
     /// <summary>Whether instances of the class answer the selector.</summary>
-    public static bool HasInstanceMethod(nint type, string selector) =>
-        class_getInstanceMethod(type, Selector(selector)) != 0;
+    public static bool HasInstanceMethod(nint type, string selector) => InstanceMethod(type, selector) != 0;
+
+    public static nint InstanceMethod(nint type, string selector) => class_getInstanceMethod(type, Selector(selector));
+
+    public static uint ArgumentsCount(nint method) => method_getNumberOfArguments(method);
+
+    public static string? ReturnType(nint method) => CopyType(method_copyReturnType(method));
+
+    public static string? ArgumentType(nint method, uint at) => CopyType(method_copyArgumentType(method, at));
+
+    public static nint SetImplementation(nint method, nint implementation) =>
+        method_setImplementation(method, implementation);
 
     public static void Retain(nint handle) => objc_retain(handle);
 
@@ -290,6 +302,8 @@ internal static class ObjC
 
     public static Id Number(int value) => Send(Class("NSNumber"), "numberWithInt:", value).Id!;
 
+    public static Id Number(long value) => Send(Class("NSNumber"), "numberWithLongLong:", value).Id!;
+
     public static bool IsKind(Id value, string type) => Send(value, "isKindOfClass:", Class(type)).Bool;
 
     public static bool Responds(Id value, string selector) =>
@@ -345,6 +359,8 @@ internal static class ObjC
     public static Id? AsDict(Id? value) => value is not null && IsKind(value, "NSDictionary") ? value : null;
 
     public static Id? Entry(Id dictionary, string key) => Send(dictionary, "objectForKey:", Ns(key)).Id;
+
+    public static Id? Entry(Id dictionary, Id key) => Send(dictionary, "objectForKey:", key).Id;
 
     public static string? EntryText(Id dictionary, string key) => Text(Entry(dictionary, key));
 
@@ -433,6 +449,13 @@ internal static class ObjC
     /// </summary>
     public static (Reply Reply, Id? Error) SendError(Id receiver, string selector, params ReadOnlySpan<Arg> arguments)
     {
+        var (reply, error) = SendError(receiver.Handle, selector, arguments);
+        GC.KeepAlive(receiver);
+        return (reply, error);
+    }
+
+    public static (Reply Reply, Id? Error) SendError(nint receiver, string selector, params ReadOnlySpan<Arg> arguments)
+    {
         var slot = Marshal.AllocHGlobal(nint.Size);
         try
         {
@@ -458,16 +481,33 @@ internal static class ObjC
         });
     }
 
-    private static nint FindClass(string name)
+    private static nint LookUpClass(string name)
     {
         _ = s_foundation.Value;
         var bytes = Utf8(name);
         return objc_getClass(bytes);
     }
 
-    private static nint Selector(string name) => sel_registerName(Utf8(name));
+    public static nint Selector(string name) => sel_registerName(Utf8(name));
 
     private static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text + '\0');
+
+    private static string? CopyType(nint pointer)
+    {
+        if (pointer == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Marshal.PtrToStringAnsi(pointer);
+        }
+        finally
+        {
+            free(pointer);
+        }
+    }
 
     private static string? TextOf(nint text) =>
         text == 0 ? null : Marshal.PtrToStringUTF8(MsgSend(text, Selector("UTF8String")));
@@ -484,6 +524,22 @@ internal static class ObjC
     [DllImport(ObjCPath)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     private static extern nint class_getInstanceMethod(nint type, nint selector);
+
+    [DllImport(ObjCPath)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern uint method_getNumberOfArguments(nint method);
+
+    [DllImport(ObjCPath)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern nint method_copyReturnType(nint method);
+
+    [DllImport(ObjCPath)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern nint method_copyArgumentType(nint method, uint at);
+
+    [DllImport(ObjCPath)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern nint method_setImplementation(nint method, nint implementation);
 
     [DllImport(ObjCPath)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
@@ -512,5 +568,9 @@ internal static class ObjC
     [DllImport(SystemPath)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     private static extern ulong clock_gettime_nsec_np(int clock);
+
+    [DllImport(SystemPath)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern void free(nint pointer);
 #pragma warning restore SYSLIB1054
 }

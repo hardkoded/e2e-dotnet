@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.Android;
+using E2E.MobileExperimental.Tests.Core.IosXctest;
 using CoreCall = E2E.MobileExperimental.Core.Call;
 
 namespace E2E.MobileExperimental.Tests.Core.Driver;
@@ -606,6 +607,15 @@ public sealed class DriverTests : IDisposable
         Assert.Equal(["ios-sim"], Checked(Sim));
         Assert.Equal(["ios-xctest"], Checked("phone"));
         Assert.Equal(["ios-sim", "ios-xctest"], Checked(null));
+    }
+
+    [FactMac]
+    public void A_simulator_that_is_not_there_fails_its_checks()
+    {
+        var manager = new SessionManager(Backends.Default(), _rig.Claims);
+        using var ticket = manager.Begin("call", null, null, Long);
+        var report = manager.Doctor(Platform.Ios, "00000000-0000-4000-8000-000000000000", ticket);
+        Assert.False(report.Ok, string.Join(", ", report.Checks.Select(check => check.Name)));
     }
 
     [Fact]
