@@ -48,6 +48,7 @@ internal sealed class Recording : IDisposable
     }
 
     /// <summary>Starts to record, and returns once the first frame is written.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a recording nobody wants any more is left to end")]
     public static Recording Start(string path, Screen screen, Touches? touches, Call call)
     {
         var trimmed = Path.TrimEndingDirectorySeparator(path);
@@ -307,6 +308,7 @@ internal sealed class Recording : IDisposable
             _adaptor = adaptor;
         }
 
+        [SlopwatchSuppress("SW003", "As upstream: a file that is gone already needs no removal")]
         public static Writer Open(string path, (int Width, int Height) size, Orientation orientation)
         {
             try

@@ -588,6 +588,7 @@ internal sealed class Session : MobileSession
             Saved = null;
         }
 
+        [SlopwatchSuppress("SW003", "As upstream: a keyboard that cannot be put back is kept for the next try")]
         public void Dispose()
         {
             try
@@ -650,6 +651,7 @@ internal sealed class Session : MobileSession
             return true;
         }
 
+        [SlopwatchSuppress("SW003", "As upstream: a status bar that cannot be freed is freed the next time")]
         public void Dispose()
         {
             try
@@ -955,6 +957,7 @@ internal sealed class Session : MobileSession
         /// Runs an operation that acts on the device, after which nothing that was read before holds. Before the first one the
         /// device keeps its own settings, since a session may open only to see whether the device is free.
         /// </summary>
+        [SlopwatchSuppress("SW003", "As upstream: a status bar that could not be freed is freed the next time")]
         public T Acting<T>(Call call, Func<T> work)
         {
             // A clock that stands still is in no action's way.

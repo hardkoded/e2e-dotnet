@@ -22,6 +22,7 @@ namespace E2E.MobileExperimental.Tests.Core.IosSim;
 public sealed class SimulatorsTests
 {
     [FactSimulator]
+    [SlopwatchSuppress("SW003", "A claim a test still holds keeps its directory on Windows, as upstream leaves it")]
     public void a_session_drives_the_booted_simulator()
     {
         var claims = Path.Combine(Path.GetTempPath(), $"e2e-ios-sim-session-{Guid.NewGuid():N}");

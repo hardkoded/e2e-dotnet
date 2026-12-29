@@ -371,6 +371,7 @@ internal sealed class Screen : IDisposable
         };
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: a screen that cannot be let go of is left behind")]
     public void Dispose()
     {
         if (_disposed)
