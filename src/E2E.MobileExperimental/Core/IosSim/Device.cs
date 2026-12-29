@@ -287,14 +287,7 @@ internal sealed class Device
         // system finished starting. A device that was up already may be driven by another session.
         if (!wasUp)
         {
-            try
-            {
-                Hid.Connect(this, new AtomicBool(), call);
-            }
-            catch (DriverFailureException)
-            {
-                // As upstream: a session claims it again, and says what is wrong.
-            }
+            Hid.Connect(this, new AtomicBool(), call);
         }
 
         while (!FinishedBoot())

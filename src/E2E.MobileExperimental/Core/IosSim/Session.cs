@@ -1001,6 +1001,12 @@ internal sealed class Session : MobileSession
         {
             var result = ComeToRest(parameters, Min(QuietFor(), Call.Now - Acted), call);
             var rests = result.Settled && TimeSpan.FromMilliseconds(parameters.QuietMs) >= s_atRest;
+            // What is too small to count as motion here, such as a row of cards that coasts on, still draws frames.
+            if (rests && QuietFor() >= s_atRest)
+            {
+                InMotion = null;
+            }
+
             Rested = rests ? (Screen.CaptureThumbnail(), Call.Now) : null;
             return result;
         }
@@ -1272,7 +1278,7 @@ internal sealed class Session : MobileSession
                 && seen.At - Acted >= s_reaction;
             var seen = Seen;
             Seen = null;
-            var known = seen is not null && parameters.MaxChildren is null && Holds(seen) ? seen : null;
+            var known = seen is not null && Holds(seen) ? seen : null;
             var (look, at) = known is not null ? (known.Look, known.At) : (Look(parameters.MaxChildren, call), started);
             var (orientation, viewport) = (look.Orientation, look.Viewport);
             var tree = Tree.Read(look.List, viewport, parameters);
@@ -1282,7 +1288,7 @@ internal sealed class Session : MobileSession
                 look.KeyboardTruncated && tree.Keyboard is KeyboardInfo.Absent
                     ? new KeyboardInfo.Unknown()
                     : tree.Keyboard;
-            Seen = parameters.MaxChildren is null ? new LastLook(look, at, frames) : null;
+            Seen = new LastLook(look, at, frames);
             return new RawSnapshot
             {
                 Nodes = tree.Nodes,
@@ -1464,14 +1470,15 @@ internal sealed class Session : MobileSession
             var still = rests;
             if (!still)
             {
-                var moves = inMotion is { } end ? (end > Call.Now ? end - Call.Now : TimeSpan.Zero) : TimeSpan.Zero;
+                var moves = inMotion is { } end ? (Call.Now > end ? Call.Now - end : TimeSpan.Zero) : TimeSpan.Zero;
                 var quiet = moves == TimeSpan.Zero ? s_atRest / 2 : s_atRest;
                 var parameters = new SettleParams
                 {
                     QuietMs = (uint)quiet.TotalMilliseconds,
                     TimeoutMs = (uint)((moves > s_motionLimit ? moves : s_motionLimit)).TotalMilliseconds,
                 };
-                still = ComeToRest(parameters, TimeSpan.Zero, call).Settled;
+                var already = moves > TimeSpan.Zero ? Min(QuietFor(), Call.Now - Acted) : TimeSpan.Zero;
+                still = ComeToRest(parameters, already, call).Settled;
             }
 
             // What still slides can be too small a part of the screen for that to show, such as a row of cards on an iPad.

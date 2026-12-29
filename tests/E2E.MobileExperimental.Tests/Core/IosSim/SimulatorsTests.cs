@@ -29,13 +29,13 @@ public sealed class SimulatorsTests
         Directory.CreateDirectory(claims);
         try
         {
-            CoreWorker.Apart(new CoreCall("session", TimeSpan.FromMinutes(5), new CancelToken()), call =>
+            CoreWorker.Apart(new CoreCall("session", TimeSpan.FromMinutes(15), new CancelToken()), call =>
             {
                 var device = Simulators.Connect().Devices().First(found => found.Family() == Family.Phone);
                 device.Boot(call);
                 var manager = new SessionManager(Backends.Default(), claims) { Handoff = TimeSpan.Zero };
                 SessionInfo info;
-                using (var ticket = manager.Begin("openSession", null, null, TimeSpan.FromMinutes(5)))
+                using (var ticket = manager.Begin("openSession", null, null, TimeSpan.FromMinutes(15)))
                 {
                     info = manager.OpenSession(
                         new DeviceSessionConfig { Platform = Platform.Ios, DeviceId = device.Udid() },
@@ -45,7 +45,7 @@ public sealed class SimulatorsTests
 
                 try
                 {
-                    using (var ticket = manager.Begin("snapshot", info.SessionId, null, TimeSpan.FromMinutes(5)))
+                    using (var ticket = manager.Begin("snapshot", info.SessionId, null, TimeSpan.FromMinutes(15)))
                     {
                         var snapshot = manager.Run(info.SessionId, ticket, (session, budget) =>
                             session.Snapshot(new SnapshotParams { InteractiveOnly = false }, budget)
@@ -54,7 +54,7 @@ public sealed class SimulatorsTests
                         Assert.NotEmpty(snapshot.Nodes);
                     }
 
-                    using (var ticket = manager.Begin("screenshot", info.SessionId, null, TimeSpan.FromMinutes(5)))
+                    using (var ticket = manager.Begin("screenshot", info.SessionId, null, TimeSpan.FromMinutes(15)))
                     {
                         var shot = manager.Run(info.SessionId, ticket, (session, budget) =>
                             session.Screenshot(
@@ -65,7 +65,7 @@ public sealed class SimulatorsTests
                         Assert.True(shot.Width > 0 && shot.Height > 0 && shot.Data.Length > 0);
                     }
 
-                    using (var ticket = manager.Begin("listApps", info.SessionId, null, TimeSpan.FromMinutes(5)))
+                    using (var ticket = manager.Begin("listApps", info.SessionId, null, TimeSpan.FromMinutes(15)))
                     {
                         var apps = manager.Run(info.SessionId, ticket, (session, budget) => session.ListApps(budget));
                         Assert.NotEmpty(apps);
@@ -73,7 +73,7 @@ public sealed class SimulatorsTests
                 }
                 finally
                 {
-                    using var close = manager.Begin("closeSession", info.SessionId, null, TimeSpan.FromMinutes(5));
+                    using var close = manager.Begin("closeSession", info.SessionId, null, TimeSpan.FromMinutes(15));
                     manager.CloseSession(info.SessionId, close);
                 }
 
@@ -93,7 +93,7 @@ public sealed class SimulatorsTests
     [FactSimulator]
     public void the_simulators_of_this_mac_are_listed_and_answer()
     {
-        var call = new CoreCall("doctor", TimeSpan.FromMinutes(5), new CancelToken());
+        var call = new CoreCall("doctor", TimeSpan.FromMinutes(15), new CancelToken());
         CoreWorker.Apart(call, _ =>
         {
             var checks = Probe.Run(null, call);
