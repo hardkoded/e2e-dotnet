@@ -78,7 +78,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
             );
             Assert.True(await session.Web().EvaluateAsync<double>("window.scrollY") > 0);
             Assert.True(new FileInfo(await session.Screen.ScreenshotAsync()).Length > 0);
-            await session.BrowserCore.Clock.SetFixedTimeAsync(86_400_000L);
+            await session.Web().Clock.SetFixedTimeAsync(86_400_000L);
             Assert.Equal(86_400_000, await session.Web().EvaluateAsync<double>("globalThis.Date.now()"));
         });
 

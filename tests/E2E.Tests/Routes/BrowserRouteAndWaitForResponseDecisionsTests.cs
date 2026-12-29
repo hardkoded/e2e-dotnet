@@ -16,7 +16,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fetches_upstream_once_keeps_configured_headers_then_fulfills_an_amended_response() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/echo", async route =>
+            await routes.Context.RouteAsync("**/echo", async route =>
             {
                 var upstream = await route.FetchAsync();
                 Assert.Equal(200, upstream.Status);
@@ -56,7 +56,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         await WithRoutesAsync(
             async routes =>
             {
-                await routes.Browser.RouteAsync("**/echo", async route =>
+                await routes.Context.RouteAsync("**/echo", async route =>
                 {
                     var upstream = await route.FetchAsync();
                     Assert.Equal(200, upstream.Status);
@@ -85,7 +85,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Returns_an_upstream_redirect_without_following_it() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/redirect", async route =>
+            await routes.Context.RouteAsync("**/redirect", async route =>
             {
                 var upstream = await route.FetchAsync();
                 Assert.Equal(302, upstream.Status);
@@ -106,15 +106,15 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Partial_Hands_timeout_0_to_the_operation_as_a_budget_only_the_test_deadline_caps_and_refuses_a_negative_one() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = TimeSpan.Zero });
+            await routes.Context.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = TimeSpan.Zero });
             await routes.Screen.WaitForURLAsync(routes.Site.Origin + "/", TimeSpan.Zero);
             var negative = TimeSpan.FromMilliseconds(-1);
             foreach (
                 var call in new Func<Task>[]
                 {
-                    () => routes.Browser.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = negative }),
+                    () => routes.Context.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = negative }),
                     () => routes.Screen.WaitForURLAsync(routes.Site.Origin + "/", negative),
-                    () => routes.Browser.WaitForDownloadAsync(() => Task.CompletedTask, negative),
+                    () => routes.Context.WaitForDownloadAsync(() => Task.CompletedTask, negative),
                 }
             )
             {
@@ -128,7 +128,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         {
             var calls = 0;
             var failure = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.WaitForDownloadsAsync(
+                routes.Context.WaitForDownloadsAsync(
                     () =>
                     {
                         calls++;
@@ -147,7 +147,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         {
             var listeners = routes.DownloadListeners();
             var failure = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.WaitForDownloadsAsync(() => Task.CompletedTask, 2, TimeSpan.FromMilliseconds(30))
+                routes.Context.WaitForDownloadsAsync(() => Task.CompletedTask, 2, TimeSpan.FromMilliseconds(30))
             );
             Assert.Equal("ACTION_FAILED", failure.Code);
             Assert.Contains("0 of 2 downloads", failure.Message, StringComparison.Ordinal);
@@ -229,7 +229,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             var listeners = routes.DownloadListeners();
             var failure = new TestException("ASSERTION_FAILED", "trigger assertion");
             var thrown = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.WaitForDownloadsAsync(() => throw failure, 2, TimeSpan.FromMilliseconds(30))
+                routes.Context.WaitForDownloadsAsync(() => throw failure, 2, TimeSpan.FromMilliseconds(30))
             );
             Assert.Same(failure, thrown);
             Assert.Equal(listeners, routes.DownloadListeners());
@@ -285,7 +285,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 }
             }
 
-            await routes.Browser.GotoAsync(pathname);
+            await routes.Context.GotoAsync(pathname);
             Assert.Equal(
                 expected,
                 await Reached(
@@ -293,17 +293,17 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     "ASSERTION_FAILED"
                 )
             );
-            await routes.Browser.RouteAsync(pattern, route =>
+            await routes.Context.RouteAsync(pattern, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "routed" })
             );
             Assert.Equal(expected, await routes.FetchTextAsync(origin + pathname) == "routed");
-            await routes.Browser.UnrouteAsync(pattern);
+            await routes.Context.UnrouteAsync(pattern);
             var requested = Reached(
-                () => routes.Browser.WaitForRequestAsync(pattern, TimeSpan.FromMilliseconds(300)),
+                () => routes.Context.WaitForRequestAsync(pattern, TimeSpan.FromMilliseconds(300)),
                 "OPERATION_TIMEOUT"
             );
             var responded = Reached(
-                () => routes.Browser.WaitForResponseAsync(pattern, TimeSpan.FromMilliseconds(300)),
+                () => routes.Context.WaitForResponseAsync(pattern, TimeSpan.FromMilliseconds(300)),
                 "OPERATION_TIMEOUT"
             );
             var body = routes.FetchTextAsync(origin + pathname);
@@ -317,22 +317,22 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Clears_every_test_route_keeps_configured_headers_and_can_register_again() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/**", route =>
+            await routes.Context.RouteAsync("**/api/**", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "mock-api" })
             );
-            await routes.Browser.RouteAsync(new Regex(@"/echo\z"), route =>
+            await routes.Context.RouteAsync(new Regex(@"/echo\z"), route =>
                 route.FulfillAsync(new RouteFulfillResponse { Json = new { intercepted = true } })
             );
             Assert.Equal("mock-api", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
-            await routes.Browser.UnrouteAllAsync();
+            await routes.Context.UnrouteAllAsync();
             Assert.Equal("network:/api/quote", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Equal("open-sesame", (await routes.FetchEchoAsync(routes.Site.Origin + "/echo")).Headers["x-gate"]);
-            await routes.Browser.UnrouteAllAsync();
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.UnrouteAllAsync();
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "new-mock" })
             );
             Assert.Equal("new-mock", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
-            await routes.Browser.UnrouteAsync("**/api/quote");
+            await routes.Context.UnrouteAsync("**/api/quote");
             Assert.Equal("network:/api/quote", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
         });
 
@@ -341,7 +341,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             var kinds = new List<E2E.Engine.DialogType>();
-            var off = await routes.Browser.OnDialogAsync(
+            var off = await routes.Context.OnDialogAsync(
                 (DialogHandler)
                     (Func<E2E.Engine.Dialog, Task>)(
                         async dialog =>
@@ -363,7 +363,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     )
             );
             var answers = (
-                await routes.Browser.EvaluateAsync<DialogAnswers>(
+                await routes.Context.EvaluateAsync<DialogAnswers>(
                     "() => { window.alert('same message'); return { confirmed: window.confirm('same message'), prompt: window.prompt('same message') }; }"
                 )
             )!;
@@ -379,10 +379,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Answers_with_the_route_registered_last_when_two_fulfill() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/**", route =>
+            await routes.Context.RouteAsync("**/api/**", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "earlier" })
             );
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "later" })
             );
             Assert.Equal("later", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
@@ -394,12 +394,12 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             var earlier = 0;
-            await routes.Browser.RouteAsync("**/api/**", route =>
+            await routes.Context.RouteAsync("**/api/**", route =>
             {
                 earlier++;
                 return route.FulfillAsync(new RouteFulfillResponse { Body = "earlier" });
             });
-            await routes.Browser.RouteAsync("**/api/quote", route => route.ContinueAsync());
+            await routes.Context.RouteAsync("**/api/quote", route => route.ContinueAsync());
             Assert.Equal("network:/api/quote", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Equal(0, earlier);
             Assert.Equal(1, routes.Site.HitsOf("/api/quote"));
@@ -409,7 +409,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Continue_with_headers_keeps_the_page_Authorization_on_a_same_origin_redirect() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/redirect", route =>
+            await routes.Context.RouteAsync("**/redirect", route =>
                 route.ContinueAsync(
                     new RouteContinueOverrides
                     {
@@ -443,7 +443,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             Assert.NotEmpty(label);
-            await routes.Browser.RouteAsync("**" + target, route => route.ContinueAsync(
+            await routes.Context.RouteAsync("**" + target, route => route.ContinueAsync(
                     new RouteContinueOverrides
                     {
                         PostData = "17A",
@@ -451,8 +451,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     }
                 ));
             await routes.Page.EvaluateAsync("() => { document.cookie = 'hop=page'; }");
-            var waitingRequest = routes.Browser.WaitForRequestAsync("**/echo");
-            var waitingResponse = routes.Browser.WaitForResponseAsync("**/echo");
+            var waitingRequest = routes.Context.WaitForRequestAsync("**/echo");
+            var waitingResponse = routes.Context.WaitForResponseAsync("**/echo");
             var echo = await routes.FetchEchoAsync(
                 routes.Site.Origin + target,
                 new
@@ -483,15 +483,15 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fallback_skips_an_older_route_the_handler_unrouted_first() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/**", route =>
+            await routes.Context.RouteAsync("**/api/**", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "regular" })
             );
-            await routes.Browser.RouteAsync(new Regex("quote$"), route =>
+            await routes.Context.RouteAsync(new Regex("quote$"), route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "sale" })
             );
-            await routes.Browser.RouteAsync("**/api/quote", async route =>
+            await routes.Context.RouteAsync("**/api/quote", async route =>
             {
-                await routes.Browser.UnrouteAsync(new Regex("quote$"));
+                await routes.Context.UnrouteAsync(new Regex("quote$"));
                 await route.FallbackAsync();
             });
             Assert.Equal("regular", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
@@ -502,17 +502,17 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             async Task<string?> VaryAsync() =>
-                await routes.Browser.EvaluateAsync<string>(
+                await routes.Context.EvaluateAsync<string>(
                     "(target) => fetch(target, { credentials: 'include' }).then((reply) => reply.headers.get('vary'))",
                     routes.Unlisted.Origin + "/api/quote"
                 );
             var exposed = new Dictionary<string, string> { ["Access-Control-Expose-Headers"] = "Vary" };
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Json = new { }, Headers = exposed })
             );
             Assert.Equal("Origin", await VaryAsync());
             var varied = new Dictionary<string, string>(exposed) { ["Vary"] = "Accept" };
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Json = new { }, Headers = varied })
             );
             Assert.Equal("Accept, Origin", await VaryAsync());
@@ -523,10 +523,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             var attempts = 0;
-            await routes.Browser.RouteAsync("**/api/**", route =>
+            await routes.Context.RouteAsync("**/api/**", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "earlier after " + attempts })
             );
-            await routes.Browser.RouteAsync("**/api/quote", async route =>
+            await routes.Context.RouteAsync("**/api/quote", async route =>
             {
                 await route.FallbackAsync();
                 attempts += 1;
@@ -541,7 +541,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Keeps_the_configured_header_through(string name) =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/echo", route =>
+            await routes.Context.RouteAsync("**/echo", route =>
                 name == "continue" ? route.ContinueAsync() : route.FallbackAsync()
             );
             var echo = await routes.FetchEchoAsync(routes.Site.Origin + "/echo");
@@ -552,7 +552,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Continue_replaces_the_request_headers_and_adds_the_configured_header_on_top() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/echo", route => route.ContinueAsync(
+            await routes.Context.RouteAsync("**/echo", route => route.ContinueAsync(
                     new RouteContinueOverrides
                     {
                         Headers = new Dictionary<string, string>(route.Request.Headers)
@@ -574,7 +574,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             _ = name;
-            await routes.Browser.RouteAsync("**" + target, route => route.ContinueAsync(
+            await routes.Context.RouteAsync("**" + target, route => route.ContinueAsync(
                     new RouteContinueOverrides
                     {
                         Headers = new Dictionary<string, string>(route.Request.Headers) { ["x-keep"] = "yes" },
@@ -583,7 +583,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 ));
             var echo = JsonSerializer.Deserialize<Echo>(
                 (
-                    await routes.Browser.EvaluateAsync<string>(
+                    await routes.Context.EvaluateAsync<string>(
                         "(url) => fetch(url, { headers: { 'x-drop': 'a' } }).then((reply) => reply.text())",
                         routes.Site.Origin + target
                     )
@@ -600,7 +600,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Continue_sends_a_rewritten_url_method_and_body_without_touching_the_original() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route => route.ContinueAsync(
+            await routes.Context.RouteAsync("**/api/quote", route => route.ContinueAsync(
                     new RouteContinueOverrides
                     {
                         Url = "/echo",
@@ -622,10 +622,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Continue_to_another_port_on_the_same_host_leaves_the_configured_header_behind_and_to_a_listed_origin_keeps_it() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/unlisted", route =>
+            await routes.Context.RouteAsync("**/api/unlisted", route =>
                 route.ContinueAsync(new RouteContinueOverrides { Url = routes.Unlisted.Origin + "/echo" })
             );
-            await routes.Browser.RouteAsync("**/api/listed", route =>
+            await routes.Context.RouteAsync("**/api/listed", route =>
                 route.ContinueAsync(new RouteContinueOverrides { Url = routes.Listed.Origin + "/echo" })
             );
             Assert.False(
@@ -642,7 +642,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             var sent = new System.Collections.Concurrent.ConcurrentDictionary<string, string?>(StringComparer.Ordinal);
-            await routes.Browser.RouteAsync("**/echo", async route =>
+            await routes.Context.RouteAsync("**/echo", async route =>
             {
                 var echo = (await (await route.FetchAsync()).JsonAsync<Echo>())!;
                 sent[new Uri(route.Request.Url).GetLeftPart(UriPartial.Authority)] = echo.Headers.GetValueOrDefault(
@@ -674,7 +674,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Continue_to_another_origin_leaves_the_configured_header_behind() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.ContinueAsync(new RouteContinueOverrides { Url = routes.Site.OtherSite + "/echo" })
             );
             var echo = await routes.FetchEchoAsync(routes.Site.Origin + "/api/quote");
@@ -712,7 +712,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             _ = name;
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.ContinueAsync(new RouteContinueOverrides { Url = url })
             );
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
@@ -725,7 +725,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fulfills_a_project_file_with_its_bytes_and_a_type_from_its_extension() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Path = "quote.json" })
             );
             Assert.Equal(
@@ -749,7 +749,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         .Concat(CountingSite.AllBytes)
                         .Concat(new byte[] { 0xff })
                         .ToArray()[1..257];
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(new RouteFulfillResponse { BodyBytes = body })
             );
             Assert.Equal(CountingSite.AllBytes, await routes.FetchBytesAsync(routes.Site.Origin + "/api/quote"));
@@ -759,7 +759,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fetches_upstream_bytes_and_fulfills_them_unchanged() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/binary", async route =>
+            await routes.Context.RouteAsync("**/binary", async route =>
             {
                 var upstream = await route.FetchAsync();
                 await route.FulfillAsync(
@@ -773,7 +773,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fulfills_a_newline_joined_set_cookie_as_one_cookie_per_line() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route => route.FulfillAsync(
+            await routes.Context.RouteAsync("**/api/quote", route => route.FulfillAsync(
                     new RouteFulfillResponse
                     {
                         Headers = new Dictionary<string, string> { ["Set-Cookie"] = "a=b\nc=d; Path=/" },
@@ -781,7 +781,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     }
                 ));
             await routes.FetchTextAsync(routes.Site.Origin + "/api/quote");
-            var cookies = (await routes.Browser.CookiesAsync())
+            var cookies = (await routes.Context.CookiesAsync())
                 .Select(cookie => cookie.Name + "=" + cookie.Value)
                 .Order()
                 .ToList();
@@ -792,7 +792,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fulfills_under_the_given_contentType_or_the_last_content_type_header() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
                 route.FulfillAsync(
                     new RouteFulfillResponse { Json = new { cents = 1 }, ContentType = "application/vnd.quote+json" }
                 )
@@ -801,7 +801,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 new Reply("application/vnd.quote+json", "{\"cents\":1}"),
                 await routes.FetchReplyAsync(routes.Site.Origin + "/api/quote")
             );
-            await routes.Browser.RouteAsync("**/api/quote", route => route.FulfillAsync(
+            await routes.Context.RouteAsync("**/api/quote", route => route.FulfillAsync(
                     new RouteFulfillResponse
                     {
                         Path = "quote.json",
@@ -812,7 +812,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 new Reply("text/plain", "{\"cents\":4200}\n"),
                 await routes.FetchReplyAsync(routes.Site.Origin + "/api/quote")
             );
-            await routes.Browser.RouteAsync("**/api/quote", route => route.FulfillAsync(
+            await routes.Context.RouteAsync("**/api/quote", route => route.FulfillAsync(
                     new RouteFulfillResponse
                     {
                         Json = new { cents = 2 },
@@ -900,7 +900,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     "route.continue header \"set-cookie\" must not contain a control character"
                 ),
             };
-            await routes.Browser.RouteAsync("**/api/quote", decide);
+            await routes.Context.RouteAsync("**/api/quote", decide);
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
             var failure = await routes.ReportedFailureAsync();
@@ -911,7 +911,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Aborts_the_request_when_the_handler_returns_without_deciding_and_reports_the_failure() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", _ => Task.CompletedTask);
+            await routes.Context.RouteAsync("**/api/quote", _ => Task.CompletedTask);
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
             var failure = await routes.ReportedFailureAsync();
@@ -925,7 +925,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Keeps_the_first_decision_when_the_handler_decides_twice_and_reports_the_failure() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
             {
                 _ = route.FulfillAsync(new RouteFulfillResponse { Body = "first" });
                 return route.FulfillAsync(new RouteFulfillResponse { Body = "second" });
@@ -942,9 +942,9 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fails_a_navigation_its_route_aborted_as_an_action_failure_not_an_engine_fault() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/aborted", route => route.AbortAsync());
+            await routes.Context.RouteAsync("**/aborted", route => route.AbortAsync());
             var failure = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.GotoAsync(routes.Site.Origin + "/aborted")
+                routes.Context.GotoAsync(routes.Site.Origin + "/aborted")
             );
             Assert.Equal("ACTION_FAILED", failure.Code);
             Assert.Contains(
@@ -963,7 +963,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/refused", route =>
+            await routes.Context.RouteAsync("**/refused", route =>
                 route.FulfillAsync(
                     new RouteFulfillResponse { Headers = new Dictionary<string, string> { ["bad name"] = "x" } }
                 )
@@ -991,13 +991,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Takes_the_decision_the_moment_fulfill_is_called_awaited_or_not() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route =>
+            await routes.Context.RouteAsync("**/api/quote", route =>
             {
                 _ = route.FulfillAsync(new RouteFulfillResponse { Path = "quote.json" });
                 return Task.CompletedTask;
             });
             Assert.Equal("{\"cents\":4200}\n", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
-            Assert.Equal(routes.Site.Origin + "/", await routes.Browser.UrlAsync());
+            Assert.Equal(routes.Site.Origin + "/", await routes.Context.UrlAsync());
         });
 
     [Fact]
@@ -1007,7 +1007,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             var requested = new TaskCompletionSource();
             var released = new TaskCompletionSource();
             var decided = new TaskCompletionSource<string>();
-            await routes.Browser.RouteAsync("**/popup", route =>
+            await routes.Context.RouteAsync("**/popup", route =>
                 route.FulfillAsync(
                     new RouteFulfillResponse
                     {
@@ -1016,7 +1016,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     }
                 )
             );
-            await routes.Browser.RouteAsync("**/api/held", async route =>
+            await routes.Context.RouteAsync("**/api/held", async route =>
             {
                 requested.TrySetResult();
                 await released.Task;
@@ -1052,8 +1052,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            var browser = session.Web();
-            await browser.SetCookiesAsync([
+            var context = session.Web();
+            await context.SetCookiesAsync([
                 new BrowserCookie
                 {
                     Name = "flavor",
@@ -1061,7 +1061,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     Url = "/",
                 },
             ]);
-            var cookie = Assert.Single(await browser.CookiesAsync());
+            var cookie = Assert.Single(await context.CookiesAsync());
             Assert.Equal(
                 ("flavor", "oatmeal", "127.0.0.1", "/"),
                 (cookie.Name, cookie.Value, cookie.Domain, cookie.Path)
@@ -1074,7 +1074,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             var imageReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await routes.Browser.RouteAsync("/reload-commit-then-beforeunload", route => route.FulfillAsync(
+            await routes.Context.RouteAsync("/reload-commit-then-beforeunload", route => route.FulfillAsync(
                     new RouteFulfillResponse
                     {
                         ContentType = "text/html",
@@ -1093,7 +1093,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     }
                 ));
             var slowCount = 0;
-            await routes.Browser.RouteAsync("**/slow-reload-pixel.png", async route =>
+            await routes.Context.RouteAsync("**/slow-reload-pixel.png", async route =>
             {
                 if (Interlocked.Increment(ref slowCount) == 2)
                 {
@@ -1108,9 +1108,9 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     }
                 );
             });
-            await routes.Browser.GotoAsync("/reload-commit-then-beforeunload");
+            await routes.Context.GotoAsync("/reload-commit-then-beforeunload");
             var seen = new List<E2E.Engine.DialogType>();
-            var off = await routes.Browser.OnDialogAsync(async dialog =>
+            var off = await routes.Context.OnDialogAsync(async dialog =>
             {
                 await dialog.DismissAsync();
                 // Recorded once dismissed: while the dialog is open the page answers no reads, so its title reads empty.
@@ -1121,7 +1121,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             });
             try
             {
-                var reloading = routes.Browser.ReloadAsync();
+                var reloading = routes.Context.ReloadAsync();
                 await WaitUntilAsync(() => Volatile.Read(ref slowCount) == 2, "the reload requested its image twice");
                 // Trigger a user gesture and a second navigation while the committed reload is still waiting for load.
                 var input = Assert.Single(
@@ -1162,7 +1162,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 }
                 imageReady.TrySetResult();
                 await reloading;
-                Assert.Equal("Reload Committed", await routes.Browser.TitleAsync());
+                Assert.Equal("Reload Committed", await routes.Context.TitleAsync());
             }
             finally
             {
@@ -1176,7 +1176,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             var origin = routes.Site.Origin;
-            await routes.Browser.RouteAsync("**/checkout", route =>
+            await routes.Context.RouteAsync("**/checkout", route =>
                 route.FulfillAsync(
                     new RouteFulfillResponse
                     {
@@ -1186,11 +1186,11 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     }
                 )
             );
-            await routes.Browser.GotoAsync("/checkout");
+            await routes.Context.GotoAsync("/checkout");
             string? pending = null;
-            await routes.Browser.RouteAsync("**/report", async route =>
+            await routes.Context.RouteAsync("**/report", async route =>
             {
-                pending = await routes.Browser.TitleAsync();
+                pending = await routes.Context.TitleAsync();
                 await route.FulfillAsync(
                     new RouteFulfillResponse { ContentType = "text/html", Body = "<title>Sales report</title>" }
                 );
@@ -1212,14 +1212,14 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 CancellationToken.None
             );
             Assert.Equal($"Loading {origin}/report", pending);
-            Assert.Equal("Sales report", await routes.Browser.TitleAsync());
+            Assert.Equal("Sales report", await routes.Context.TitleAsync());
         });
 
     [Fact]
     public Task Accepts_a_beforeunload_dialog_no_handler_takes_so_navigate_leaves_the_page_without_failing_the_step() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("/draft-unhandled", route => route.FulfillAsync(
+            await routes.Context.RouteAsync("/draft-unhandled", route => route.FulfillAsync(
                     new RouteFulfillResponse
                     {
                         ContentType = "text/html",
@@ -1236,7 +1236,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         """,
                     }
                 ));
-            await routes.Browser.GotoAsync("/draft-unhandled");
+            await routes.Context.GotoAsync("/draft-unhandled");
             var input = Assert.Single(
                 await routes.Engine.LocateAsync(
                     new LocatorExpression
@@ -1258,8 +1258,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 },
                 CancellationToken.None
             );
-            await routes.Browser.GotoAsync("/other");
-            Assert.Equal(routes.Site.Origin + "/other", await routes.Browser.UrlAsync());
+            await routes.Context.GotoAsync("/other");
+            Assert.Equal(routes.Site.Origin + "/other", await routes.Context.UrlAsync());
             Assert.Null(await routes.ReportedFailureAsync());
         });
 
@@ -1334,7 +1334,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         site,
                         unlisted,
                         listed,
-                        session.BrowserCore,
+                        session.Web(),
                         session.Screen.Members<WebScreenMembers>(),
                         projectRoot,
                         WebEngineAdapter.SurfaceOf(session.Engine)!.Page(),
@@ -1409,7 +1409,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Matches_one_method_and_lets_another_reach_the_network() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "post", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "post", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Status = 201, Json = new { ok = true } })
             );
             var posted = await routes.FetchStatusAndBodyAsync(routes.Site.Origin + "/api/orders", "POST", "payload");
@@ -1422,7 +1422,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Matches_a_method_narrowed_RegExp_url() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(
+            await routes.Context.RouteAsync(
                 new RouteMatcher { Method = "POST", UrlRegex = new Regex(@"/api/orders\z") },
                 route => route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
@@ -1434,7 +1434,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Matches_a_lowercase_custom_method() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "PATCH", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "PATCH", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "patched" })
             );
             Assert.Equal("patched", await routes.FetchMethodTextAsync(routes.Site.Origin + "/api/orders", "patch"));
@@ -1444,10 +1444,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task A_method_narrowed_route_steps_aside_for_an_older_route() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/orders", route =>
+            await routes.Context.RouteAsync("**/api/orders", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "any method" })
             );
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
             Assert.Equal("any method", await routes.FetchTextAsync(routes.Site.Origin + "/api/orders"));
@@ -1458,10 +1458,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task A_method_narrowed_route_steps_aside_for_an_older_method_narrowed_route() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "GET", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "GET", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "get" })
             );
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
             Assert.Equal("get", await routes.FetchTextAsync(routes.Site.Origin + "/api/orders"));
@@ -1476,8 +1476,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task A_method_fallback_reaches_an_older_route_that_continues() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/echo", route => route.ContinueAsync());
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/echo" }, route =>
+            await routes.Context.RouteAsync("**/echo", route => route.ContinueAsync());
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/echo" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
             var echo = await routes.FetchEchoAsync(routes.Site.Origin + "/echo");
@@ -1489,8 +1489,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task A_method_fallback_reaches_an_older_route_that_aborts() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/quote", route => route.AbortAsync());
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/quote" }, route =>
+            await routes.Context.RouteAsync("**/api/quote", route => route.AbortAsync());
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/quote" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
@@ -1501,7 +1501,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task A_method_mismatch_lets_the_configured_headers_reach_the_network() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/echo" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/echo" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
             var echo = await routes.FetchEchoAsync(routes.Site.Origin + "/echo");
@@ -1513,7 +1513,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Keeps_a_method_narrowed_route_across_a_restart() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
             await routes.RestartAsync();
@@ -1524,13 +1524,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Unroutes_a_method_narrowed_route_without_touching_a_URL_only_one() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync("**/api/orders", route =>
+            await routes.Context.RouteAsync("**/api/orders", route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "any method" })
             );
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
-            await routes.Browser.UnrouteAsync(new RouteMatcher { Method = "post", Url = "**/api/orders" });
+            await routes.Context.UnrouteAsync(new RouteMatcher { Method = "post", Url = "**/api/orders" });
             Assert.Equal("any method", await routes.FetchMethodTextAsync(routes.Site.Origin + "/api/orders", "POST"));
         });
 
@@ -1538,10 +1538,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Unrouting_a_URL_only_leaves_a_method_narrowed_route() =>
         WithRoutesAsync(async routes =>
         {
-            await routes.Browser.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
+            await routes.Context.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" }, route =>
                 route.FulfillAsync(new RouteFulfillResponse { Body = "post" })
             );
-            await routes.Browser.UnrouteAsync("**/api/orders");
+            await routes.Context.UnrouteAsync("**/api/orders");
             Assert.Equal("post", await routes.FetchMethodTextAsync(routes.Site.Origin + "/api/orders", "POST"));
         });
 
@@ -1549,7 +1549,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     public Task Waits_for_a_response_of_one_method_ignoring_another() =>
         WithRoutesAsync(async routes =>
         {
-            var pending = routes.Browser.WaitForResponseAsync(new RouteMatcher { Method = "POST", Url = "**/echo" });
+            var pending = routes.Context.WaitForResponseAsync(new RouteMatcher { Method = "POST", Url = "**/echo" });
             await routes.FetchTextAsync(routes.Site.Origin + "/echo");
             await routes.FetchMethodTextAsync(routes.Site.Origin + "/api/other", "POST", "other");
             var posted = routes.FetchMethodTextAsync(routes.Site.Origin + "/echo", "POST", "payload");
@@ -1566,12 +1566,12 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         {
             var lower = new RouteMatcher { Method = "post", Url = "**/api/orders" };
             var regex = new RouteMatcher { Method = "POST", UrlRegex = new Regex("orders$") };
-            await routes.Browser.RouteAsync(lower, route => route.ContinueAsync());
-            await routes.Browser.RouteAsync(regex, route => route.ContinueAsync());
-            var pending = routes.Browser.WaitForResponseAsync(lower);
+            await routes.Context.RouteAsync(lower, route => route.ContinueAsync());
+            await routes.Context.RouteAsync(regex, route => route.ContinueAsync());
+            var pending = routes.Context.WaitForResponseAsync(lower);
             await routes.FetchMethodTextAsync(routes.Site.Origin + "/api/orders", "POST", "x");
             await pending;
-            await routes.Browser.UnrouteAsync(regex);
+            await routes.Context.UnrouteAsync(regex);
             string LabelOf(string api, int index) =>
                 routes.Steps().Where(step => step.Api == api).ElementAt(index).Label;
             Assert.Equal("POST \"**/api/orders\"", LabelOf("context.route", 0));
@@ -1593,10 +1593,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Task Call(RouteMatcher pattern) =>
                 api switch
                 {
-                    "context.route" => routes.Browser.RouteAsync(pattern, _ => Task.CompletedTask),
-                    "context.unroute" => routes.Browser.UnrouteAsync(pattern),
-                    "context.waitForResponse" => routes.Browser.WaitForResponseAsync(pattern),
-                    _ => routes.Browser.WaitForRequestAsync(pattern),
+                    "context.route" => routes.Context.RouteAsync(pattern, _ => Task.CompletedTask),
+                    "context.unroute" => routes.Context.UnrouteAsync(pattern),
+                    "context.waitForResponse" => routes.Context.WaitForResponseAsync(pattern),
+                    _ => routes.Context.WaitForRequestAsync(pattern),
                 };
 
             (RouteMatcher Pattern, string Message)[] cases =
@@ -1625,7 +1625,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         CountingSite Site,
         CountingSite Unlisted,
         CountingSite Listed,
-        Browser Browser,
+        WebContext Context,
         WebScreenMembers Screen,
         string ProjectRoot,
         IPage Page,
@@ -1676,13 +1676,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         /// <summary>One download through <c>waitForDownload</c>, or through <c>waitForDownloads</c> with a count of one.</summary>
         public Task Collect(string method, Func<Task> trigger, TimeSpan timeout) =>
             method == "waitForDownload"
-                ? Browser.WaitForDownloadAsync(trigger, timeout)
-                : Browser.WaitForDownloadsAsync(trigger, 1, timeout);
+                ? Context.WaitForDownloadAsync(trigger, timeout)
+                : Context.WaitForDownloadsAsync(trigger, 1, timeout);
 
         /// <summary>Fetches <paramref name="url"/> from the page; a failed fetch reads as <c>failed</c>.</summary>
         public async Task<string> FetchTextAsync(string url) =>
             (
-                await Browser.EvaluateAsync<string>(
+                await Context.EvaluateAsync<string>(
                     "(target) => fetch(target).then((reply) => reply.text(), () => 'failed')",
                     url
                 )
@@ -1699,7 +1699,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             string? body = null
         )
         {
-            var reply = await Browser.EvaluateAsync<Reply2>(
+            var reply = await Context.EvaluateAsync<Reply2>(
                 "async ([target, method, body]) => { const reply = await fetch(target, { method, body }); return { status: reply.status, body: await reply.text() }; }",
                 new[] { url, method, body }
             );
@@ -1709,7 +1709,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         /// <summary>Fetches <paramref name="url"/> from the page and returns its body bytes.</summary>
         public async Task<byte[]> FetchBytesAsync(string url) =>
             (
-                await Browser.EvaluateAsync<int[]>(
+                await Context.EvaluateAsync<int[]>(
                     "(target) => fetch(target).then(async (reply) => [...new Uint8Array(await reply.arrayBuffer())])",
                     url
                 )
@@ -1720,7 +1720,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         /// <summary>Fetches <paramref name="url"/> from the page and returns its content type and body.</summary>
         public async Task<Reply> FetchReplyAsync(string url) =>
             (
-                await Browser.EvaluateAsync<Reply>(
+                await Context.EvaluateAsync<Reply>(
                     "async (target) => { const reply = await fetch(target); return { contentType: reply.headers.get('content-type'), body: await reply.text() }; }",
                     url
                 )
@@ -1729,7 +1729,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         /// <summary>Fetches <paramref name="url"/> from the page and parses what <c>/echo</c> received.</summary>
         public async Task<Echo> FetchEchoAsync(string url, object? init = null)
         {
-            var text = await Browser.EvaluateAsync<string>(
+            var text = await Context.EvaluateAsync<string>(
                 "([target, options]) => fetch(target, options ?? undefined).then((reply) => reply.text())",
                 new[] { url, init }
             );
