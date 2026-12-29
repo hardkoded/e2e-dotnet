@@ -49,8 +49,7 @@ public sealed class ParallelFixturePoolTests
         return harness;
     }
 
-    private static string DeviceOf(MobilePrepareResult prepared) =>
-        prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")];
+    private static string? DeviceOf(MobilePrepareResult prepared) => Harness.BindingOf(prepared).DeviceId;
 
     [Fact]
     public async Task Parallel_engines_lease_distinct_devices_and_sessions_from_the_configured_pool()
@@ -63,11 +62,11 @@ public sealed class ParallelFixturePoolTests
         var firstPrepared = await first.Engine.PrepareAsync(first.PrepareInfo(1), CancellationToken.None);
         var secondPrepared = await second.Engine.PrepareAsync(second.PrepareInfo(1), CancellationToken.None);
 
-        Assert.Equal("""[{"deviceId":"U-17"}]""", DeviceOf(firstPrepared));
-        Assert.Equal("""[{"deviceId":"U-17P"}]""", DeviceOf(secondPrepared));
+        Assert.Equal("U-17", DeviceOf(firstPrepared));
+        Assert.Equal("U-17P", DeviceOf(secondPrepared));
 
-        var firstSession = await first.Boot("ios", 0, Harness.WorkerEnv(firstPrepared));
-        var secondSession = await second.Boot("ios", 0, Harness.WorkerEnv(secondPrepared));
+        var firstSession = await first.Boot("ios", 0, Harness.BindingOf(firstPrepared));
+        var secondSession = await second.Boot("ios", 0, Harness.BindingOf(secondPrepared));
         Assert.Equal("U-17", firstSession.BoundDevice.DeviceId);
         Assert.Equal("U-17P", secondSession.BoundDevice.DeviceId);
         Assert.Empty(first.Sessions.Intersect(second.Sessions));
@@ -111,7 +110,7 @@ public sealed class ParallelFixturePoolTests
         string[] pool = ["iPhone 17"];
         var first = Pooled(pool, coordinator);
         var firstPrepared = await first.Engine.PrepareAsync(first.PrepareInfo(1), CancellationToken.None);
-        var firstSession = await first.Boot("ios", 0, Harness.WorkerEnv(firstPrepared));
+        var firstSession = await first.Boot("ios", 0, Harness.BindingOf(firstPrepared));
 
         var waiting = coordinator.AcquireAsync(pool, CancellationToken.None);
         await Task.Delay(100);
@@ -139,7 +138,7 @@ public sealed class ParallelFixturePoolTests
 
         var next = Pooled(pool, coordinator);
         var prepared = await next.Engine.PrepareAsync(next.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal("""[{"deviceId":"U-17"}]""", DeviceOf(prepared));
+        Assert.Equal("U-17", DeviceOf(prepared));
     }
 
     [Fact]
@@ -150,7 +149,7 @@ public sealed class ParallelFixturePoolTests
         var harness = Pooled(pool, coordinator);
         var env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "iPhone 17 Pro" };
         var prepared = await harness.Engine.PrepareAsync(harness.PrepareInfo(1, env: env), CancellationToken.None);
-        Assert.Equal("""[{"deviceId":"U-17P"}]""", DeviceOf(prepared));
+        Assert.Equal("U-17P", DeviceOf(prepared));
 
         using var lease = await coordinator.AcquireAsync(pool, CancellationToken.None);
         Assert.Equal("iPhone 17", lease.Device);
@@ -187,7 +186,7 @@ public sealed class ParallelFixturePoolTests
             CancellationToken.None
         );
 
-        Assert.Equal("""[{"deviceId":"U-17P"}]""", DeviceOf(prepared));
+        Assert.Equal("U-17P", DeviceOf(prepared));
         Assert.Contains("U-17 is held by agent-device session \"e2e-other\"; trying the next free device", lines);
         Assert.Contains("slot 0 drives iPhone 17 Pro instead", lines);
 
@@ -215,7 +214,7 @@ public sealed class ParallelFixturePoolTests
 
         failing.Fake.Respond(DeviceMethods.DevicesBoot, _ => throw new InvalidOperationException("no simulator"));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() =>
-            failing.Boot("ios", env: Harness.WorkerEnv(prepared))
+            failing.Boot("ios", binding: Harness.BindingOf(prepared))
         );
         Assert.Contains("no simulator", refused.Message, StringComparison.Ordinal);
         Assert.Contains(DeviceMethods.SessionsClose, failing.Fake.Methods());
@@ -224,7 +223,7 @@ public sealed class ParallelFixturePoolTests
         var nextPrepared = await next
             .Engine.PrepareAsync(next.PrepareInfo(1), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal("""[{"deviceId":"U-17"}]""", DeviceOf(nextPrepared));
+        Assert.Equal("U-17", DeviceOf(nextPrepared));
     }
 
     [Fact]
@@ -284,12 +283,8 @@ public sealed class ParallelFixturePoolTests
             shared: true
         );
         Assert.NotNull(firstPrepared);
-        var firstEnv = ((MobileResource)firstPrepared.Workers![0]).Env;
-        var firstSession = await first.Boot(
-            "ios",
-            0,
-            firstEnv.ToDictionary(pair => pair.Key, pair => (string?)pair.Value)
-        );
+        var firstResource = (MobileResource)firstPrepared.Workers![0];
+        var firstSession = await first.Boot("ios", 0, firstResource.Binding);
         await firstSession.DisposeAsync();
         // The worker of a lease-less local device is kept at the attempt end, so the device is free only once the engine is disposed.
         await first.Engine.DisposeAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
@@ -307,8 +302,8 @@ public sealed class ParallelFixturePoolTests
             )
             .WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotNull(secondPrepared);
-        var secondEnv = ((MobileResource)secondPrepared.Workers![0]).Env;
-        Assert.Equal("""[{"deviceId":"U-17"}]""", secondEnv[Harness.PoolVariableIn(secondEnv, "IOS")]);
+        var secondResource = (MobileResource)secondPrepared.Workers![0];
+        Assert.Equal("U-17", secondResource.Binding?.DeviceId);
         await second.Engine.FinishAsync(Harness.FinishInfo(targetName: "ios"), CancellationToken.None);
     }
 
@@ -336,7 +331,7 @@ public sealed class ParallelFixturePoolTests
         var prepared = await second
             .Engine.PrepareAsync(second.PrepareInfo(1), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal("""[{"deviceId":"U-17"}]""", DeviceOf(prepared));
+        Assert.Equal("U-17", DeviceOf(prepared));
     }
 
     [Fact]
@@ -360,7 +355,7 @@ public sealed class ParallelFixturePoolTests
         var prepared = await next
             .Engine.PrepareAsync(next.PrepareInfo(1), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal("""[{"deviceId":"U-17"}]""", DeviceOf(prepared));
+        Assert.Equal("U-17", DeviceOf(prepared));
     }
 
     [Fact]

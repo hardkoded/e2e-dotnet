@@ -172,10 +172,11 @@ internal sealed class Harness
         );
     }
 
-    /// <summary>Starts the worker of one slot, as its init does, with the environment the runner left.</summary>
+    /// <summary>Starts the worker of one slot, as its init does, with its prepared binding and the run's environment.</summary>
     public Task<MobileSurface> Boot(
         string targetName = "ios-simulator",
         int workerSlot = 0,
+        SlotBinding? binding = null,
         IReadOnlyDictionary<string, string?>? env = null,
         string? artifactsDir = null,
         TimeSpan? actionTimeout = null,
@@ -193,6 +194,7 @@ internal sealed class Harness
                 TargetName = targetName,
                 HostId = hostId,
                 WorkerSlot = workerSlot,
+                Binding = binding,
                 ProjectRoot = Root,
                 Env = env ?? new Dictionary<string, string?>(),
                 ArtifactsDir = artifactsDir,
@@ -242,17 +244,12 @@ internal sealed class Harness
             CleanupTimeout = TimeSpan.FromSeconds(5),
         };
 
-    /// <summary>The environment a worker is started with from what <c>prepare</c> returned.</summary>
-    public static IReadOnlyDictionary<string, string?> WorkerEnv(MobilePrepareResult result) =>
-        result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
+    /// <summary>The resource <c>prepare</c> handed the worker of one slot.</summary>
+    public static MobileResource ResourceOf(MobilePrepareResult result, int slot = 0) =>
+        (result.Resources ?? throw new InvalidOperationException("prepare bound no worker"))[slot];
 
-    /// <summary>The pool variable <c>prepare</c> wrote for a target, found by its readable prefix (the suffix is a digest of the name).</summary>
-    public static string PoolVariableIn(IReadOnlyDictionary<string, string> env, string readable)
-    {
-        var pattern = new Regex($"^E2E_AGENT_DEVICE_POOL_{readable}_[0-9A-F]{{8}}$");
-        return env.Keys.FirstOrDefault(key => pattern.IsMatch(key))
-            ?? throw new InvalidOperationException($"no pool variable for {readable} in {string.Join(", ", env.Keys)}");
-    }
+    /// <summary>The binding <c>prepare</c> handed the worker of one slot.</summary>
+    public static SlotBinding BindingOf(MobilePrepareResult result, int slot = 0) => ResourceOf(result, slot).Binding!;
 }
 
 /// <summary>A clock only a test moves. Its timestamps, which an input budget measures, move only when a test spends time on a device command, not with the engine's waits.</summary>

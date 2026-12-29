@@ -149,9 +149,7 @@ internal sealed partial class MobileSurface
         _slot = (info.TargetName, info.HostId, info.WorkerSlot);
         _runId = info.RunId;
         _targetName = info.TargetName;
-        _receiptDir = info.ReceiptDir
-            ?? info.Env.GetValueOrDefault(DeviceBindings.ReceiptVariable(info.TargetName, info.HostId))
-            ?? runtime.ReceiptDirOf(info.TargetName, info.HostId);
+        _receiptDir = info.ReceiptDir ?? runtime.ReceiptDirOf(info.TargetName, info.HostId);
         if (runtime.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
         {
             _leaseRecorder = new LeaseRecorder(provider, lease, info.RunId, info.TargetName, info.AttemptId, info.Env);
@@ -302,8 +300,11 @@ internal sealed partial class MobileSurface
         try
         {
             var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
-            var binding = info.Another?.Binding ?? runtime.Pool.Binding(owner, info.WorkerSlot, info.Env);
+            var binding = info.Another?.Binding
+                ?? info.Binding
+                ?? runtime.Pool.Binding(owner, info.WorkerSlot, info.Env);
             var session = info.Another?.Session
+                ?? info.Session
                 ?? (binding is { Attached: true, Session: { } driven } ? driven : null)
                 ?? runtime.Pool.Session(owner, info.WorkerSlot);
             if (device is not null)

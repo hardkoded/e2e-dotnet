@@ -398,8 +398,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
             ["device"] = "iPhone 16e",
         });
         var prepared = await PrepareAsync(h);
-        var env = Harness.WorkerEnv(prepared);
-        var root = await TestWorker.StartAsync(h, env: env);
+        var root = await TestWorker.StartAsync(h, resource: Harness.ResourceOf(prepared));
         var first = await root.OpenAsync("a1");
         var second = await root.OpenAsync("a2");
         var session = h

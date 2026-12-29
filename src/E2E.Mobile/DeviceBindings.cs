@@ -2,36 +2,47 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Engine;
 
 namespace E2E.Mobile;
 
 /// <summary>
 /// What <see cref="MobileEngine"/>'s <c>Prepare</c> hands one worker's <c>Start</c> (upstream's <c>MobileResource</c>, <c>mobile/src/bindings.ts</c>): the run and
-/// target the worker belongs to, its slot, and the environment the pool's binding of the target travels in. .NET-only shape: upstream's worker data is the
-/// slot's resource itself; this port's pool keeps its bindings behind <see cref="DeviceBindings.Variable"/>, so the worker data names them.
+/// target the worker belongs to, the device and warmed session it drives, and the directory its storage receipts go in. The resource is the worker
+/// data of a contract-v2 engine; nothing of it travels in the environment.
 /// </summary>
 public sealed record MobileResource
 {
-    /// <summary>The run <c>Prepare</c> bound the devices for.</summary>
+    /// <summary>The run <c>Prepare</c> bound the devices for. Upstream's <c>MobileResource.runId</c>.</summary>
     public required string RunId { get; init; }
 
-    /// <summary>The target <c>Prepare</c> bound the devices for.</summary>
+    /// <summary>The target <c>Prepare</c> bound the devices for. Upstream's <c>MobileResource.targetName</c>.</summary>
     public required string TargetName { get; init; }
 
-    /// <summary>A token no other <c>launch()</c> host holds, which keeps two hosts of one target off each other's bindings.</summary>
+    /// <summary>
+    /// The device, daemon, and client configuration this worker drives. Upstream's <c>MobileResource.binding</c>. Null for a worker started
+    /// without prepare's data, which acquires a free device of its own: the port hands worker data to every worker, while upstream's resource
+    /// is absent when nothing prepared it.
+    /// </summary>
+    public SlotBinding? Binding { get; init; }
+
+    /// <summary>
+    /// The agent-device session to resume, named after the run and slot. Upstream's <c>MobileResource.session</c>. Null alongside a null
+    /// <see cref="Binding"/>, where the pool names the session itself.
+    /// </summary>
+    public string? Session { get; init; }
+
+    /// <summary>
+    /// The directory this worker keeps its storage cleanup receipts in, shared by replacement workers even if their temporary directories differ.
+    /// Upstream's <c>MobileResource.receiptDir</c>.
+    /// </summary>
+    public string? ReceiptDir { get; init; }
+
+    /// <summary>.NET-only: a token no other <c>launch()</c> host holds, which keeps two hosts of one target apart.</summary>
     public string? HostId { get; init; }
 
-    /// <summary>The worker slot, the index of this worker's device among those <c>Prepare</c> bound.</summary>
+    /// <summary>.NET-only: the worker slot, the index of this worker's device among those <c>Prepare</c> bound.</summary>
     public int WorkerSlot { get; init; }
-
-    /// <summary>The variables <c>Prepare</c> left: the encoded bindings of the target, which the worker's start resolves its device from.</summary>
-    public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>An agent-device daemon other than the local one.</summary>
@@ -99,18 +110,11 @@ public sealed record SlotBinding : DeviceConnection
 }
 
 /// <summary>
-/// What one worker slot drives, and how it travels from <c>prepare</c> to the worker's start. Every way a pool
-/// comes by devices (a configured list, the booted devices it discovered, the leases a provider granted) ends in
-/// one <see cref="SlotBinding"/> per slot, read through one environment variable whatever produced it.
+/// The device bindings of the mobile pool: the names a binding's device is known by, and the client configuration a binding may carry.
+/// Upstream's <c>bindings.ts</c> helpers and types.
 /// </summary>
 public static class DeviceBindings
 {
-    /// <summary>
-    /// The most the serialized bindings of one target may occupy in a worker's environment: a lease comes from
-    /// third-party code, and an oversized environment fails the worker spawn with an opaque error.
-    /// </summary>
-    public const int MaxEnvironmentBytes = 16 * 1024;
-
     /// <summary>
     /// Reserved for the engine and the daemon field, where a provider's value would be silently overruled, and for the coordinate unit and
     /// density, which follow <see cref="MobileOptions.Coordinates"/>.
@@ -119,11 +123,6 @@ public static class DeviceBindings
         ["session", "daemonBaseUrl", "daemonAuthToken", "daemonTransport", "coordinateUnit", "coordinateDensity"],
         StringComparer.Ordinal
     );
-
-    private static readonly JsonSerializerOptions Compact = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
 
     /// <summary>What a binding's device is known by to the pool: its id, else the name it was configured by. Upstream's <c>deviceKey</c>.</summary>
     internal static string? DeviceKey(SlotBinding? binding) => binding?.DeviceId ?? binding?.Device;
@@ -153,207 +152,11 @@ public static class DeviceBindings
     /// </summary>
     public static string? PinnedApp(MobileAppDeclaration app, string? installedApp) => app.BundleId ?? installedApp;
 
-    /// <summary>
-    /// The environment variable a target's bindings travel to the workers in: the name made environment-safe for
-    /// reading, plus a digest of the exact name so <c>ios-a</c> and <c>ios.a</c> never share a key. A <c>launch()</c> host's <paramref name="hostId"/> joins the digest: a host opened inside a test inherits the run's environment, where the run's own bindings for a target of the same name already sit.
-    /// </summary>
-    public static string Variable(string targetName, string? hostId = null)
-    {
-        var readable = new string(
-            targetName
-                .Select(character => char.IsAsciiLetterOrDigit(character) ? char.ToUpperInvariant(character) : '_')
-                .ToArray()
-        );
-        var digest = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(hostId is null ? targetName : $"{targetName}\0{hostId}"))
-        )[..8];
-        return $"E2E_AGENT_DEVICE_POOL_{readable}_{digest}";
-    }
-
-    /// <summary>
-    /// The environment variable the directory of a target's cleanup receipts travels to its workers in, named like <see cref="Variable"/>. .NET-only:
-    /// upstream's <c>MobileResource.receiptDir</c> travels beside the binding, and the port's resource is the binding, which tests compare whole.
-    /// </summary>
-    public static string ReceiptVariable(string targetName, string? hostId = null) =>
-        Variable(targetName, hostId)
-            .Replace("E2E_AGENT_DEVICE_POOL_", "E2E_AGENT_DEVICE_RECEIPT_", StringComparison.Ordinal);
-
-    /// <summary>Serializes the bindings for the environment: declared fields only, bounded.</summary>
-    public static string Encode(IReadOnlyList<SlotBinding> bindings)
-    {
-        var array = new JsonArray();
-        foreach (var binding in bindings)
-        {
-            array.Add(
-                DeviceArgs.Of(
-                    ("device", Text(binding.Device)),
-                    ("deviceId", Text(binding.DeviceId)),
-                    (
-                        "daemon",
-                        binding.Daemon is null
-                            ? null
-                            : DeviceArgs.Of(
-                                ("baseUrl", Text(binding.Daemon.BaseUrl)),
-                                ("authToken", Text(binding.Daemon.AuthToken))
-                            )
-                    ),
-                    ("client", binding.Client?.DeepClone()),
-                    ("installedApp", Text(binding.InstalledApp)),
-                    ("leaseId", Text(binding.LeaseId)),
-                    ("session", Text(binding.Session)),
-                    ("attached", binding.Attached ? JsonValue.Create(true) : null)
-                )
-            );
-        }
-
-        var encoded = array.ToJsonString(Compact);
-        var bytes = Encoding.UTF8.GetByteCount(encoded);
-        if (bytes > MaxEnvironmentBytes)
-        {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"the device bindings take {bytes} bytes; the worker environment carries at most {MaxEnvironmentBytes}",
-                retryable: false
-            );
-        }
-
-        return encoded;
-    }
-
-    /// <summary>The bindings a <c>prepare</c> left in the environment, or null when there are none it can read.</summary>
-    public static IReadOnlyList<SlotBinding>? Decode(string? raw)
-    {
-        if (raw is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            if (JsonNode.Parse(raw) is not JsonArray array)
-            {
-                return null;
-            }
-
-            var bindings = new List<SlotBinding>();
-            foreach (var item in array)
-            {
-                if (item is not JsonObject entry || !TryRead(entry, out var binding))
-                {
-                    return null;
-                }
-
-                bindings.Add(binding);
-            }
-
-            return bindings;
-        }
-        catch (JsonException)
-        {
-            // Not ours to read.
-            return null;
-        }
-    }
-
-    /// <summary>Plain JSON data with none of the reserved keys: what survives the environment and what the engine will not override.</summary>
+    /// <summary>Plain JSON data with none of the reserved keys: what is safe to send to a client and what the engine will not override.</summary>
     public static bool IsClientConfig(JsonObject? client) =>
         client is not null && client.All(pair => !ReservedClientKeys.Contains(pair.Key)) && IsJsonData(client);
 
-    private static bool TryRead(JsonObject entry, out SlotBinding binding)
-    {
-        binding = new SlotBinding();
-        if (
-            !TryString(entry, "device", out var device)
-            || !TryString(entry, "deviceId", out var deviceId)
-            || !TryString(entry, "installedApp", out var installedApp)
-            || !TryString(entry, "leaseId", out var leaseId)
-            || !TryString(entry, "session", out var session)
-            || !TryAttached(entry, out var attached)
-        )
-        {
-            return false;
-        }
-
-        DeviceDaemon? daemon = null;
-        if (entry["daemon"] is { } daemonNode)
-        {
-            if (
-                daemonNode is not JsonObject daemonObject
-                || !TryString(daemonObject, "baseUrl", out var baseUrl)
-                || baseUrl is null
-                || !TryString(daemonObject, "authToken", out var authToken)
-            )
-            {
-                return false;
-            }
-
-            daemon = new DeviceDaemon(baseUrl, authToken);
-        }
-
-        JsonObject? client = null;
-        if (entry["client"] is { } clientNode)
-        {
-            if (clientNode is not JsonObject clientObject || !IsClientConfig(clientObject))
-            {
-                return false;
-            }
-
-            client = (JsonObject)clientObject.DeepClone();
-        }
-
-        binding = new SlotBinding
-        {
-            Device = device,
-            DeviceId = deviceId,
-            InstalledApp = installedApp,
-            LeaseId = leaseId,
-            Session = session,
-            Attached = attached,
-            Daemon = daemon,
-            Client = client,
-        };
-        return true;
-    }
-
-    private static JsonNode? Text(string? value) => value is null ? null : JsonValue.Create(value);
-
-    /// <summary>Reads <c>attached</c>: absent or <c>true</c>, nothing else.</summary>
-    private static bool TryAttached(JsonObject source, out bool attached)
-    {
-        attached = false;
-        if (source["attached"] is not { } node)
-        {
-            return true;
-        }
-
-        if (node is JsonValue json && json.TryGetValue<bool>(out var flag) && flag)
-        {
-            attached = true;
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>Reads an optional string field: absent is fine, any other type is not.</summary>
-    private static bool TryString(JsonObject source, string name, out string? value)
-    {
-        value = null;
-        if (source[name] is not { } node)
-        {
-            return true;
-        }
-
-        if (node is JsonValue json && json.TryGetValue<string>(out var text))
-        {
-            value = text;
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>What survives serialization unchanged: a non-finite number would reach the worker as null.</summary>
+    /// <summary>What survives serialization unchanged: a non-finite number would reach a client as null.</summary>
     private static bool IsJsonData(JsonNode? node) =>
         node switch
         {

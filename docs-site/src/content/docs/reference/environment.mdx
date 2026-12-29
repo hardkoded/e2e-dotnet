@@ -210,9 +210,8 @@ See [Pull request comments](/integrations/github/).
 | `LIMRUN_BASE_URL` | `LIMRUN_BASE_URL=<url>` | value | The Limrun API host. Default `https://api.limrun.com` |
 | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | `BROWSERSTACK_USERNAME=acme_AbC123` | value | The BrowserStack username and access key `BrowserStackDevices` leases with. With either unset, the lease fails. See [BrowserStack](/integrations/browserstack/) |
 | `BROWSERSTACK_API_ENDPOINT` | `BROWSERSTACK_API_ENDPOINT=<url>` | value | The App Automate API base URL. Default `https://api-cloud.browserstack.com/app-automate`. A value that is not an http(s) URL, or carries a username, password, query, or fragment, fails with `INVALID_CONFIG` |
-| `E2E_AGENT_DEVICE_POOL_<TARGET>_<digest>` | - | value | The mobile engine writes it in `PrepareAsync`; each worker reads it to find its booted device. Don't set it by hand |
 
-The two `E2E_*_<TARGET>_<digest>` variables are internal. `<TARGET>` is the target name uppercased with every character outside `A-Z0-9` replaced by `_`, and `<digest>` is the first 8 hex digits of the SHA-256 of the exact name, so `ios-a` and `ios.a` never share a key.
+The `E2E_WEB_BROWSERS_<TARGET>_<digest>` variable is internal. `<TARGET>` is the target name uppercased with every character outside `A-Z0-9` replaced by `_`, and `<digest>` is the first 8 hex digits of the SHA-256 of the exact name, so `ios-a` and `ios.a` never share a key.
 
 #### `EXPO_TOKEN`
 

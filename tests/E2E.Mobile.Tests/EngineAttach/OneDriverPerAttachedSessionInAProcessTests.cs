@@ -75,19 +75,14 @@ public sealed class OneDriverPerAttachedSessionInAProcessTests
     public async Task Claims_an_attached_resource_in_a_forked_worker_process_where_provision_did_not_run_and_releases_on_dispose()
     {
         var forked = Attached(Listed(Open("mine")));
-        var env = new Dictionary<string, string?>
+        var binding = new SlotBinding
         {
-            [DeviceBindings.Variable("ios")] = DeviceBindings.Encode([
-                new SlotBinding
-                {
-                    DeviceId = Udid,
-                    Device = "iPhone 17",
-                    Session = "mine",
-                    Attached = true,
-                },
-            ]),
+            DeviceId = Udid,
+            Device = "iPhone 17",
+            Session = "mine",
+            Attached = true,
         };
-        await forked.Boot("ios", env: env);
+        await forked.Boot("ios", binding: binding);
         Assert.True(Claimed(forked));
         var nested = SameDaemon(Attached(Listed(Open("mine"))), forked);
         await Refused(StartUnpreparedAsync(nested));

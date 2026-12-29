@@ -42,12 +42,14 @@ public sealed class LifecycleTests
 
     private static async Task<TestWorker> StartedWorker(Harness harness, bool prepared = false)
     {
+        MobileResource? resource = null;
         if (prepared)
         {
-            await harness.Engine.PrepareAsync(harness.PrepareInfo(1), CancellationToken.None);
+            var result = await harness.Engine.PrepareAsync(harness.PrepareInfo(1), CancellationToken.None);
+            resource = Harness.ResourceOf(result);
         }
 
-        return await TestWorker.StartAsync(harness);
+        return await TestWorker.StartAsync(harness, resource: resource);
     }
 
     private static Task<EngineSessionHandle> StartAttempt(
@@ -355,8 +357,10 @@ public sealed class LifecycleTests
         );
         var held = new List<string>([.. prepared.ReservedResources!, "C"]);
 
-        var root = await TestWorker.StartAsync(worker0, env: Harness.WorkerEnv(prepared), getReservedResources: () =>
-            Task.FromResult<IReadOnlyList<string>>([.. held])
+        var root = await TestWorker.StartAsync(
+            worker0,
+            resource: Harness.ResourceOf(prepared),
+            getReservedResources: () => Task.FromResult<IReadOnlyList<string>>([.. held])
         );
         var first = await StartAttempt(root);
 
@@ -702,7 +706,7 @@ public sealed class LifecycleTests
         var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None);
         // Both slots share the one receipt directory prepare made.
         Assert.False(string.IsNullOrEmpty(prepared.ReceiptDir));
-        var bound = DeviceBindings.Decode(prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]) ?? [];
+        var bound = (prepared.Resources ?? []).Select(resource => resource.Binding!).ToList();
         Assert.Equal(["U-17", "U-17P"], bound.Select(binding => binding.DeviceId));
         // The inventory is read through a session of its own, which the harness leaves out; each slot warms its own.
         Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
@@ -789,10 +793,10 @@ public sealed class LifecycleTests
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
         Assert.Equal(["devices.list", "devices.list", .. BootRunner], h.Fake.Methods());
         Assert.DoesNotContain("apps.open", h.Fake.Methods());
-        Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
+        Assert.Equal("U-16E", Harness.BindingOf(result).DeviceId);
 
         // The worker's first fresh launch presets the permissions on the app by name, with no open first.
-        var session = await h.Boot("ios", 0, Harness.WorkerEnv(result));
+        var session = await h.Boot("ios", 0, Harness.BindingOf(result));
         var before = h.Fake.Calls.Count;
         await session.RestartAsync(CancellationToken.None);
         var after = h.Fake.Calls.Skip(before).ToList();
@@ -924,14 +928,13 @@ public sealed class LifecycleTests
             lines[0]
         );
 
-        // The workers read the pool from the environment prepare's result adds, never from a second inventory.
-        var variable = Harness.PoolVariableIn(result.Env, "IOS");
+        // The workers read the pool prepare bound, never a second inventory.
         Assert.Equal(
-            """[{"deviceId":"2BBF3F07-AF66-4F95-82AB-BF442506FC89"},{"deviceId":"8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"}]""",
-            result.Env[variable]
+            ["2BBF3F07-AF66-4F95-82AB-BF442506FC89", "8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"],
+            (result.Resources ?? []).Select(resource => resource.Binding!.DeviceId!).ToArray()
         );
         var worker = Harness.Create();
-        await worker.Boot("ios", 1, new Dictionary<string, string?> { [variable] = result.Env[variable] });
+        await worker.Boot("ios", 1, Harness.BindingOf(result, 1));
         Assert.Equal(["devices.boot"], worker.Fake.Methods());
         JsonAssert.Args(
             """{"platform":"ios","udid":"8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"}""",
@@ -950,18 +953,17 @@ public sealed class LifecycleTests
         var boots = h.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
         Assert.Single(boots);
         JsonAssert.Args("""{"platform":"ios","udid":"A"}""", boots[0].Args);
-        Assert.Equal("""[{"deviceId":"A"}]""", first.Env[Harness.PoolVariableIn(first.Env, "IOS")]);
+        Assert.Equal("A", Harness.BindingOf(first).DeviceId);
 
-        // The same engine prepared again, for another target, discovers afresh and hands back that target's own variable.
+        // The same engine prepared again, for another target, discovers afresh and binds that target's own device.
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "C", "C", true)));
         var second = await h.Engine.PrepareAsync(h.PrepareInfo(1, targetName: "ios.a"), CancellationToken.None);
         Assert.Equal(2, Methods(h, "devices.list").Count);
-        Assert.Equal("""[{"deviceId":"C"}]""", second.Env[Harness.PoolVariableIn(second.Env, "IOS_A")]);
+        Assert.Equal("C", Harness.BindingOf(second).DeviceId);
 
-        // Names that sanitize alike keep distinct variables.
+        // Targets whose names differ only in punctuation keep their own sessions.
         var third = await h.Engine.PrepareAsync(h.PrepareInfo(1, targetName: "ios-a"), CancellationToken.None);
-        Assert.NotEqual(second.Env.Keys.Single(), third.Env.Keys.Single());
-        Assert.Matches("^E2E_AGENT_DEVICE_POOL_IOS_A_", third.Env.Keys.Single());
+        Assert.NotEqual(Harness.ResourceOf(second).Session, Harness.ResourceOf(third).Session);
 
         var cold = Harness.Create();
         cold.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray());
@@ -970,18 +972,15 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", cold.Fake.LastArgs("devices.boot"));
 
         // One slot bound to no device in particular: agent-device picks.
-        Assert.Equal("""[{}]""", coldResult.Env[Harness.PoolVariableIn(coldResult.Env, "IOS")]);
+        Assert.Null(Harness.BindingOf(coldResult).DeviceId);
+        Assert.Null(Harness.BindingOf(coldResult).Device);
     }
 
     private static IReadOnlyDictionary<string, string?> Ci(string value) =>
         new Dictionary<string, string?> { ["CI"] = value };
 
     private static List<string?> Driven(MobilePrepareResult result) =>
-        [
-            .. (DeviceBindings.Decode(result.Env[Harness.PoolVariableIn(result.Env, "IOS")]) ?? []).Select(binding =>
-                binding.DeviceId
-            ),
-        ];
+        [.. (result.Resources ?? []).Select(resource => resource.Binding!.DeviceId)];
 
     [Fact]
     public async Task Locally_logs_selected_device_ids_and_lists_other_free_booted_devices_when_more_are_booted_than_slots()
@@ -1191,15 +1190,16 @@ public sealed class LifecycleTests
         ];
 
     [Fact]
-    public async Task Hands_a_launch_hosts_bindings_to_its_worker_under_a_variable_of_its_own_so_a_host_inside_a_run_never_reads_the_runs()
+    public async Task Hands_a_launch_hosts_own_binding_to_its_worker_so_a_host_inside_a_run_never_reads_the_runs()
     {
         var h = Harness.Create();
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Booted());
-        var handed = (
-            await h.Engine.PrepareAsync(h.PrepareInfo(1, targetName: "ios", hostId: "abc123"), CancellationToken.None)
-        ).Env;
+        var host = await h.Engine.PrepareAsync(
+            h.PrepareInfo(1, targetName: "ios", hostId: "abc123"),
+            CancellationToken.None
+        );
 
-        // The run's own worker holds device A under the target's plain variable, in the environment the host inherits.
+        // The run's own preparation of the same target name holds device A, which the host's preparation must not read.
         var run = Harness.Create();
         run.Fake.Respond(DeviceMethods.DevicesList, _ => Booted(
                 new JsonObject
@@ -1210,15 +1210,13 @@ public sealed class LifecycleTests
                     ["booted"] = true,
                 }
             ));
-        var inherited = (
-            await run.Engine.PrepareAsync(run.PrepareInfo(1, targetName: "ios"), CancellationToken.None)
-        ).Env;
-        Assert.NotEqual(handed.Keys, inherited.Keys);
+        var inherited = await run.Engine.PrepareAsync(run.PrepareInfo(1, targetName: "ios"), CancellationToken.None);
+        Assert.Equal("A", Harness.BindingOf(inherited).DeviceId);
+        Assert.Equal("B", Harness.BindingOf(host).DeviceId);
 
-        // A worker in another process has no bindings in memory: it reads the host's variable, not the run's.
+        // A worker started from the host's data drives the host's device, not the run's.
         var worker = Harness.Create();
-        var env = inherited.Concat(handed).ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
-        await worker.Boot("ios", 0, env, hostId: "abc123");
+        await worker.Boot("ios", 0, Harness.BindingOf(host), hostId: "abc123");
         JsonAssert.Args("""{"platform":"ios","udid":"B"}""", worker.Fake.LastArgs("devices.boot"));
     }
 
@@ -1236,10 +1234,9 @@ public sealed class LifecycleTests
         // The inventory names the device. The boot selects it by the id agent-device lists it under, an adb serial.
         Assert.Equal("1 booted android device(s); driving 1: test (emulator-5554)", lines[0]);
         JsonAssert.Args("""{"platform":"android","serial":"emulator-5554"}""", h.Fake.LastArgs("devices.boot"));
-        var variable = Harness.PoolVariableIn(result.Env, "ANDROID");
-        Assert.Equal("""[{"deviceId":"emulator-5554"}]""", result.Env[variable]);
+        Assert.Equal("emulator-5554", Harness.BindingOf(result).DeviceId);
         var worker = Harness.Create(options => options with { Platform = MobilePlatform.Android });
-        await worker.Boot("android", 0, Harness.WorkerEnv(result));
+        await worker.Boot("android", 0, Harness.BindingOf(result));
         JsonAssert.Args("""{"platform":"android","serial":"emulator-5554"}""", worker.Fake.LastArgs("devices.boot"));
 
         var bySerial = Harness.Create(options =>
@@ -1280,10 +1277,14 @@ public sealed class LifecycleTests
         h.Fake.Respond(DeviceMethods.DevicesList, _ => listed);
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(3, targetName: "android"), CancellationToken.None);
         JsonAssert.Args("""{"platform":"android"}""", h.Fake.LastArgs("devices.list"));
-        Assert.Equal(
-            """[{"deviceId":"R58M12ABCDE"},{"deviceId":"1A2B3C4D"},{"device":"Pixel_9"}]""",
-            result.Env[Harness.PoolVariableIn(result.Env, "ANDROID")]
-        );
+        var bound = (result.Resources ?? []).Select(resource => resource.Binding!).ToList();
+        Assert.Equal(3, bound.Count);
+        Assert.Equal("R58M12ABCDE", bound[0].DeviceId);
+        Assert.Null(bound[0].Device);
+        Assert.Equal("1A2B3C4D", bound[1].DeviceId);
+        Assert.Null(bound[1].Device);
+        Assert.Equal("Pixel_9", bound[2].Device);
+        Assert.Null(bound[2].DeviceId);
         var boots = h.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
         // Pixel_9 is no Android device's id, so it boots by name, once to learn the id it never reports.
         Assert.Equal(4, boots.Count);

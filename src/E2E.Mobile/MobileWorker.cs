@@ -52,21 +52,7 @@ internal static class MobileWorker
             .ConfigureAwait(false);
         return new EnginePrepareResult<MobileResource>
         {
-            Workers = prepared.Workers is { } count
-                ?
-                [
-                    .. Enumerable
-                        .Range(0, count)
-                        .Select(slot => new MobileResource
-                        {
-                            RunId = options.RunId,
-                            TargetName = options.TargetName,
-                            HostId = hostId,
-                            WorkerSlot = slot,
-                            Env = prepared.Env,
-                        }),
-                ]
-                : null,
+            Workers = prepared.Resources,
             ReservedResources = prepared.ReservedResources,
             Limit = prepared.Limit,
             Dispose = dispose =>
@@ -100,7 +86,7 @@ internal static class MobileWorker
         ArgumentNullException.ThrowIfNull(options);
         var data = options.Worker;
         var env = new Dictionary<string, string?>(PreparedEngines.ProcessEnvironment());
-        foreach (var (name, value) in data?.Env ?? new Dictionary<string, string>())
+        foreach (var (name, value) in options.Env ?? new Dictionary<string, string?>())
         {
             env[name] = value;
         }
@@ -122,14 +108,10 @@ internal static class MobileWorker
         AttachedSession? attached = null;
         if (runtime.Pool.DrivesLocalDevices)
         {
-            var owner = new SessionOwner(init.TargetName, init.HostId, init.RunId);
-            if (runtime.Pool.IsPrepared(owner, env))
+            if (data?.Binding is { } prepared)
             {
                 // Upstream's startWorker: a prepared resource on a local binding starts the local daemon; an attached or leased one starts none.
-                if (
-                    runtime.Pool.Binding(owner, init.WorkerSlot, env) is { Attached: false } binding
-                    && DevicePool.IsLocal(binding)
-                )
+                if (prepared is { Attached: false } local && DevicePool.IsLocal(local))
                 {
                     await runtime.EnsureDaemonAsync(options.Signal).ConfigureAwait(false);
                 }
@@ -166,7 +148,7 @@ internal static class MobileWorker
         }
 
         var root = new MobileWorkerScope(runtime, attached: attached);
-        root.Init(init);
+        root.Init(init, data);
         var worker = new Worker(runtime, root, init);
         return new EngineWorker { Open = worker.OpenAsync, Dispose = worker.DisposeAsync };
     }
