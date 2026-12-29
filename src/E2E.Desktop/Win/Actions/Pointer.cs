@@ -67,20 +67,7 @@ internal static unsafe partial class Actions
             window = WindowList.Find(target.Pid, target.Window);
             guard.Go("point");
             BringForward(window, guard);
-            // Windows reports the window in front before it shows above the window that was there: the point is given
-            // a moment to become its own before the check below refuses it.
-            Until(Instant.Min(Instant.Now + TimeSpan.FromMilliseconds(500), guard.Deadline), () =>
-            {
-                try
-                {
-                    Over(x, y, target, window);
-                    return true;
-                }
-                catch (Failure)
-                {
-                    return false;
-                }
-            });
+            AwaitOver(x, y, target, window, guard);
         }
 
         // The point must still be the target window's, and the run still going, when the pointer moves there; and, when
@@ -225,7 +212,10 @@ internal static unsafe partial class Actions
         }
     }
 
-    /// <summary>Gives a window just brought forward a moment to own the point, as <see cref="Point"/> does.</summary>
+    /// <summary>
+    /// Windows reports the window in front before it shows above the window that was there: the point is given a moment to become
+    /// its own before the caller's check refuses it.
+    /// </summary>
     private static void AwaitOver(double x, double y, PointTarget target, nint window, Guard guard) =>
         Until(Instant.Min(Instant.Now + TimeSpan.FromMilliseconds(500), guard.Deadline), () =>
         {
