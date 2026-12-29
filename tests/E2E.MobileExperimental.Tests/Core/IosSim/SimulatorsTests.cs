@@ -4,10 +4,13 @@
 
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.IosSim;
+using CoreAccessibility = E2E.MobileExperimental.Core.IosSim.Accessibility;
 using CoreCall = E2E.MobileExperimental.Core.Call;
 using CoreHid = E2E.MobileExperimental.Core.IosSim.Hid;
 using CorePasteboard = E2E.MobileExperimental.Core.IosSim.Pasteboard;
 using CorePulse = E2E.MobileExperimental.Core.IosSim.Pulse;
+using CoreRecording = E2E.MobileExperimental.Core.IosSim.Recording;
+using CoreScreen = E2E.MobileExperimental.Core.IosSim.Screen;
 using CoreWorker = E2E.MobileExperimental.Core.IosSim.Worker;
 
 namespace E2E.MobileExperimental.Tests.Core.IosSim;
@@ -18,6 +21,74 @@ namespace E2E.MobileExperimental.Tests.Core.IosSim;
 /// </summary>
 public sealed class SimulatorsTests
 {
+    [FactSimulator]
+    public void a_session_drives_the_booted_simulator()
+    {
+        var claims = Path.Combine(Path.GetTempPath(), $"e2e-ios-sim-session-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(claims);
+        try
+        {
+            CoreWorker.Apart(new CoreCall("session", TimeSpan.FromMinutes(2), new CancelToken()), call =>
+            {
+                var device = Simulators.Connect().Devices().First(found => found.Family() == Family.Phone);
+                device.Boot(call);
+                var manager = new SessionManager(Backends.Default(), claims) { Handoff = TimeSpan.Zero };
+                SessionInfo info;
+                using (var ticket = manager.Begin("openSession", null, null, TimeSpan.FromMinutes(2)))
+                {
+                    info = manager.OpenSession(
+                        new DeviceSessionConfig { Platform = Platform.Ios, DeviceId = device.Udid() },
+                        ticket
+                    );
+                }
+
+                try
+                {
+                    using (var ticket = manager.Begin("snapshot", info.SessionId, null, TimeSpan.FromMinutes(2)))
+                    {
+                        var snapshot = manager.Run(info.SessionId, ticket, (session, budget) =>
+                            session.Snapshot(new SnapshotParams { InteractiveOnly = false }, budget)
+                        );
+                        Assert.True(snapshot.Viewport.Width > 0 && snapshot.Viewport.Height > 0);
+                        Assert.NotEmpty(snapshot.Nodes);
+                    }
+
+                    using (var ticket = manager.Begin("screenshot", info.SessionId, null, TimeSpan.FromMinutes(2)))
+                    {
+                        var shot = manager.Run(info.SessionId, ticket, (session, budget) =>
+                            session.Screenshot(
+                                new ScreenshotParams { Format = ImageFormat.Png, NormalizeStatusBar = false },
+                                budget
+                            )
+                        );
+                        Assert.True(shot.Width > 0 && shot.Height > 0 && shot.Data.Length > 0);
+                    }
+
+                    using (var ticket = manager.Begin("listApps", info.SessionId, null, TimeSpan.FromMinutes(2)))
+                    {
+                        var apps = manager.Run(info.SessionId, ticket, (session, budget) => session.ListApps(budget));
+                        Assert.NotEmpty(apps);
+                    }
+                }
+                finally
+                {
+                    using var close = manager.Begin("closeSession", info.SessionId, null, TimeSpan.FromMinutes(2));
+                    manager.CloseSession(info.SessionId, close);
+                }
+
+                return true;
+            });
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(claims, recursive: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     [FactSimulator]
     public void the_simulators_of_this_mac_are_listed_and_answer()
     {
@@ -53,6 +124,37 @@ public sealed class SimulatorsTests
                 pasteboard.Write("e2e zażółć", touched, call);
                 Assert.Equal("e2e zażółć", pasteboard.Read(call));
             }
+
+            using (var screen = CoreScreen.Connect(device, call))
+            {
+                var frame = screen.CaptureFrame();
+                Assert.True(frame.Width > 0 && frame.Height > 0);
+                Assert.NotNull(screen.CaptureThumbnail());
+                var video = Path.Combine(Path.GetTempPath(), $"e2e-ios-sim-video-{Guid.NewGuid():N}.mp4");
+                try
+                {
+                    CoreRecording? recording = CoreRecording.Start(video, screen, null, call);
+                    var stopped = CoreRecording.End(ref recording, call);
+                    Assert.Null(recording);
+                    Assert.True(stopped.DurationMs >= 0);
+                    Assert.True(new FileInfo(video).Length > 0);
+                }
+                finally
+                {
+                    File.Delete(video);
+                }
+            }
+
+            var accessibility = CoreAccessibility.Connect(device);
+            var front = accessibility.Front(call);
+            var elements = accessibility.ElementsOf(front, null, call);
+            Assert.NotNull(elements);
+            Assert.NotEmpty(elements.List);
+
+            var checksWithDevice = Probe.Run(device.Udid(), call);
+            Assert.All(checksWithDevice, check =>
+                Assert.True(check.Status == DoctorStatus.Pass, $"{check.Name}: {check.Detail}")
+            );
 
             Assert.Contains(device.Apps(), app => app.Info.BundleId == "com.apple.mobilesafari");
             Assert.True(device.App("com.apple.mobilesafari").Info.System);
