@@ -7,8 +7,7 @@ using E2E.MobileExperimental.Core.IosXctest;
 
 namespace E2E.MobileExperimental.Core.IosSim;
 
-// What a simulator needs from this Mac, checked one part at a time. Upstream's `ios_sim/probe.rs`. The checks of a booted
-// device's accessibility and screen come with what they check (#4734).
+// What a simulator needs from this Mac, checked one part at a time. Upstream's `ios_sim/probe.rs`.
 
 internal static class Probe
 {
@@ -165,6 +164,29 @@ internal static class Probe
         }
 
         checks.Add(Check("Device", DoctorStatus.Pass, name));
+        Add("Accessibility", () =>
+        {
+            var started = Call.Now;
+            var step = call.Capped(TimeSpan.FromSeconds(10));
+            var accessibility = Accessibility.Connect(device);
+            var app = accessibility.Front(step);
+            var elements = accessibility.ElementsOf(app, null, step)
+                ?? throw new DriverFailureException(DriverFailure.Engine("the app in front did not answer"));
+            var root = elements.List.Count > 0 ? Tree.Name(elements.List[0].Kind) : "nothing";
+            var took = (Call.Now - started).TotalMilliseconds;
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"read {elements.List.Count} elements under {root} in {took:F0} ms"
+            );
+        });
+        Add("Screen", () =>
+        {
+            var started = Call.Now;
+            using var screen = Screen.Connect(device, call.Capped(TimeSpan.FromSeconds(10)));
+            var frame = screen.CaptureFrame();
+            var took = (Call.Now - started).TotalMilliseconds;
+            return string.Create(CultureInfo.InvariantCulture, $"{frame.Width}x{frame.Height} in {took:F0} ms");
+        });
         try
         {
             // Only a session tests it, since that shows on the screen.
@@ -180,6 +202,25 @@ internal static class Probe
         catch (DriverFailureException failure)
         {
             checks.Add(FromFailure("Input", failure.Failure));
+        }
+
+        void Add(string checkName, Func<string> step)
+        {
+            string? detail = null;
+            DriverFailure? failure = null;
+            try
+            {
+                detail = step();
+            }
+            catch (DriverFailureException raised)
+            {
+                failure = raised.Failure;
+            }
+
+            call.Check();
+            checks.Add(
+                failure is not null ? FromFailure(checkName, failure) : Check(checkName, DoctorStatus.Pass, detail!)
+            );
         }
     }
 }

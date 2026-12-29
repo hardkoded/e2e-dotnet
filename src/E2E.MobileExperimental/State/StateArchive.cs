@@ -431,6 +431,11 @@ internal static class StateArchive
         {
             return false;
         }
+        catch (UnauthorizedAccessException)
+        {
+            // Only a regular file is opened, so reading it later fails as upstream's read does.
+            return true;
+        }
     }
 
     private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
