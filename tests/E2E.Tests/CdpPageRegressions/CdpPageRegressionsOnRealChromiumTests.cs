@@ -173,8 +173,8 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(
+                    Definition = EngineDefinitions.Of(
+                        WebEngine.Create(
                             new WebEngineOptions
                             {
                                 Headless = true,
@@ -185,6 +185,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
                             }
                         )
                     ),
+                    HookApp = HookApps.At(site.Url),
                     Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                     BaseUrl = site.Url,
                     TestTitle = "web > built-in class names > remote upload",

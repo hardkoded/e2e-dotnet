@@ -30,8 +30,8 @@ public sealed class TraceCacheConfigTests
     public void Keys_web_replays_by_effective_settings_and_keeps_saved_storage_independent_of_the_profile()
     {
         var (target, app) = Resolve();
-        var web = new WebEngineAdapter();
-        var narrow = new WebEngineAdapter(
+        var web = WebEngine.Create();
+        var narrow = WebEngine.Create(
             new WebEngineOptions
             {
                 Viewport = new WebViewport(390, 844),
@@ -45,7 +45,7 @@ public sealed class TraceCacheConfigTests
             Locale = "pl-PL",
             TimezoneId = "Europe/Warsaw",
         };
-        string Key(WebEngineAdapter engine, object? overrides = null) =>
+        string Key(Engine<WebResource> engine, object? overrides = null) =>
             Sessions.ReplayIdentity(target.Name, target.Platform, engine, app, overrides).AppIdentity;
 
         var key = Key(narrow);
@@ -54,7 +54,7 @@ public sealed class TraceCacheConfigTests
         Assert.Equal(
             key,
             Key(
-                new WebEngineAdapter(
+                WebEngine.Create(
                     new WebEngineOptions
                     {
                         Viewport = new WebViewport(390, 844),

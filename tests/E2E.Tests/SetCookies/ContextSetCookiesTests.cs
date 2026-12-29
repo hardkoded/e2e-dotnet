@@ -395,9 +395,10 @@ public sealed class ContextSetCookiesTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true })
+                    Definition = EngineDefinitions.Of(
+                        WebEngine.Create(new WebEngineOptions { BrowserName = name, Headless = true })
                     ),
+                    HookApp = HookApps.At(site.Url),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
                     TestTitle = "context.setCookies",
