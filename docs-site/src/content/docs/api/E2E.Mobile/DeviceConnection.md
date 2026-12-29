@@ -46,7 +46,7 @@ Client configuration for that daemon: the lease scope a daemon resolves a hosted
 (`tenant`, `runId`, `leaseId`, `leaseBackend`, `leaseProvider`, `deviceKey`,
 `clientId`; every one the lease has must be here, as the daemon reads none from elsewhere), the
 `stateDir` of a daemon other than the default one, provider options. JSON data only, since it travels
-to the worker through the environment. `session`, `daemonBaseUrl`, `daemonAuthToken`, and
+to the worker in the binding. `session`, `daemonBaseUrl`, `daemonAuthToken`, and
 `daemonTransport`, `coordinateUnit`, and `coordinateDensity` (the coordinates follow
 [Coordinates](/api/E2E.Mobile/MobileOptions/#E2E_Mobile_MobileOptions_Coordinates)) are not part of it.
 

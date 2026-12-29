@@ -87,6 +87,33 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task Starts_each_worker_on_the_device_prepare_bound_it_under_its_slots_session()
+    {
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"], Session = "qa" });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
+        Assert.Equal(
+            [Harness.SessionFor("ios", 0, prefix: "qa"), Harness.SessionFor("ios", 1, prefix: "qa")],
+            (prepared.Resources ?? []).Select(resource => resource.Session)
+        );
+
+        // The worker started from slot 1's resource drives slot 1's device, under slot 1's session.
+        var second = Harness.Create(options =>
+            options with
+            {
+                Devices = ["iPhone 17", "iPhone 17 Pro"],
+                Session = "qa",
+            }
+        );
+        var session = await second.Boot("ios", 1, Harness.BindingOf(prepared, 1));
+        Assert.Equal([Harness.SessionFor("ios", 1, prefix: "qa")], second.Sessions);
+        JsonAssert.Args("""{"platform":"ios","udid":"U-17P"}""", second.Fake.LastArgs(DeviceMethods.DevicesBoot));
+        await session.DisposeAsync();
+    }
+
+    [Fact]
     public async Task Names_a_second_contexts_session_after_the_workers_own_process_so_a_run_reclaims_it_when_the_worker_dies()
     {
         var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });

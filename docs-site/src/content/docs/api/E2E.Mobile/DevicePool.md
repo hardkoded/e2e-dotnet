@@ -23,7 +23,7 @@ The devices one target drives: one simulator or emulator per worker slot, each u
 session. A named device is a pool of one and a list a pool of many. With no device the pool is every booted
 device of the platform no other agent-device session holds, discovered in prepare. A [IDeviceProvider](/api/E2E.Mobile/IDeviceProvider/) leases one hosted device per slot
 instead. Prepare binds one [SlotBinding](/api/E2E.Mobile/SlotBinding/) per slot, warms each once per run before any worker exists,
-and hands the bindings to the workers through the run's environment.
+and hands each worker its [MobileResource](/api/E2E.Mobile/MobileResource/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

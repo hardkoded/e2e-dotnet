@@ -180,7 +180,7 @@ public sealed record DeviceSelection(
 /// session. A named device is a pool of one and a list a pool of many. With no device the pool is every booted
 /// device of the platform no other agent-device session holds, discovered in prepare. A <see cref="IDeviceProvider"/> leases one hosted device per slot
 /// instead. Prepare binds one <see cref="SlotBinding"/> per slot, warms each once per run before any worker exists,
-/// and hands the bindings to the workers through the run's environment.
+/// and hands each worker its <see cref="MobileResource"/>.
 /// </summary>
 public sealed partial class DevicePool
 {

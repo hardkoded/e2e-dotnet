@@ -61,7 +61,7 @@ public record DeviceConnection
     /// (<c>tenant</c>, <c>runId</c>, <c>leaseId</c>, <c>leaseBackend</c>, <c>leaseProvider</c>, <c>deviceKey</c>,
     /// <c>clientId</c>; every one the lease has must be here, as the daemon reads none from elsewhere), the
     /// <c>stateDir</c> of a daemon other than the default one, provider options. JSON data only, since it travels
-    /// to the worker through the environment. <c>session</c>, <c>daemonBaseUrl</c>, <c>daemonAuthToken</c>, and
+    /// to the worker in the binding. <c>session</c>, <c>daemonBaseUrl</c>, <c>daemonAuthToken</c>, and
     /// <c>daemonTransport</c>, <c>coordinateUnit</c>, and <c>coordinateDensity</c> (the coordinates follow
     /// <see cref="MobileOptions.Coordinates"/>) are not part of it.
     /// </summary>

@@ -366,6 +366,8 @@ Leased devices warm up in parallel before test timing starts. When one slot fail
 
 A provider that drives its devices without agent-device implements `IDeviceClientSource` as well as `IDeviceProvider`. `MobileEngine` then asks it for the `IDeviceClient` of each session. The client finds its device through `DeviceConnection.Client`, which is the `DeviceLease.Client` the provider returned. This has no upstream counterpart.
 
+A target's `prepare` binds one device per worker slot and hands each worker its `MobileResource` (in `E2E.Mobile`): its `Binding` (the device, daemon, and client configuration), its `Session`, and the `ReceiptDir` the worker keeps its storage cleanup receipts in. `MobilePrepareResult.Resources` holds one per bound slot. The worker data does not travel in the environment: the port's public `MobilePrepareResult` replaced its old `Env` dictionary with `Resources` (a breaking change), and the `E2E_AGENT_DEVICE_POOL_*` variables are gone. A worker started without `prepare`'s data has no `Binding` and acquires a free device of its own.
+
 ## Run the app in another language
 
 `MobileContext.SetLocaleAsync("fr-FR")` sets the device's language and region on an iOS simulator or an Android 8.0 or newer device, through agent-device's `settings locale`, and puts the old one back when the test ends. Call it before `App.OpenAsync()`: an iOS app reads its locale at launch (or open the app again with `App.OpenAsync(new MobileAppOpenOptions { Restart = true })`); Android applies it to running apps at once.
