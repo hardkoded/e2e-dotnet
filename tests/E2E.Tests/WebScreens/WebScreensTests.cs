@@ -695,7 +695,7 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Lists_a_tab_too_busy_to_say_its_title_with_an_empty_one_holding_no_other_tab_back()
+    public async Task Lists_a_tab_too_busy_to_say_its_title_with_the_title_the_browser_shows_holding_no_other_tab_back()
     {
         await WithHandleAsync(async opened =>
         {
@@ -703,7 +703,7 @@ public sealed class WebScreensTests : IAsyncLifetime
             await opened.GotoAsync(blank.Id, _url + "/busy");
             var listed = await opened.Handle.ScreensAsync(At(null, TimeSpan.FromSeconds(10)), None);
             Assert.Equal(
-                [("Opener", _url + "/opener"), ("", _url + "/busy")],
+                [("Opener", _url + "/opener"), ("Busy", _url + "/busy")],
                 listed.Select(screen => (screen.Title, screen.Location))
             );
         });

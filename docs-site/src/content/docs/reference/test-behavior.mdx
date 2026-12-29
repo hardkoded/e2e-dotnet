@@ -255,6 +255,9 @@ A task the test body starts and never awaits fails the test when it faults, as u
   shadow root renders is included, after the host's own children, as
   Playwright's `ToHaveText` reads it; a closed root's text is not. An icon-only
   button reads `""`. Check a label with `ToHaveAccessibleNameAsync`.
+  On the web, an `<input>` of type `submit`, `button`, or `reset` reads its
+  `value`, the caption it shows, as `GetByText` and Playwright's `ToHaveText`
+  read it.
 - `AllTextContentsAsync()` reads every current match without waiting; zero
   matches is an empty list. Scope the read to the list or table you are
   checking: a single read covers the whole list only if all rows are present

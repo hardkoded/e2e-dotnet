@@ -9,7 +9,10 @@ using Microsoft.Playwright;
 
 namespace E2E.Engine;
 
-/// <content>Upstream's redirect handling of <c>chromium/network.ts</c>, for the hops Playwright never routes.</content>
+/// <content>
+/// Upstream's redirect handling of <c>chromium/network.ts</c>, for the hops Playwright never routes, and the configured headers
+/// Playwright takes out of a routed request's overrides.
+/// </content>
 internal static partial class Network
 {
     /// <summary>
@@ -17,6 +20,8 @@ internal static partial class Network
     /// body headers the decision only carried over. Playwright replays every continued header on each redirect hop and never
     /// routes it, so the hop is edited by a CDP <c>Fetch</c> session on the browser target (.NET-only), which Chromium runs
     /// after Playwright's page session. The session is detached when the last context it serves closes.
+    /// <para>Playwright also drops the headers it counts as the browser's own from an override, <c>Sec-GPC</c> and <c>DNT</c>
+    /// among them, which upstream sends: the same session puts those on a request the engine noted, and on its hops.</para>
     /// </summary>
     internal sealed class RedirectHeaders
     {
@@ -31,6 +36,9 @@ internal static partial class Network
         // Where a request that carries a body comes from: forms, fetch and XHR, and beacons.
         private static readonly string[] ResourceTypes = ["Document", "XHR", "Fetch", "Ping"];
 
+        // The configured headers Playwright takes out of an override, which upstream sends (its browserOwned lets them through).
+        private static readonly string[] Withheld = ["dnt", "sec-gpc"];
+
         // A request that gets no response, such as a cancelled one, leaves its entry, so the oldest goes past this many.
         private const int Kept = 256;
 
@@ -42,11 +50,11 @@ internal static partial class Network
 
         private readonly Lock _lock = new();
 
-        // Continued and not yet paused: what the hops of each may lose.
-        private readonly List<(string Method, string Url, IReadOnlyDictionary<string, string> Drop)> _continued = [];
+        // Continued and not yet paused: what the hops of each may lose, and what they gain.
+        private readonly List<(string Method, string Url, Edits Edits)> _continued = [];
 
         // By network ID, which every hop of one request keeps.
-        private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> _redirects = new();
+        private readonly ConcurrentDictionary<string, Edits> _redirects = new();
 
         private readonly Queue<string> _order = new();
 
@@ -57,6 +65,9 @@ internal static partial class Network
         private readonly ICDPSession _session;
 
         private bool _detached;
+
+        // Whether the session pauses requests of every resource type, not only those that carry a body.
+        private bool _everyResource;
 
         private RedirectHeaders(IBrowser browser, ICDPSession session)
         {
@@ -73,8 +84,12 @@ internal static partial class Network
         /// <summary>
         /// Listens on the context's browser before Playwright routes on it. Documents loaded earlier take the listener after
         /// their <c>Fetch</c> domain is enabled once more. A browser that is not Chromium, or gives no CDP session, is left as is.
+        /// With <paramref name="configured"/> headers that Playwright withholds, requests of every resource type are paused.
         /// </summary>
-        public static async Task AttachAsync(IBrowserContext context)
+        public static async Task AttachAsync(
+            IBrowserContext context,
+            IReadOnlyDictionary<string, string>? configured = null
+        )
         {
             if (context.Browser is not { } browser || browser.BrowserType.Name != "chromium")
             {
@@ -92,6 +107,11 @@ internal static partial class Network
 
                 if (listener.Serve(context))
                 {
+                    if (WithheldOf(configured).Count > 0)
+                    {
+                        await listener.PauseEveryResourceAsync().ConfigureAwait(false);
+                    }
+
                     break;
                 }
             }
@@ -100,8 +120,27 @@ internal static partial class Network
         }
 
         /// <summary>
+        /// Pauses requests of every resource type once <paramref name="sent"/>, a test route's header overrides, holds a header
+        /// Playwright withholds: <see cref="Continued"/> takes it with the configured ones.
+        /// </summary>
+        public static async Task WatchAsync(IBrowser? browser, IReadOnlyDictionary<string, string>? sent)
+        {
+            if (
+                WithheldOf(sent).Count > 0
+                && browser is not null
+                && s_browsers.TryGetValue(browser, out var attached)
+                && await attached.Value.ConfigureAwait(false) is { } listener
+            )
+            {
+                await listener.PauseEveryResourceAsync().ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
         /// Notes a request about to be continued with <paramref name="sent"/>: the body headers that only repeat the request's own
         /// are dropped when a redirect makes it a GET. A header the decision changed, or one of <paramref name="configured"/>, stays.
+        /// The <paramref name="configured"/> headers Playwright withholds are put on the request and its hops, and so are those
+        /// of <paramref name="sent"/>.
         /// </summary>
         public static void Continued(
             IBrowser? browser,
@@ -113,8 +152,14 @@ internal static partial class Network
         )
         {
             method = method.ToUpperInvariant();
+            var add = WithheldOf(sent);
+            foreach (var (name, value) in WithheldOf(configured))
+            {
+                add[name] = value;
+            }
+
             if (
-                method is "GET" or "HEAD" or "OPTIONS"
+                (method is "GET" or "HEAD" or "OPTIONS" && add.Count == 0)
                 || browser is null
                 || !s_browsers.TryGetValue(browser, out var attached)
                 || !attached.IsValueCreated
@@ -129,7 +174,8 @@ internal static partial class Network
             foreach (var (name, value) in sent)
             {
                 if (
-                    BodyHeaders.Contains(name, StringComparer.OrdinalIgnoreCase)
+                    method is not ("GET" or "HEAD" or "OPTIONS")
+                    && BodyHeaders.Contains(name, StringComparer.OrdinalIgnoreCase)
                     && request.Headers.TryGetValue(name.ToLowerInvariant(), out var own)
                     && own == value
                     && configured?.Keys.Contains(name, StringComparer.OrdinalIgnoreCase) != true
@@ -139,18 +185,67 @@ internal static partial class Network
                 }
             }
 
-            if (drop.Count == 0)
+            if (drop.Count == 0 && add.Count == 0)
             {
                 return;
             }
 
             lock (listener._lock)
             {
-                listener._continued.Add((method, Normalize(url), drop));
+                listener._continued.Add((method, Normalize(url), new Edits(drop, add)));
                 if (listener._continued.Count > Kept)
                 {
                     listener._continued.RemoveAt(0);
                 }
+            }
+        }
+
+        private static Dictionary<string, string> WithheldOf(IEnumerable<KeyValuePair<string, string>>? headers)
+        {
+            var withheld = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, value) in headers ?? [])
+            {
+                if (Withheld.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    // An override and a configured header can differ only in case: the configured one is listed last.
+                    withheld[name] = value;
+                }
+            }
+
+            return withheld;
+        }
+
+        private async Task PauseEveryResourceAsync()
+        {
+            lock (_lock)
+            {
+                if (_everyResource)
+                {
+                    return;
+                }
+            }
+
+            // Enabling again replaces the patterns. Fails only once the browser is gone.
+            var enabled = _session.SendAsync(
+                "Fetch.enable",
+                new Dictionary<string, object>
+                {
+                    ["patterns"] = new[] { new Dictionary<string, object> { ["urlPattern"] = "*" } },
+                }
+            );
+            try
+            {
+                await ((Task)enabled).WaitAsync(AttachTimeout).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+            {
+                // As a listener that cannot enable: left as is, and the next route tries again.
+                return;
+            }
+
+            lock (_lock)
+            {
+                _everyResource = true;
             }
         }
 
@@ -301,18 +396,22 @@ internal static partial class Network
                 {
                     Forget(networkId, paused);
                 }
-                else if (_redirects.TryGetValue(networkId, out var drop))
+                else if (_redirects.TryGetValue(networkId, out var edits))
                 {
                     // Kept for every later hop, as upstream keeps its redirects: Playwright replays the headers on each.
                     arguments["interceptResponse"] = true;
-                    if (method == "GET")
+                    if (edits.Add.Count > 0 || method == "GET")
                     {
-                        arguments["headers"] = Without(request, drop);
+                        arguments["headers"] = Edited(request, method == "GET" ? edits.Drop : null, edits.Add);
                     }
                 }
-                else if (Remember(networkId, method, request))
+                else if (Remember(networkId, method, request) is { } first)
                 {
                     arguments["interceptResponse"] = true;
+                    if (first.Add.Count > 0)
+                    {
+                        arguments["headers"] = Edited(request, null, first.Add);
+                    }
                 }
             }
 
@@ -322,9 +421,10 @@ internal static partial class Network
             );
         }
 
-        private static Dictionary<string, object>[] Without(
+        private static Dictionary<string, object>[] Edited(
             JsonElement request,
-            IReadOnlyDictionary<string, string> drop
+            IReadOnlyDictionary<string, string>? drop,
+            IReadOnlyDictionary<string, string> add
         ) =>
             request
                 .GetProperty("headers")
@@ -333,8 +433,10 @@ internal static partial class Network
                 // The network stack adds the cookies itself.
                 .Where(header =>
                     !header.Name.Equals("cookie", StringComparison.OrdinalIgnoreCase)
-                    && !(drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value)
+                    && !add.ContainsKey(header.Name)
+                    && !(drop is not null && drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value)
                 )
+                .Concat(add.Select(header => (Name: header.Key, header.Value)))
                 .Select(header => new Dictionary<string, object> { ["name"] = header.Name, ["value"] = header.Value })
                 .ToArray();
 
@@ -350,7 +452,7 @@ internal static partial class Network
             }
         }
 
-        private bool Remember(string networkId, string method, JsonElement request)
+        private Edits? Remember(string networkId, string method, JsonElement request)
         {
             var url = Normalize(request.GetProperty("url").GetString()!);
             var headers = request
@@ -366,14 +468,15 @@ internal static partial class Network
                 var index = _continued.FindIndex(entry =>
                     entry.Method == method
                     && entry.Url == url
-                    && entry.Drop.All(pair => headers.GetValueOrDefault(pair.Key) == pair.Value)
+                    && entry.Edits.Drop.All(pair => headers.GetValueOrDefault(pair.Key) == pair.Value)
                 );
                 if (index < 0)
                 {
-                    return false;
+                    return null;
                 }
 
-                _redirects[networkId] = _continued[index].Drop;
+                var edits = _continued[index].Edits;
+                _redirects[networkId] = edits;
                 _continued.RemoveAt(index);
                 _order.Enqueue(networkId);
                 while (_order.Count > Kept)
@@ -381,8 +484,10 @@ internal static partial class Network
                     _redirects.TryRemove(_order.Dequeue(), out _);
                 }
 
-                return true;
+                return edits;
             }
         }
+
+        private sealed record Edits(IReadOnlyDictionary<string, string> Drop, IReadOnlyDictionary<string, string> Add);
     }
 }

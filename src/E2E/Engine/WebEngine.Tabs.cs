@@ -14,6 +14,9 @@ namespace E2E.Engine;
 internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngineAdapter.TargetIdentity? target, RefIds ids)
     : IAttemptTab
 {
+    /// <summary>The unanswered read of the tab's title, which listings share (upstream's <c>CdpPage.titleRead</c>).</summary>
+    public PendingTitle? TitleRead { get; set; }
+
     /// <summary>The tab's page; a reconnect replaces it with the page of the same target.</summary>
     public IPage Page { get; set; } = page;
 
@@ -44,6 +47,9 @@ internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngineAdapte
     /// <inheritdoc />
     public bool IsClosed => Page.IsClosed;
 }
+
+/// <summary>A read of the title of <paramref name="Page"/>'s document, begun at <paramref name="StartedAt"/> (<c>Stopwatch.GetTimestamp</c>).</summary>
+internal sealed record PendingTitle(IPage Page, Task<string> Read, long StartedAt);
 
 /// <summary>
 /// The tab half of the engine (upstream <c>attempt-session.ts</c> tabs, and the surface's <c>switchTab</c>, <c>closeTabAt</c>, <c>tabs</c>,
