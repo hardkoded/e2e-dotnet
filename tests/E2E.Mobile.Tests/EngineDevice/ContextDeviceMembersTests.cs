@@ -242,6 +242,7 @@ public sealed class ContextDeviceMembersTests
             before,
             ("interactions.type", """{"text":"hello"}"""),
             ("interactions.type", """{"text":"\b"}"""),
+            ("command.keyboard", """{"action":"status"}"""),
             ("command.keyboard", """{"action":"enter"}""")
         );
         Assert.Equal("5 chars", screen.Steps!.All()[^3].Label);

@@ -684,8 +684,14 @@ public sealed class ObservationTests
         var root = await Screens.RootOf(session);
         var about = Named(root, "About");
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        h.Fake.RespondAsync(method, (_, _) =>
+        h.Fake.RespondAsync(method, (options, _) =>
         {
+            // The status read a key press asks for first is not the input.
+            if (options?["action"]?.GetValue<string>() == "status")
+            {
+                return Task.FromResult<JsonNode?>(new JsonObject());
+            }
+
             sent.TrySetResult();
             return new TaskCompletionSource<JsonNode?>().Task;
         });

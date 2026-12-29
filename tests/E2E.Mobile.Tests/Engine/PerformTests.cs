@@ -77,6 +77,7 @@ public sealed class PerformTests
             ("capture.snapshot", """{"interactiveOnly":false}"""),
             // Enter reaches the field through the soft keyboard, so the unfocused field is tapped first.
             ("interactions.press", """{"ref":"@e7","settle":true,"settleQuietMs":150}"""),
+            ("command.keyboard", """{"action":"status"}"""),
             ("command.keyboard", """{"action":"enter"}"""),
             ("interactions.press", """{"ref":"@e7","settle":true,"settleQuietMs":150}"""),
             ("interactions.type", """{"text":"a"}"""),
@@ -162,26 +163,122 @@ public sealed class PerformTests
     }
 
     [Theory]
-    [InlineData("Enter", "command.keyboard")]
-    [InlineData("a", "interactions.type")]
-    public async Task Sends_a_key_to_a_focused_field_without_tapping_it_first(string key, string method)
+    [InlineData("Enter")]
+    [InlineData("a")]
+    public async Task Sends_a_key_to_a_focused_field_without_tapping_it_first(string key)
     {
         var h = Harness.Create();
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            FakeDeviceClient.SnapshotOf([
-                .. RawNodes.SettingsNodes.Select(node => node.Label == "Search" ? node with { Focused = true } : node),
-            ])
+            FakeDeviceClient.SnapshotOf(
+                [
+                    .. RawNodes.SettingsNodes.Select(node =>
+                        node.Label == "Search" ? node with { Focused = true } : node
+                    ),
+                ],
+                ("keyboard", ShownKeyboard())
+            )
         );
         var session = await OpenAttempt(h);
         var search = await Observed(session, "Search");
         var before = h.Fake.Calls.Count;
         await session.PerformAsync(search, new LocatorAction.Press(key), CancellationToken.None);
-        Assert.Equal([method], h.Fake.Calls.Skip(before).Select(call => call.Method));
+        Assert.Equal(["interactions.type"], h.Fake.Calls.Skip(before).Select(call => call.Method));
     }
+
+    [Theory]
+    [InlineData("an unnamed button", null, null, null, new[] { "Sort", "Export", null }, "@e6")]
+    [InlineData("a named button", "Clear", null, null, new[] { "Sort", "Export", "Clear", null }, "@e4")]
+    [InlineData("a button with an identifier", null, "clear", null, new[] { "Sort", "Export", null, null }, "@e4")]
+    [InlineData("an unnamed button without a ref", null, null, "", new[] { "Sort", "Export", null }, "@e4")]
+    public async Task Taps_the_second_SwiftUI_menu_on_a_screen_with_nested_inside(
+        string nested,
+        string? label,
+        string? identifier,
+        string? innerRef,
+        string?[] names,
+        string pressed
+    )
+    {
+        Assert.NotEmpty(nested);
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "PopUpButton",
+                label: "Sort",
+                rect: new Rect(16, 45, 370, 52)
+            ),
+            N("e3", index: 2, parentIndex: 1, depth: 2, type: "Button", rect: new Rect(32, 61, 32, 20)),
+            N(
+                "e4",
+                index: 3,
+                parentIndex: 0,
+                depth: 1,
+                type: "PopUpButton",
+                label: "Export",
+                rect: new Rect(16, 97, 370, 52)
+            ),
+            N("e5", index: 4, parentIndex: 3, depth: 2, type: "Image", rect: new Rect(340, 113, 20, 20)),
+            N(
+                innerRef ?? "e6",
+                index: 5,
+                parentIndex: 3,
+                depth: 2,
+                type: "Button",
+                label: label,
+                identifier: identifier,
+                rect: new Rect(32, 113, 47, 20)
+            ),
+            N("e7", index: 6, parentIndex: 0, depth: 1, type: "Button", rect: new Rect(16, 200, 40, 40))
+        );
+        var buttons = await session.LocateAsync(
+            LocatorExpression.ForRole("button", null, new RoleOptions()),
+            TimeSpan.FromSeconds(30),
+            CancellationToken.None
+        );
+        Assert.Equal(names, buttons.Select(node => string.IsNullOrEmpty(node.Name) ? null : node.Name));
+        await session.PerformAsync(buttons[1], new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Equal(
+            [pressed],
+            h.Fake.Calls.Where(call => call.Method == "interactions.press").Select(call => (string)call.Args!["ref"]!)
+        );
+    }
+
+    private static JsonObject ShownKeyboard() =>
+        new()
+        {
+            ["kind"] = "visible",
+            ["frame"] = new JsonObject
+            {
+                ["x"] = 0,
+                ["y"] = 550,
+                ["width"] = 390,
+                ["height"] = 294,
+            },
+        };
 
     private static async Task<(Harness H, MobileSurface Session)> Opened(params RawNode[] nodes)
     {
         var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SnapshotOf(nodes));
+        return (h, await OpenAttempt(h));
+    }
+
+    private static async Task<(Harness H, MobileSurface Session)> OpenedWithKeyboard(params RawNode[] nodes)
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf(nodes, ("keyboard", ShownKeyboard()))
+        );
+        return (h, await OpenAttempt(h));
+    }
+
+    private static async Task<(Harness H, MobileSurface Session)> OpenedOnAndroid(params RawNode[] nodes)
+    {
+        var h = Harness.Create(options => options with { Platform = MobilePlatform.Android });
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SnapshotOf(nodes));
         return (h, await OpenAttempt(h));
     }
@@ -322,7 +419,7 @@ public sealed class PerformTests
     [Fact]
     public async Task Sends_Enter_on_a_disabled_button_to_the_focused_field_as_before_since_it_is_no_field()
     {
-        var (h, session) = await Opened(
+        var (h, session) = await OpenedWithKeyboard(
             N("e1", index: 0, depth: 0, type: "Application"),
             N(
                 "e2",
@@ -339,13 +436,13 @@ public sealed class PerformTests
         var done = await Observed(session, "Done");
         var before = h.Fake.Calls.Count;
         await session.PerformAsync(done, new LocatorAction.Press("Enter"), CancellationToken.None);
-        Assert.Equal(["command.keyboard"], MethodsSince(h, before));
+        Assert.Equal(["interactions.type"], MethodsSince(h, before));
     }
 
     [Fact]
     public async Task Taps_a_read_only_Android_field_before_Enter_since_the_tap_may_focus_it()
     {
-        var (h, session) = await Opened(
+        var (h, session) = await OpenedOnAndroid(
             N("e1", index: 0, depth: 0, type: "Application"),
             N(
                 "e2",
@@ -367,7 +464,7 @@ public sealed class PerformTests
     [Fact]
     public async Task Sends_Enter_to_a_disabled_field_that_already_holds_focus_as_before()
     {
-        var (h, session) = await Opened(
+        var (h, session) = await OpenedWithKeyboard(
             N("e1", index: 0, depth: 0, type: "Application"),
             N(
                 "e2",
@@ -384,7 +481,7 @@ public sealed class PerformTests
         var code = await Observed(session, "Code");
         var before = h.Fake.Calls.Count;
         await session.PerformAsync(code, new LocatorAction.Press("Enter"), CancellationToken.None);
-        Assert.Equal(["command.keyboard"], MethodsSince(h, before));
+        Assert.Equal(["interactions.type"], MethodsSince(h, before));
     }
 
     [Theory]
@@ -427,7 +524,13 @@ public sealed class PerformTests
         var account = await Observed(session, "Account");
         var before = h.Fake.Calls.Count;
         await session.PerformAsync(account, new LocatorAction.Press("Enter"), CancellationToken.None);
-        Assert.Equal(["interactions.press", "command.keyboard"], MethodsSince(h, before));
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            ("interactions.press", """{"ref":"@e2","settle":true,"settleQuietMs":150}"""),
+            ("command.keyboard", """{"action":"status"}"""),
+            ("command.keyboard", """{"action":"enter"}""")
+        );
 
         // It may be a container of text, where a tap leaves focus in another field.
         before = h.Fake.Calls.Count;
@@ -461,7 +564,7 @@ public sealed class PerformTests
     [Fact]
     public async Task Presses_Enter_on_a_picker_combobox_where_focus_already_is_without_tapping_it_open()
     {
-        var (h, session) = await Opened(N("e1", index: 0, depth: 0, type: "Application"), Picker());
+        var (h, session) = await OpenedOnAndroid(N("e1", index: 0, depth: 0, type: "Application"), Picker());
         var country = await Observed(session, "Country");
         var before = h.Fake.Calls.Count;
         await session.PerformAsync(country, new LocatorAction.Press("Enter"), CancellationToken.None);
@@ -482,21 +585,28 @@ public sealed class PerformTests
     }
 
     [Theory]
-    [InlineData("Enter", "command.keyboard", """{"action":"enter"}""")]
-    [InlineData("Backspace", "interactions.type", """{"text":"\b"}""")]
-    [InlineData("Space", "interactions.type", """{"text":" "}""")]
-    [InlineData("a", "interactions.type", """{"text":"a"}""")]
-    public async Task Presses_a_key_on_the_focused_field_through_the_method_agent_device_takes_for_it(
-        string key,
-        string method,
-        string args
-    )
+    [InlineData("Enter")]
+    [InlineData("Backspace")]
+    [InlineData("Space")]
+    [InlineData("a")]
+    public async Task Presses_a_key_on_the_focused_field(string key)
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
         var before = h.Fake.Calls.Count;
         await session.PressAsync(key, CancellationToken.None);
-        JsonAssert.Calls(h.Fake.Calls, before, (method, args));
+        (string Method, string Args)[] expected = key switch
+        {
+            "Enter" =>
+            [
+                ("command.keyboard", """{"action":"status"}"""),
+                ("command.keyboard", """{"action":"enter"}"""),
+            ],
+            "Backspace" => [("interactions.type", """{"text":"\b"}""")],
+            "Space" => [("interactions.type", """{"text":" "}""")],
+            _ => [("interactions.type", """{"text":"a"}""")],
+        };
+        JsonAssert.Calls(h.Fake.Calls, before, expected);
     }
 
     [Theory]

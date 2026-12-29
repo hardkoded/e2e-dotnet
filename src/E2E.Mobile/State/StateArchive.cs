@@ -554,6 +554,14 @@ internal static class StateArchive
         var skipDiskPaths = new HashSet<string>(StringComparer.Ordinal);
         var symlinkKeys = new HashSet<string>(StringComparer.Ordinal);
         long accounted = 0;
+        void Account(long bytes)
+        {
+            accounted += bytes;
+            if (accounted > maxUncompressed)
+            {
+                throw Failure("app data container exceeds the session state limit");
+            }
+        }
 
         async Task Visit(string dirAbs, string relPrefix)
         {
@@ -632,11 +640,7 @@ internal static class StateArchive
                         .ConfigureAwait(false);
                     if (backup is not null)
                     {
-                        accounted += backup.Length;
-                        if (accounted > maxUncompressed)
-                        {
-                            throw Failure("app data container exceeds the session state limit");
-                        }
+                        Account(backup.Length);
 
                         var current = LstatOrNull(abs);
                         items.Add(
@@ -658,11 +662,7 @@ internal static class StateArchive
                     continue;
                 }
 
-                accounted += stat.Size;
-                if (accounted > maxUncompressed)
-                {
-                    throw Failure("app data container exceeds the session state limit");
-                }
+                Account(stat.Size);
 
                 byte[] data;
                 try

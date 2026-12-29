@@ -282,6 +282,9 @@ internal sealed partial class DevFlowDeviceClient
                 return null;
             case "dismiss":
                 throw DevFlowErrors.Unsupported("dismissing the keyboard is not supported by the DevFlow agent");
+            case "status":
+                // The engine asks before Enter on iOS; unsupported sends it through the keyboard command.
+                throw DevFlowErrors.Unsupported("the keyboard's status is not supported by the DevFlow agent");
             case var other:
                 throw DevFlowErrors.InvalidArgument(
                     $"keyboard needs an action of enter or dismiss, not {other ?? "none"}"

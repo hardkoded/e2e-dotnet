@@ -178,7 +178,7 @@ internal static class Keyboard
     }
 
     /// <summary>
-    /// One key of the contract grammar on a touch surface. <c>Enter</c> submits through the soft keyboard. <c>Space</c>, a single
+    /// One key of the contract grammar on a touch surface. <c>Enter</c> submits through the soft keyboard: see <see cref="SendSoftKeyAsync"/>. <c>Space</c>, a single
     /// character, and <c>Backspace</c> are typed into the focused field: agent-device types a <c>\b</c> as the delete key, through
     /// XCUITest on iOS and as <c>KEYCODE_DEL</c> on Android, the same text its own Maestro <c>eraseText</c> sends. agent-device exposes no
     /// other key event, so modifiers and the other named keys (<c>Escape</c>, <c>Tab</c>, <c>Delete</c>, the arrows) have nothing to land
@@ -237,31 +237,58 @@ internal static class Keyboard
         return node.States?.Readonly == true ? $"a read-only {role}" : role;
     }
 
-    /// <summary>Sends a <see cref="SoftKey"/> to whatever holds focus. Upstream's <c>sendSoftKey</c>.</summary>
-    internal static Task<JsonNode?> SendSoftKeyAsync(
+    /// <summary>
+    /// Sends a <see cref="SoftKey"/> to whatever holds focus. With <paramref name="newlineEnter"/>, Enter is typed as a newline,
+    /// which does not wait for the app to go idle, and falls back to the keyboard command when the runner refused it unsent.
+    /// Upstream's <c>sendSoftKey</c>.
+    /// </summary>
+    internal static async Task<JsonNode?> SendSoftKeyAsync(
         IDeviceClient client,
         SoftKey key,
+        bool newlineEnter,
         CancellationToken cancellationToken
-    ) =>
-        key switch
+    )
+    {
+        Task<JsonNode?> TypeText(string text) =>
+            client.CallAsync(
+                DeviceMethods.InteractionsType,
+                DeviceArgs.Of(("text", JsonValue.Create(text))),
+                cancellationToken
+            );
+
+        if (key is SoftKey.Enter)
         {
-            SoftKey.Enter => client.CallAsync(
-                DeviceMethods.CommandKeyboard,
-                DeviceArgs.Of(("action", JsonValue.Create("enter"))),
-                cancellationToken
-            ),
-            SoftKey.Delete => client.CallAsync(
-                DeviceMethods.InteractionsType,
-                DeviceArgs.Of(("text", JsonValue.Create("\b"))),
-                cancellationToken
-            ),
-            SoftKey.Text text => client.CallAsync(
-                DeviceMethods.InteractionsType,
-                DeviceArgs.Of(("text", JsonValue.Create(text.Value))),
-                cancellationToken
-            ),
-            _ => throw new ArgumentOutOfRangeException(nameof(key)),
-        };
+            if (newlineEnter)
+            {
+                try
+                {
+                    return await TypeText("\n").ConfigureAwait(false);
+                }
+                catch (Exception error) when (DeviceErrors.CanFallbackEnter(error))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+
+            return await client
+                .CallAsync(
+                    DeviceMethods.CommandKeyboard,
+                    DeviceArgs.Of(("action", JsonValue.Create("enter"))),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        return await TypeText(
+                key switch
+                {
+                    SoftKey.Delete => "\b",
+                    SoftKey.Text text => text.Value,
+                    _ => throw new ArgumentOutOfRangeException(nameof(key)),
+                }
+            )
+            .ConfigureAwait(false);
+    }
 
     private const string CannotTell = "cannot tell whether the keyboard is shown:";
 
@@ -356,7 +383,7 @@ internal sealed record KeyboardUnknown(string Code, string Message, bool Settlin
 internal readonly record struct KeyboardAnswer(bool? Shown, KeyboardUnknown? Unknown);
 
 /// <summary>
-/// What one pressed key sends: agent-device's keyboard Enter, text typed into the focused field, or the delete key typed as
+/// What one pressed key sends: the soft keyboard's Enter, text typed into the focused field, or the delete key typed as
 /// <c>\b</c>. Upstream's <c>SoftKey</c>.
 /// </summary>
 internal abstract record SoftKey
