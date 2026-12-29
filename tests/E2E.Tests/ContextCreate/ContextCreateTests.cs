@@ -654,4 +654,48 @@ public sealed class ContextCreateTests
             project.Cleanup();
         }
     }
+
+    [Fact]
+    public async Task Includes_late_client_failures_in_the_verdict_before_deciding_retries_and_video_retention()
+    {
+        var engine = new FakeScreensEngine(new FakeEngineBehavior { Video = true, Navigation = true });
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("late callback", async session =>
+                        {
+                            var bob = await session.LaunchAsync(new TestLaunchOptions { Name = "bob" });
+                            engine.Emit(
+                                1,
+                                new EngineEvent.Failure(new TestException("ASSERTION_FAILED", "late route failure"))
+                            );
+                            await bob.Screen.NavigateAsync("/");
+                        })],
+                    EngineDefinition = engine.Engine,
+                    Config = """{ "cache": "off", "retries": 1, "video": "retain-on-failure" }""",
+                }
+            );
+            var result = RunProject.ResultByTitle(outcome, "late callback");
+            Assert.Equal(
+                [R.AttemptStatus.Failed, R.AttemptStatus.Passed],
+                result.Attempts.Select(attempt => attempt.Status)
+            );
+            var first = result.Attempts[0];
+            Assert.Equal(R.AttemptCleanup.Complete, first.Cleanup);
+            Assert.Equal(R.ErrorPhase.Body, first.Error?.Phase);
+            Assert.Contains("late route failure", first.Error?.Message, StringComparison.Ordinal);
+            Assert.Contains(first.Artifacts, artifact =>
+                artifact.Kind == R.ArtifactKind.Video && artifact.Actor == "bob"
+            );
+            Assert.DoesNotContain(result.Attempts[1].Artifacts, artifact => artifact.Kind == R.ArtifactKind.Video);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
 }
