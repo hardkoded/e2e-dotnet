@@ -90,7 +90,8 @@ public abstract class MobileAppTest : E2ETest
                 ?? throw new InvalidOperationException("The E2E session starts inside a running xUnit test.")
             )
                 .TestCase
-                .TestMethodName
+                .TestMethodName,
+            () => DeclaredTarget.Name
         );
         MobileAppHost.ShareEngine(CreateMobileOptions);
         await base.InitializeAsync();

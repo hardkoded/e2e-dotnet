@@ -121,8 +121,8 @@ public sealed class RunSelectionTests
                 new Dictionary<string, string> { [$"{typeof(LeftOutFixture).FullName}.B"] = "two" }
             );
 
-            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "A"), Is.EqualTo("one"));
-            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "B"), Is.EqualTo("two"));
+            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "A", () => "web"), Is.EqualTo("one"));
+            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "B", () => "web"), Is.EqualTo("two"));
         }
         finally
         {
@@ -194,7 +194,8 @@ public sealed class RunSelectionTests
                             .Agent
                             .ControlInventoryTests
                             .Check_picks_a_radio_the_pick_replaces_with_its_summary
-                    )
+                    ),
+                    () => "web"
                 ),
                 Is.EqualTo("left out")
             );
@@ -213,7 +214,8 @@ public sealed class RunSelectionTests
                             .Agent
                             .ControlInventoryTests
                             .Check_picks_a_radio_the_pick_replaces_with_its_summary
-                    )
+                    ),
+                    () => "web"
                 ),
                 Is.Null
             );

@@ -185,6 +185,58 @@ public sealed class OffTargetTests
     }
 
     [Test]
+    public async Task Leaves_a_test_out_on_the_target_it_passed_on_and_runs_it_on_the_other()
+    {
+        var fixture = typeof(PartlyLeftOutFixture);
+        var title = nameof(PartlyLeftOutFixture.Passes_on_web_only);
+        // The previous run: the test passes on web and fails on other.
+        _ = NestedRun.RunAll(title);
+
+        var config = OffTargetResults.ReadingFrom(fixture);
+        var selection = await HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            await Placed(fixture),
+            _ => { },
+            CancellationToken.None,
+            lastFailed: true
+        );
+        await HostTestFilters.WriteReportAsync(config, selection, CancellationToken.None, OffTargetResults.Of(fixture));
+
+        E2E.NUnit.RunSelection.Add(selection.Excluded);
+        IReadOnlyList<ITestResult> verdicts;
+        try
+        {
+            verdicts = NestedRun.RunAll(title);
+        }
+        finally
+        {
+            E2E.NUnit.RunSelection.Set(new Dictionary<string, string>());
+        }
+
+        Assert.That(
+            verdicts.Select(verdict => verdict.ResultState.Status),
+            Is.EquivalentTo(new[] { TestStatus.Skipped, TestStatus.Failed }),
+            string.Join("\n", verdicts.Select(verdict => verdict.Message))
+        );
+        Assert.That(
+            verdicts.Single(verdict => verdict.ResultState.Status == TestStatus.Skipped).Message,
+            Does.EndWith("did not fail in the last run")
+        );
+        var report = JsonNode.Parse(File.ReadAllText(OffTargetResults.ReportOf(fixture)))!;
+        E2E.Tests.ReportSchema.AssertValidReport(report);
+        var rows = report["run"]!["results"]!
+            .AsArray()
+            .Select(each => ((string?)each!["targetId"], (string?)each["status"]))
+            .ToList();
+        // Both runs share this process, so the first run's web row is still in the report beside the rerun's.
+        Assert.That(rows, Does.Contain(("web", "skipped")));
+        Assert.That(rows, Does.Contain(("other", "failed")));
+        Assert.That(rows, Does.Not.Contain(("other", "skipped")));
+    }
+
+    [Test]
     public void Reports_a_fixme_test_on_its_fixtures_target()
     {
         var verdict = NestedRun.Run(nameof(SecondTargetFixture.Fixme_here));

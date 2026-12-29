@@ -213,7 +213,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
         try
         {
-            RunSelection.SkipIfLeftOut(GetType(), test.TestCase.TestMethodName);
+            RunSelection.SkipIfLeftOut(GetType(), test.TestCase.TestMethodName, () => DeclaredTarget.Name);
             RunSelection.SkipIfSetupRan(GetType(), test.TestCase.TestMethodName);
         }
         catch (InvalidOperationException) when (serial is not null)

@@ -92,9 +92,9 @@ internal static class RunSelection
     }
 
     /// <summary>Ends a test the filters left out as skipped, with their reason, before its session starts.</summary>
-    public static void SkipIfLeftOut(Type fixture, string? method)
+    public static void SkipIfLeftOut(Type fixture, string? method, Func<string> target)
     {
-        if (ReasonFor(fixture, method) is { } reason)
+        if (ReasonFor(fixture, method, target) is { } reason)
         {
             Skip.Test(reason);
         }
@@ -109,10 +109,10 @@ internal static class RunSelection
         }
     }
 
-    /// <summary>Why the filters left the test out; null when it runs.</summary>
-    internal static string? ReasonFor(Type fixture, string? method) =>
-        method is not null && Volatile.Read(ref _excluded).TryGetValue(KeyOf(fixture, method), out var reason)
-            ? reason
+    /// <summary>Why the filters left the test out on <paramref name="target"/>; null when it runs.</summary>
+    internal static string? ReasonFor(Type fixture, string? method, Func<string> target) =>
+        method is not null
+            ? HostTestFilters.ReasonFor(Volatile.Read(ref _excluded), KeyOf(fixture, method), target)
             : null;
 
     private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
