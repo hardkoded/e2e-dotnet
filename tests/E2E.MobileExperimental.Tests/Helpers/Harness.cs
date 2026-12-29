@@ -77,21 +77,28 @@ public sealed class Harness
             )
             .ToLowerInvariant()[..8];
 
-    private readonly IStateCommandRunner? _stateRunner;
     private readonly List<EngineWorker> _workers = [];
     private readonly List<EngineSessionHandle> _handles = [];
     private readonly List<Prepared> _prepared = [];
     private readonly List<MobileResource> _resources = [];
     private EngineWorker? _worker;
 
-    private Harness(HarnessOptions options, bool pinned, IStateCommandRunner? stateRunner)
+    private Harness(
+        HarnessOptions options,
+        bool pinned,
+        IStateCommandRunner? stateRunner,
+        Func<IStorageBackend>? createLocalStorageBackend
+    )
     {
         Options = options;
-        _stateRunner = stateRunner;
         Fake = new FakeDriver(options.Platform, options.Coordinates ?? AndroidCoordinates.Dp);
         Events = [];
         var app = BuildApp(options, pinned);
-        Runtime = MobileEngine.MobileRuntime(BuildOptions(options, app), Fake.Driver, app);
+        Runtime = MobileEngine.MobileRuntime(BuildOptions(options, app), Fake.Driver, app) with
+        {
+            StateRunner = stateRunner,
+            CreateLocalStorageBackend = createLocalStorageBackend,
+        };
         if (options.Time is not null)
         {
             Runtime = Runtime with { Time = options.Time };
@@ -143,10 +150,14 @@ public sealed class Harness
     }
 
     public static Harness Create(HarnessOptions? options = null, bool pinned = true) =>
-        new(options ?? new HarnessOptions(), pinned, null);
+        new(options ?? new HarnessOptions(), pinned, null, null);
 
-    internal static Harness Create(HarnessOptions? options, bool pinned, IStateCommandRunner? stateRunner) =>
-        new(options ?? new HarnessOptions(), pinned, stateRunner);
+    internal static Harness Create(
+        HarnessOptions? options,
+        bool pinned,
+        IStateCommandRunner? stateRunner,
+        Func<IStorageBackend>? createLocalStorageBackend = null
+    ) => new(options ?? new HarnessOptions(), pinned, stateRunner, createLocalStorageBackend);
 
     private static NamedMobileApp BuildApp(HarnessOptions options, bool pinned)
     {

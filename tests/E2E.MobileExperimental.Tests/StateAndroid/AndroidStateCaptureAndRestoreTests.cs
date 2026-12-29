@@ -6,15 +6,14 @@ using System.Text;
 using E2E.Engine;
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.State;
+using E2E.MobileExperimental.Tests.Helpers;
 using static E2E.MobileExperimental.Tests.StateFixtures;
 using static E2E.MobileExperimental.Tests.StateRunners;
 
 namespace E2E.MobileExperimental.Tests.StateAndroid;
 
-/// <summary>
-/// Upstream's <c>describe('Android state capture and restore')</c> of <c>state-android.test.ts</c>. Upstream boots the engine; the port has no
-/// engine harness yet (#4789), so each test drives the state lifecycle over the local backend, as the device handle does.
-/// </summary>
+/// <summary>Upstream's <c>describe('Android state capture and restore')</c> of <c>state-android.test.ts</c>.</summary>
+[Collection("ProcessEnvironment")]
 public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
 {
     private const string Serial = "emulator-5554";
@@ -28,26 +27,17 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
     private static Task<EngineException> Rejection(Task pending) =>
         Assert.ThrowsAnyAsync<EngineException>(() => pending);
 
+    private static Task SetAsync(Harness h, EngineStorageData state) => h.Handle.Storage!.Set!(state, StateCall());
+
+    private static async Task Rejects(Task pending, string code) => Assert.Equal(code, (await Rejection(pending)).Code);
+
     private static bool Clears(string call) => call.Contains("rm -rf", StringComparison.Ordinal);
 
-    private Attempt Boot(string appId, IStateCommandRunner runner, Dictionary<string, string?>? env = null)
-    {
-        var lifecycle = new MobileStateLifecycle(new Host(appId));
-        var backend = MobileState.CreateLocalStorageBackend(
-            Platform.Android,
-            Serial,
-            "emulator",
-            hasAppPath: false,
-            _ => { },
-            env ?? [],
-            runner
-        );
-        lifecycle.Attach(backend, new SlotTaintKey(MakeTempDir(), Serial));
-        return new Attempt(lifecycle);
-    }
+    private Task<Harness> Boot(string appId, IStateCommandRunner runner) =>
+        BootStateHarnessAsync(runner, Platform.Android, appId);
 
     [Fact]
-    public async Task Partial_Captures_via_adb_shell_T_with_safe_prefixes_drops_external_symlinks_and_restores_via_run_as_without_pm_clear()
+    public async Task Captures_via_adb_shell_T_with_safe_prefixes_drops_external_symlinks_and_restores_via_run_as_without_pm_clear()
     {
         var sampleTar = MakeTar([
             new TestTarEntry("./shared_prefs", "directory", 0x1ed),
@@ -60,9 +50,22 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
             new TestTarEntry("./files/ext-link", "symlink", null, null, "/system/etc/hosts"),
         ]);
         var mock = CreateAndroidRunner(captureStdout: sampleTar);
-        var h = Boot("com.example.app", mock.Runner);
+        var h = await Boot("com.example.app", mock.Runner);
 
-        var state = await h.GetStorageAsync();
+        await h.Handle.OpenApp!(null, StateCall());
+        var state = await h.Handle.Storage!.Get!(StateCall());
+        await Rejects(h.Handle.Observe!(new ObserveOptions(), StateCall()), EngineErrorCodes.InvalidState);
+        await h.Handle.OpenApp!(
+            new MobileAppOpenOptions
+            {
+                LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>(StringComparer.Ordinal)
+                {
+                    ["restored"] = true,
+                },
+            },
+            StateCall()
+        );
+        Assert.True(((AppOpenParams)h.Fake.LastArgs("openApp")![0]!).Relaunch);
         Assert.Equal("application/gzip", state.Data.Type);
         var stopIdx = mock.Calls.FindIndex(c =>
             c.Contains("am force-stop --user 0 com.example.app", StringComparison.Ordinal)
@@ -76,7 +79,7 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
         Assert.Contains("--exclude=\"*-shm\"", captureCall, StringComparison.Ordinal);
 
         var callsBeforeRestore = mock.Calls.Count;
-        await h.SetStorageAsync(state);
+        await SetAsync(h, state);
         var restoreCalls = mock.Calls.Skip(callsBeforeRestore).ToList();
         Assert.False(Contains(mock.GetRestoredTar(), "ext-link"));
         Assert.True(Contains(mock.GetRestoredTar(), "shared_prefs/auth.xml"));
@@ -93,7 +96,7 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
         Assert.DoesNotContain(mock.Calls, c => c.Contains("pm clear", StringComparison.Ordinal));
 
         var clearsBeforeEnd = mock.Calls.Count(Clears);
-        await h.EndAttemptAsync();
+        await EndAttemptAsync(h);
         Assert.Equal(clearsBeforeEnd + 1, mock.Calls.Count(Clears));
     }
 
@@ -102,7 +105,7 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
     {
         var mock = CreateAndroidRunner();
         const string AppId = "com.example.app";
-        var target = Boot(
+        var target = await Boot(
             AppId,
             mock.Runner with
             {
@@ -111,10 +114,10 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
         );
         var data = MakeTar([TestTarEntry.File("files/token", "credentials")]);
         var state = Pack(AppId, new SnapshotFile("data.tar", data));
-        var failure = await Rejection(target.SetStorageAsync(state));
+        var failure = await Rejection(SetAsync(target, state));
         Assert.Contains("could not restore Android app data", failure.Message, StringComparison.Ordinal);
         Assert.Single(mock.Calls, Clears);
-        await target.EndAttemptAsync();
+        await EndAttemptAsync(target);
         Assert.Equal(2, mock.Calls.Count(Clears));
     }
 
@@ -141,12 +144,12 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
                     : mock.Runner.ExecText(file, args, options),
         };
         const string AppId = "com.example.app";
-        var h = Boot(AppId, runner);
+        var h = await Boot(AppId, runner);
         var data = MakeTar([TestTarEntry.File("files/token", "credentials")]);
-        await h.SetStorageAsync(Pack(AppId, new SnapshotFile("data.tar", data)));
+        await SetAsync(h, Pack(AppId, new SnapshotFile("data.tar", data)));
         var clearsBefore = mock.Calls.Count(Clears);
         pmPathOverride = new CommandTextResult(exitCode, stdout, stderr);
-        var ending = h.EndAttemptAsync();
+        var ending = EndAttemptAsync(h);
         if (cleared)
         {
             await ending;
@@ -168,10 +171,10 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
         foreach (var access in new[] { "root", "su-root" })
         {
             var mock = CreateAndroidRunner(access: access, captureStdout: sampleTar);
-            var h = Boot("com.example.release", mock.Runner);
+            var h = await Boot("com.example.release", mock.Runner);
 
-            var state = await h.GetStorageAsync();
-            await h.SetStorageAsync(state);
+            var state = await h.Handle.Storage!.Get!(StateCall());
+            await SetAsync(h, state);
 
             var extractCall = mock.Calls.Find(c => c.Contains("tar -xof -", StringComparison.Ordinal));
             Assert.NotNull(extractCall);
@@ -191,15 +194,29 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
     {
         var mock = CreateAndroidRunner(currentUser: currentUser);
         const string AppId = "com.example.app";
-        var h = Boot(AppId, mock.Runner);
+        var h = await Boot(AppId, mock.Runner);
         var state = Pack(AppId);
-        Assert.Equal("UNSUPPORTED_CAPABILITY", (await Rejection(h.GetStorageAsync())).Code);
-        Assert.Equal("UNSUPPORTED_CAPABILITY", (await Rejection(h.SetStorageAsync(state))).Code);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", (await Rejection(h.Handle.Storage!.Get!(StateCall()))).Code);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", (await Rejection(SetAsync(h, state))).Code);
         Assert.DoesNotContain(mock.Calls, command =>
             command.Contains("run-as", StringComparison.Ordinal)
             || command.Contains("force-stop", StringComparison.Ordinal)
             || Clears(command)
         );
+    }
+
+    [Fact]
+    public async Task Offers_no_state_for_an_apksim_instance_whose_id_is_no_adb_serial()
+    {
+        var mock = CreateAndroidRunner();
+        var h = await BootStateHarnessAsync(
+            mock.Runner,
+            Platform.Android,
+            deviceId: "apksim:demo",
+            deviceKind: DeviceKind.Simulator
+        );
+        Assert.Null(h.Handle.Storage);
+        Assert.Empty(mock.Calls);
     }
 
     [Fact]
@@ -211,58 +228,43 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
         File.WriteAllText(adbPath, "");
 
         var emptyMock = CreateAndroidRunner(captureStdout: []);
-        var hEmpty = Boot("com.example.app", emptyMock.Runner, new() { ["ANDROID_SDK_ROOT"] = fakeSdk });
-        var emptyState = await hEmpty.GetStorageAsync();
-        await hEmpty.SetStorageAsync(emptyState);
+        var before = Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT");
+        Environment.SetEnvironmentVariable("ANDROID_SDK_ROOT", fakeSdk);
+        try
+        {
+            var hEmpty = await Boot("com.example.app", emptyMock.Runner);
+            var emptyState = await hEmpty.Handle.Storage!.Get!(StateCall());
+            await SetAsync(hEmpty, emptyState);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ANDROID_SDK_ROOT", before);
+        }
+
         Assert.All(emptyMock.Executables, file => Assert.Equal(adbPath, file));
         Assert.Null(emptyMock.GetRestoredTar());
 
-        var hOffline = Boot("com.example.app", CreateAndroidRunner(offline: true).Runner);
-        Assert.Equal("ENGINE_FAILURE", (await Rejection(hOffline.GetStorageAsync())).Code);
+        var hOffline = await Boot("com.example.app", CreateAndroidRunner(offline: true).Runner);
+        Assert.Equal("ENGINE_FAILURE", (await Rejection(hOffline.Handle.Storage!.Get!(StateCall()))).Code);
 
-        var hMissing = Boot("com.example.missing", CreateAndroidRunner(installed: false).Runner);
-        Assert.Equal("INVALID_STATE", (await Rejection(hMissing.GetStorageAsync())).Code);
+        var hMissing = await Boot("com.example.missing", CreateAndroidRunner(installed: false).Runner);
+        Assert.Equal("INVALID_STATE", (await Rejection(hMissing.Handle.Storage!.Get!(StateCall()))).Code);
 
-        var hNoAccess = Boot("com.example.release", CreateAndroidRunner(access: "none").Runner);
-        Assert.Equal("UNSUPPORTED_CAPABILITY", (await Rejection(hNoAccess.GetStorageAsync())).Code);
+        var hNoAccess = await Boot("com.example.release", CreateAndroidRunner(access: "none").Runner);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", (await Rejection(hNoAccess.Handle.Storage!.Get!(StateCall()))).Code);
 
         const string Secret = "SUPER_SECRET_SESSION_TOKEN_999";
         var corrupt = CreateAndroidRunner(captureStdout: Encoding.UTF8.GetBytes($"not-a-tar {Secret}"));
-        var hCorrupt = Boot("com.example.app", corrupt.Runner);
-        var captured = await Rejection(hCorrupt.GetStorageAsync());
+        var hCorrupt = await Boot("com.example.app", corrupt.Runner);
+        var captured = await Rejection(hCorrupt.Handle.Storage!.Get!(StateCall()));
         Assert.Equal("ENGINE_FAILURE", captured.Code);
         Assert.DoesNotContain(Secret, captured.Message, StringComparison.Ordinal);
 
         var badRestore = Pack("com.example.app", new SnapshotFile("data.tar", Encoding.UTF8.GetBytes(Secret)));
-        var restored = await Rejection(hCorrupt.SetStorageAsync(badRestore));
+        var restored = await Rejection(SetAsync(hCorrupt, badRestore));
         Assert.Equal("INVALID_STATE", restored.Code);
         Assert.Equal("session state archive is invalid", restored.Message);
-        await hCorrupt.EndAttemptAsync();
+        await EndAttemptAsync(hCorrupt);
         Assert.Single(corrupt.Calls, Clears);
-    }
-
-    /// <summary>One attempt's storage, read and written as a test does, and closed as the handle's dispose closes it.</summary>
-    private sealed class Attempt(MobileStateLifecycle lifecycle)
-    {
-        public Task<EngineStorageData> GetStorageAsync() => lifecycle.CaptureAsync(StateCall());
-
-        public Task SetStorageAsync(EngineStorageData state) => lifecycle.RestoreAsync(state, StateCall());
-
-        public Task EndAttemptAsync() => lifecycle.DrainAndScrubAsync(default);
-    }
-
-    private sealed class Host(string appId) : IStateLifecycleHost
-    {
-        public Task TrackDeviceCommand(Task pending) => pending;
-
-        public Task SettleDeviceCommandsAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<T> RunAppOperationAsync<T>(
-            CancellationToken cancellationToken,
-            string label,
-            Func<string, Task<T>> run
-        ) => run(appId);
-
-        public void OnScreenMutated(string? closedApp = null) { }
     }
 }

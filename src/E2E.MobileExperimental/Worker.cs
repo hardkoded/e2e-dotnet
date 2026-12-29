@@ -25,6 +25,9 @@ internal sealed record MobileRuntime
 
     public IStateCommandRunner? StateRunner { get; init; }
 
+    /// <summary>.NET-only: stands in for upstream's <c>createLocalStorageBackend</c>, which its tests replace with a module mock.</summary>
+    public Func<IStorageBackend>? CreateLocalStorageBackend { get; init; }
+
     /// <summary>The running surfaces the device tools pick from. Upstream's <c>open</c> set.</summary>
     public HashSet<NativeMobileSurface> Open { get; } = [];
 
@@ -87,7 +90,13 @@ internal static class Worker
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(resource);
-        var surface = new NativeMobileSurface(runtime.Pool.Access, runtime.Settings, runtime.StateRunner, runtime.Time);
+        var surface = new NativeMobileSurface(
+            runtime.Pool.Access,
+            runtime.Settings,
+            runtime.StateRunner,
+            runtime.Time,
+            runtime.CreateLocalStorageBackend
+        );
         try
         {
             await surface.Start(runtime.App, projectRoot, resource, signal).ConfigureAwait(false);
