@@ -35,6 +35,38 @@ public sealed class SnapshotTests
         Assert.False(late.Truncated);
     }
 
+    [MacOsFact]
+    public void Leaves_the_window_bare_and_unread_for_a_failed_root_read_that_is_not_a_closed_window()
+    {
+        var pid = Environment.ProcessId;
+        Snapshot.Request Request() => new(pid, 8, false, false, Instant.After(TimeSpan.FromSeconds(60)));
+        var window = Element.Application(pid);
+        window.SetTimeout(0.05f);
+        int[] errors =
+        [
+            AxError.CannotComplete,
+            AxError.Failure,
+            AxError.NoValue,
+            AxError.AttributeUnsupported,
+            AxError.NotImplemented,
+        ];
+        foreach (var error in errors)
+        {
+            var walk = Snapshot.Walk.FocusedOn(Request(), Home.InWindow(1), null, false);
+            walk.Failed = error;
+            var node = walk.Node(window, 1, true, null, false);
+            Assert.True(node is not null, $"{error} left no window");
+            Assert.Equal("window", node.Role);
+            Assert.False(walk.Complete, $"{error}");
+            Assert.True(walk.RootUnread, $"{error}");
+        }
+
+        var closed = Snapshot.Walk.FocusedOn(Request(), Home.InWindow(1), null, false);
+        closed.Failed = AxError.InvalidElement;
+        Assert.Null(closed.Node(window, 1, true, null, false));
+        Assert.False(closed.RootUnread);
+    }
+
     [Fact]
     public void Names_a_row_from_the_text_inside_it()
     {

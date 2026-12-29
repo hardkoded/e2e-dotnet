@@ -270,6 +270,38 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Reports_a_window_whose_root_answered_with_an_error_as_read_only_in_part_never_as_running_out_of_time()
+    {
+        var window = Plain();
+        var unread = Merged(window, new { complete = false, root_unread = true });
+        var (surface, _, _) = await Launched(
+            new Scenario { ["snapshot"] = [window, unread, unread] },
+            new LaunchOptions { Observe = false }
+        );
+        var swipe = await Rejects(
+            surface.PerformAsync(
+                "root",
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                Operation()
+            ),
+            "NODE_STALE",
+            "what in it scrolls up and down"
+        );
+        Assert.True(Assert.IsType<EngineException>(swipe).Retryable);
+        Assert.Equal(
+            "the window was read only in part, so what in it scrolls up and down cannot be told",
+            swipe.Message
+        );
+        Open(surface);
+        var shot = await Rejects(
+            surface.ScreenshotAsync(Operation()),
+            "ENGINE_FAILURE",
+            "it cannot be shown to hold no secure field"
+        );
+        Assert.Equal("the window was read only in part, so it cannot be shown to hold no secure field", shot.Message);
+    }
+
+    [Fact]
     public async Task Reports_a_window_with_no_secure_field_that_changed_size_during_the_capture_as_no_screenshot_so_the_next_capture_may_work()
     {
         var window = Plain();

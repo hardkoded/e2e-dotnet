@@ -75,7 +75,7 @@ internal sealed partial class DesktopSurface
             var target = horizontal ? screen?.ScrollTargets?.Horizontal : screen?.ScrollTargets?.Vertical;
             if (target is null && screen?.CutShort == true)
             {
-                throw PartialRead($"what in it scrolls {(horizontal ? "sideways" : "up and down")}");
+                throw PartialRead($"what in it scrolls {(horizontal ? "sideways" : "up and down")}", screen.TimedOut);
             }
 
             if (target is null)
@@ -459,7 +459,7 @@ internal sealed partial class DesktopSurface
             .ConfigureAwait(false);
         if (now?.CutShort == true)
         {
-            throw PartialRead($"whether node {binding.Id} is still on screen");
+            throw PartialRead($"whether node {binding.Id} is still on screen", now.TimedOut);
         }
 
         // A read stopped at the depth limit left out what is below some nodes: a control at the center may be one of them.
@@ -676,10 +676,10 @@ internal sealed partial class DesktopSurface
         var focused = screen?.Bindings.Values.FirstOrDefault(binding =>
             binding.Ref is not null && binding.States.Focused
         );
-        // A read that ran out of time may stop short of the focused field: no proof that none has focus.
+        // A read cut short may stop short of the focused field: no proof that none has focus.
         if (focused is null && screen?.CutShort == true)
         {
-            throw PartialRead("which field has keyboard focus");
+            throw PartialRead("which field has keyboard focus", screen.TimedOut);
         }
 
         if (focused is null)
@@ -1064,12 +1064,12 @@ internal sealed partial class DesktopSurface
         // A snapshot cut short can leave out a secure field, which would then go unmasked.
         if (screen.Truncated)
         {
-            // One that ran out of time and saw no secure field may read whole next time: a capture that failed, not a refusal.
+            // One cut short that saw no secure field may read whole next time: a capture that failed, not a refusal.
             if (screen.CutShort && secure.Count == 0)
             {
                 throw new EngineException(
                     "ENGINE_FAILURE",
-                    "the window was read only in part, as the read ran out of time, so it cannot be shown to hold no secure field",
+                    $"the window was read only in part{(screen.TimedOut ? ", as the read ran out of time" : "")}, so it cannot be shown to hold no secure field",
                     retryable: false
                 );
             }
@@ -1235,11 +1235,11 @@ internal sealed partial class DesktopSurface
 
     // --- errors and small helpers ---
 
-    /// <summary>A read that ran out of time, which proves nothing absent: a retryable <c>NODE_STALE</c> that says what it could not tell.</summary>
-    private static EngineException PartialRead(string what) =>
+    /// <summary>A read cut short, which proves nothing absent: a retryable <c>NODE_STALE</c> that says what it could not tell.</summary>
+    private static EngineException PartialRead(string what, bool timedOut) =>
         new(
             "NODE_STALE",
-            $"the window was read only in part, as the read ran out of time, so {what} cannot be told",
+            $"the window was read only in part{(timedOut ? ", as the read ran out of time" : "")}, so {what} cannot be told",
             retryable: true,
             Unreadable
         );
