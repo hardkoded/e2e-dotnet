@@ -1060,7 +1060,7 @@ public sealed class RenderMarkdownReportTests
 
         var foreignBody = Render(Page(results: [oneAttempt]));
 
-        Assert.Contains("| ⚠️ | odd (0 failed attempts first) | 1.2s |", foreignBody);
+        Assert.Contains("| ⚠️ | odd (its serial group passed on a retry) | 1.2s |", foreignBody);
         Assert.DoesNotContain("-1", foreignBody);
     }
 

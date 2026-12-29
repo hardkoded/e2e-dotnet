@@ -128,17 +128,14 @@ internal sealed record Outcome(
     public static Outcome Of(ReportResult result, IReadOnlyDictionary<string, ReportSerialGroup>? groups = null)
     {
         var views = AttemptViews(result, groups);
-        var earlier = views.Take(Math.Max(0, views.Count - 1)).ToList();
         var final = views.LastOrDefault() ?? NoAttempt;
         var verdict = views.LastOrDefault(view => !view.Cut && ReachedVerdict(result.Status, view.Status)) ?? final;
-        return new Outcome(
-            verdict.DurationMs,
-            final,
-            verdict,
-            earlier.LastOrDefault(view => view.Status != AttemptStatus.Passed),
-            views,
-            earlier.Count(view => view.Status != AttemptStatus.Passed)
-        );
+        // Upstream's failures: the attempts before the final one that ran their own body and did not pass.
+        var failures = views
+            .Take(Math.Max(0, views.Count - 1))
+            .Where(view => view.Ran && IsFailedStatus(view.Status))
+            .ToList();
+        return new Outcome(verdict.DurationMs, final, verdict, failures.LastOrDefault(), views, failures.Count);
     }
 
     /// <summary>Upstream's <c>outcome()</c> over a report's serial groups.</summary>
@@ -166,6 +163,10 @@ internal sealed record Outcome(
                 (attempt, index) =>
                 {
                     var member = attempt.Members.FirstOrDefault(candidate => candidate.TestId == result.TestId);
+                    // A hook can explain a skip. A sibling's failure belongs only to that sibling.
+                    var hideGroupError =
+                        member?.Status == AttemptStatus.Passed
+                        || (member?.Status == AttemptStatus.Skipped && member.Skip?.Cause != SkipCause.HookFailed);
                     var ran = member is not null && member.Ran;
                     return new AttemptView
                     {
@@ -177,7 +178,7 @@ internal sealed record Outcome(
                         DurationMs = member?.DurationMs ?? 0,
                         // Older reports lack cutRetry; the model reads a missing one as false, so infer it from the attempt's status as upstream does.
                         Cut = attempt.CutRetry || Retry.IsCutSerialRetry(attempt.Status, index, true),
-                        Error = member?.Error ?? attempt.Error,
+                        Error = member?.Error ?? (hideGroupError ? null : attempt.Error),
                         Steps = member?.Steps ?? [],
                         AppLog = member?.AppLog ?? [],
                         Failure = member?.Failure,
@@ -278,6 +279,10 @@ internal sealed record Outcome(
 
         return owned;
     }
+
+    /// <summary>Upstream's <c>isFailedStatus</c>: an attempt status that is not passed, skipped, or flaky.</summary>
+    private static bool IsFailedStatus(AttemptStatus status) =>
+        status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
 
     /// <summary>Upstream's <c>reachedVerdict</c>: whether an attempt ended the way the result did; a failure and a timeout are one verdict.</summary>
     private static bool ReachedVerdict(ResultStatus result, AttemptStatus attempt) =>
