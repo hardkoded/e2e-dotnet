@@ -659,10 +659,10 @@ public sealed class KeyboardTapSafetyTests
         Answer(h, () => Of(nodes, ("keyboard", Keyboard())));
         var enter = new LocatorAction.Press("Enter");
         await Stale(() => Perform(session, search, enter, Operation()));
-        Assert.DoesNotContain("command.keyboard", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.type", h.Fake.Methods());
         var focused = await Observed(session, "Search");
         await Perform(session, focused, enter, Operation());
-        Assert.Equal("enter", (string)h.Fake.LastArgs("command.keyboard")!["action"]!);
+        Assert.Equal("\n", (string)h.Fake.LastArgs("interactions.type")!["text"]!);
         Assert.DoesNotContain("interactions.press", h.Fake.Methods());
     }
 

@@ -33,49 +33,34 @@ internal static partial class IosPrefs
             return null;
         }
 
-        var current = canonicalRoot;
-        var exists = true;
-        foreach (var segment in new[] { "Library", "Preferences" })
+        var prefsDir = Path.Combine(canonicalRoot, "Library", "Preferences");
+        foreach (var dir in new[] { Path.GetDirectoryName(prefsDir)!, prefsDir })
         {
-            var next = Path.Combine(current, segment);
-            if (exists)
-            {
-                var info = new DirectoryInfo(next);
-                var link = info.LinkTarget is not null;
-                if (!info.Exists && !link)
-                {
-                    exists = false;
-                    current = next;
-                    continue;
-                }
-
-                if (link || !info.Exists)
-                {
-                    return null;
-                }
-            }
-
-            current = next;
-        }
-
-        if (exists)
-        {
-            string canonicalPrefs;
-            try
-            {
-                canonicalPrefs = StateArchiveRealPath(current);
-            }
-            catch (IOException)
+            var info = new DirectoryInfo(dir);
+            if (info.LinkTarget is not null || File.Exists(dir))
             {
                 return null;
             }
 
-            return canonicalPrefs.StartsWith(canonicalRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                ? (canonicalPrefs, true)
-                : null;
+            if (!info.Exists)
+            {
+                return (prefsDir, false);
+            }
         }
 
-        return (current, false);
+        string canonicalPrefs;
+        try
+        {
+            canonicalPrefs = StateArchiveRealPath(prefsDir);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+
+        return canonicalPrefs.StartsWith(canonicalRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? (canonicalPrefs, true)
+            : null;
     }
 
     private static string StateArchiveRealPath(string path) => StateArchive.RealPath(path);
@@ -91,14 +76,9 @@ internal static partial class IosPrefs
         return info.Exists ? info.Length > 0 || StateArchive.IsRegularFile(plistPath) : !Directory.Exists(plistPath);
     }
 
-    private static HashSet<string> ListContainerPlists(string containerDir, string primaryPlistName)
+    private static HashSet<string> ListContainerPlists((string PrefsDir, bool Exists) resolved, string primaryPlistName)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        if (ResolveSafeIosPrefsDir(containerDir) is not { } resolved)
-        {
-            return names;
-        }
-
         var primaryPath = Path.Combine(resolved.PrefsDir, primaryPlistName);
         if (IsSafeIosPlistFile(primaryPath))
         {
@@ -161,7 +141,7 @@ internal static partial class IosPrefs
             return exported;
         }
 
-        var names = ListContainerPlists(containerDir, primaryPlistName);
+        var names = ListContainerPlists(resolved, primaryPlistName);
         var remaining = limits?.MaxUncompressedBytes ?? StateCodec.MaxStateUncompressedBytes;
         long exportedBytes = 0;
         foreach (var name in names)
@@ -336,7 +316,7 @@ internal static partial class IosPrefs
             return;
         }
 
-        foreach (var staleName in ListContainerPlists(containerDir, primaryPlistName))
+        foreach (var staleName in ListContainerPlists(resolved, primaryPlistName))
         {
             var plistPath = Path.Combine(resolved.PrefsDir, staleName);
             if (!IsSafeIosPlistFile(plistPath))
