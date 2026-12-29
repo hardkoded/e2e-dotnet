@@ -2082,15 +2082,13 @@ public sealed class E2ESession : IAsyncDisposable
         // A failure outranks the skip; the reason stays beside it (upstream keeps the runtime skip on a failed attempt).
         if (status == AttemptStatus.Skipped || (failed && RuntimeSkip is not null))
         {
-            var failedIndex = _serialMembers.FindIndex(entry =>
+            // The failed member this one skipped for, when the group recorded it, so the reason names its test (upstream's
+            // `predecessorFailed(member)`; here the failed member is the one the group already recorded).
+            var failedMember = _serialMembers.Find(entry =>
                 entry.Member.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped)
             );
             skip = predecessorFailed
-                ? (
-                    failedIndex < 0
-                        ? new ReportSkip("serial-predecessor-failed", "a previous test of the serial group failed")
-                        : Serial.PredecessorFailed(failedIndex)
-                )
+                ? Serial.PredecessorFailed(failedMember?.Title)
                 : new ReportSkip(
                     Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
                     TextRules.RecordedText(

@@ -281,6 +281,59 @@ public sealed partial class GoldensTests
         }
     }
 
+    // Upstream: report-list.test.ts, describe('ListReporter goldens'), "prints the code frame from the error's source when its stack names no
+    // project line, as for a cause a timer made". A .NET report keeps no stack, so the port's error carries only the located source; this pins
+    // that the failed attempt's source alone still prints the failing line and its code frame.
+    [Fact]
+    public void Prints_the_code_frame_from_the_errors_source_when_its_stack_names_no_project_line_as_for_a_cause_a_timer_made()
+    {
+        var root = Directory.CreateTempSubdirectory("e2e-list-source-frame-").FullName;
+        try
+        {
+            var source = Path.Combine(root, "tests", "title.e2e.ts");
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            File.WriteAllText(
+                source,
+                string.Join(
+                    '\n',
+                    "import { test } from '@e2e-dev/web';",
+                    "",
+                    "await screen.navigate(\"/\");",
+                    "await expect(screen).toHaveTitle(\"Nope\");",
+                    "",
+                    "export {};"
+                )
+            );
+            var output = new Capture();
+            var reporter = PlainReporter(output);
+            reporter.Handle(RunStarted(projectRoot: root));
+            reporter.Handle(Plan(("tests/title.e2e.ts", 1)));
+            var failed = FailedAttempt(
+                "expect.toHaveTitle failed\nexpected: title \"Nope\"",
+                new SourceLocation("tests/title.e2e.ts", 4, 22)
+            );
+            reporter.Handle(
+                Finished(
+                    Result(
+                        ResultStatus.Failed,
+                        id: "title",
+                        file: "tests/title.e2e.ts",
+                        title: ["title"],
+                        attempts: [failed]
+                    )
+                )
+            );
+            reporter.Handle(RunFinished(ReportRunStatus.Failed, 1));
+            var text = Stable(string.Join('\n', output.Lines), root);
+            Assert.Contains("❯ tests/title.e2e.ts:4:22", text);
+            Assert.Contains("await expect(screen).toHaveTitle(\"Nope\");", text);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void Prints_a_config_failure_the_run_error_empty_counters_and_no_report()
     {

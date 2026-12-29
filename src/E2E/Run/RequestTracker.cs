@@ -737,24 +737,6 @@ public sealed class RequestTracker : IAsyncDisposable
         };
     }
 
-    private bool CanStillArrive(TrackedRequestStage stage)
-    {
-        if (_hub.IsDisposed)
-        {
-            return false;
-        }
-
-        if (!_stopped)
-        {
-            return true;
-        }
-
-        return stage != TrackedRequestStage.Request && HasPending();
-    }
-
-    private bool HasPending() =>
-        _entries.Skip(_cursor).Any(entry => !entry.Consumed && entry.State == TrackedRequestState.Pending);
-
     private async Task<TrackedRequest> RunWaitForAsync(EngineCall call, WaitArgs args)
     {
         var (predicate, options, callerToken) = args;
@@ -779,11 +761,10 @@ public sealed class RequestTracker : IAsyncDisposable
         var settled = false;
 
         TestException TimedOut() =>
-            new(
-                "ACTION_FAILED",
+            Failure(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"tracker.waitFor exceeded its timeout of {waitMs}ms waiting for {(stage == TrackedRequestStage.Request ? "a request" : "a settled request")} matching {_pattern.Label}\nobserved: {FormatObserved()}"
+                    $"tracker.waitFor exceeded its timeout of {waitMs}ms waiting for {(stage == TrackedRequestStage.Request ? "a request" : "a settled request")} matching {_pattern.Label}"
                 )
             );
 
@@ -808,17 +789,17 @@ public sealed class RequestTracker : IAsyncDisposable
 
         bool HasCurrentEvaluation() => evaluating.ContainsValue(_generation);
 
-        bool HasPendingCandidate() => stage == TrackedRequestStage.Settled && HasPending();
+        bool HasPendingCandidate() =>
+            stage == TrackedRequestStage.Settled
+            && _entries.Skip(_cursor).Any(entry => !entry.Consumed && entry.State == TrackedRequestState.Pending);
 
-        bool HasUncheckedCandidate() =>
-            _entries
-                .Skip(_cursor)
-                .Any(entry =>
-                    !entry.Consumed
-                    && !evaluated.Contains(entry)
-                    && !evaluating.ContainsKey(entry)
-                    && (stage != TrackedRequestStage.Settled || entry.State != TrackedRequestState.Pending)
-                );
+        bool IsUnchecked(InternalEntry entry) =>
+            !entry.Consumed
+            && !evaluated.Contains(entry)
+            && !evaluating.ContainsKey(entry)
+            && (stage != TrackedRequestStage.Settled || entry.State != TrackedRequestState.Pending);
+
+        bool HasUncheckedCandidate() => _entries.Skip(_cursor).Any(IsUnchecked);
 
         void Claim(InternalEntry entry, TrackedRequest view)
         {
@@ -843,8 +824,8 @@ public sealed class RequestTracker : IAsyncDisposable
             Finish(view, null);
         }
 
-        TestException Gave(string why) =>
-            new("ACTION_FAILED", "tracker.waitFor: " + why + "\nobserved: " + FormatObserved());
+        // The one shape every waitFor failure takes: its message, then the observed requests (upstream's `failure`).
+        TestException Failure(string message) => new("ACTION_FAILED", message + "\nobserved: " + FormatObserved());
 
         void CheckStopped()
         {
@@ -857,16 +838,20 @@ public sealed class RequestTracker : IAsyncDisposable
             {
                 Finish(
                     null,
-                    Gave($"browser context was closed before a matching {Stage(stage)} arrived for {_pattern.Label}")
+                    Failure(
+                        $"tracker.waitFor: browser context was closed before a matching {Stage(stage)} arrived for {_pattern.Label}"
+                    )
                 );
                 return;
             }
 
-            if (!CanStillArrive(stage) && !HasCurrentEvaluation())
+            if (_stopped && !HasPendingCandidate() && !HasCurrentEvaluation())
             {
                 Finish(
                     null,
-                    Gave($"tracker was stopped before a matching {Stage(stage)} arrived for {_pattern.Label}")
+                    Failure(
+                        $"tracker.waitFor: tracker was stopped before a matching {Stage(stage)} arrived for {_pattern.Label}"
+                    )
                 );
                 return;
             }
@@ -880,10 +865,10 @@ public sealed class RequestTracker : IAsyncDisposable
             {
                 Finish(
                     null,
-                    Gave(
+                    Failure(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"retained history reached its {MaxTrackedRequests}-request limit ({_totalMatched} matched); call tracker.clear() before waiting for later requests"
+                            $"tracker.waitFor: retained history reached its {MaxTrackedRequests}-request limit ({_totalMatched} matched); call tracker.clear() before waiting for later requests"
                         )
                     )
                 );
@@ -993,12 +978,7 @@ public sealed class RequestTracker : IAsyncDisposable
             for (var i = _cursor; i < _entries.Count; i++)
             {
                 var entry = _entries[i];
-                if (
-                    entry.Consumed
-                    || evaluated.Contains(entry)
-                    || evaluating.ContainsKey(entry)
-                    || (stage == TrackedRequestStage.Settled && entry.State == TrackedRequestState.Pending)
-                )
+                if (!IsUnchecked(entry))
                 {
                     continue;
                 }
