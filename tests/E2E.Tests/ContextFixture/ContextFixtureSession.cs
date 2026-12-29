@@ -27,7 +27,14 @@ internal sealed class Windowed : IAsyncDisposable
     public static async Task<Windowed> StartAsync(FakeEngineBehavior? behavior = null)
     {
         var fake = new FakeScreensEngine((behavior ?? new FakeEngineBehavior()) with { Screens = true });
-        return new Windowed(fake, await ScreenPinningSession.StartAsync(fake.Handle));
+        var session = await ScreenPinningSession.StartAsync(fake.Engine);
+        // The extension is built on first read; the legacy fixture factory ran eagerly, so read it to capture the context alike.
+        if (behavior?.Fixtures == true)
+        {
+            _ = session.Context.Context!.Metadata;
+        }
+
+        return new Windowed(fake, session);
     }
 
     public ValueTask DisposeAsync() => Session.DisposeAsync();

@@ -79,7 +79,7 @@ public sealed class AProviderThatEchoesTheKeyInAnHttpErrorTests
                             await session.App.OpenAsync();
                             await session.Agent.ActAsync("Open the menu.");
                         })],
-                    EngineHandle = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true }).Handle,
+                    EngineDefinition = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true }).Engine,
                     Config = """{ "cache": { "mode": "off" } }""",
                     Agents = new Dictionary<string, AgentOptions>
                     {

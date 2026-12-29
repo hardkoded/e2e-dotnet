@@ -229,7 +229,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         // Upstream's runStep has no step deadline. FallbackRun.ActAsync defaults to 1.5 s, which a loaded machine spends on the 900-row
         // listing before the thirteenth observe, so this test gives the step the room the session's test timeout leaves.
         await FallbackRun.ActAsync(
-            new FallbackSetup { EngineHandle = engine.Handle, Model = model },
+            new FallbackSetup { Engine = engine.Engine, Model = model },
             TimeSpan.FromSeconds(45)
         );
 

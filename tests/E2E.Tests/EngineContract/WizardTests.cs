@@ -26,7 +26,7 @@ public sealed class WizardTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new FailingCloseEngine(new InvalidOperationException("close exploded")).Handle,
+                Definition = new FailingCloseEngine(new InvalidOperationException("close exploded")).Engine,
                 TestTitle = "taps a node",
                 ResultsDirectory = _results,
                 ProjectRoot = _results,

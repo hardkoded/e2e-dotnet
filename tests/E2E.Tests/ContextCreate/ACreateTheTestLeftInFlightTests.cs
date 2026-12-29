@@ -44,7 +44,7 @@ public sealed class ACreateTheTestLeftInFlightTests
                             // Until the context's engine has begun starting: a fixed pause can end first on a busy machine.
                             await contextOpening.Task.WaitAsync(TimeSpan.FromSeconds(30));
                         }), new InMemoryTest("runs next", session => session.App.OpenAsync())],
-                    EngineHandle = engine.Handle,
+                    EngineDefinition = engine.Engine,
                     Config = """{ "cleanupTimeout": 5000 }""",
                 }
             );

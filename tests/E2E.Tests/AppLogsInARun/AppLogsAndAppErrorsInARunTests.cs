@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections.Concurrent;
 using E2E.Engine;
 
 namespace E2E.Tests.AppLogsInARun;
@@ -59,65 +58,57 @@ public sealed class AppLogsAndAppErrorsInARunTests(AppLogsAndAppErrorsInARunTest
     }
 
     /// <summary>An engine whose every handle logs as it opens and on every navigation; a made context opens a handle of its own.</summary>
-    private static EngineHandle LoggingEngine()
-    {
-        var attempts = new ConcurrentDictionary<string, EngineAttemptContext>(StringComparer.Ordinal);
-        return EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "logging",
-                Version = "1.0.0",
-                Platform = "custom",
-                Logs = true,
-                Errors = true,
-                Observe = (_, _) =>
-                    Task.FromResult(
-                        new EngineSnapshot(
-                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                            new E2E.Reports.ViewportSize { Width = 1280, Height = 720 }
-                        )
-                    ),
-                StartAttempt = started =>
-                {
-                    attempts[started.AttemptId] = started;
-                    started.OnEvent?.Invoke(new EngineEvent.Console(E2E.AppLogLevel.Debug, "started"));
-                    started.OnEvent?.Invoke(new EngineEvent.System(E2E.AppLogLevel.Warning, "[engine] handle ready"));
-                    return Task.CompletedTask;
-                },
-                EndAttempt = ended =>
-                {
-                    if (ended.AttemptId is { } id)
+    private static Engine<object> LoggingEngine() =>
+        new()
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "logging",
+            Version = "1.0.0",
+            Platform = "custom",
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
                     {
-                        attempts.TryRemove(id, out _);
-                    }
-
-                    return Task.CompletedTask;
-                },
-                Session = new EngineSessionSpec
-                {
-                    Navigate = (options, operation) =>
-                    {
-                        var pathname = new Uri(new Uri("http://127.0.0.1:4599"), options.Url).AbsolutePath;
-                        if (attempts.TryGetValue(operation.AttemptId, out var started))
+                        Open = open =>
                         {
-                            started.OnEvent?.Invoke(
-                                new EngineEvent.Console(E2E.AppLogLevel.Warning, $"opened {pathname}")
+                            var emit = open.OnEvent!;
+                            emit(new EngineEvent.Console(E2E.AppLogLevel.Debug, "started"));
+                            emit(new EngineEvent.System(E2E.AppLogLevel.Warning, "[engine] handle ready"));
+                            return Task.FromResult(
+                                new EngineSessionHandle
+                                {
+                                    Logs = true,
+                                    Errors = true,
+                                    Observe = (_, _) =>
+                                        Task.FromResult(
+                                            new EngineSnapshot(
+                                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                                new E2E.Reports.ViewportSize { Width = 1280, Height = 720 }
+                                            )
+                                        ),
+                                    Navigate = (options, _) =>
+                                    {
+                                        var pathname = new Uri(
+                                            new Uri("http://127.0.0.1:4599"),
+                                            options.Url
+                                        ).AbsolutePath;
+                                        emit(new EngineEvent.Console(E2E.AppLogLevel.Warning, $"opened {pathname}"));
+                                        emit(
+                                            new EngineEvent.PageError(
+                                                Text: $"failed {pathname}",
+                                                Error: new ErrorParts("RangeError", $"failed {pathname}", "")
+                                            )
+                                        );
+                                        return Task.CompletedTask;
+                                    },
+                                    Dispose = _ => Task.CompletedTask,
+                                }
                             );
-                            started.OnEvent?.Invoke(
-                                new EngineEvent.PageError(
-                                    Text: $"failed {pathname}",
-                                    Error: new ErrorParts("RangeError", $"failed {pathname}", "")
-                                )
-                            );
-                        }
-
-                        return Task.CompletedTask;
-                    },
-                },
-            }
-        );
-    }
+                        },
+                        Dispose = _ => Task.CompletedTask,
+                    }
+                ),
+        };
 
     private static IReadOnlyList<InMemoryTest> Suite()
     {
@@ -236,7 +227,7 @@ public sealed class AppLogsAndAppErrorsInARunTests(AppLogsAndAppErrorsInARunTest
                     new RunProjectOptions
                     {
                         Tests = Suite(),
-                        EngineHandle = LoggingEngine(),
+                        EngineDefinition = LoggingEngine(),
                         BaseUrl = "http://127.0.0.1:4599",
                         NoCache = true,
                     }

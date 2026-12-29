@@ -23,7 +23,7 @@ public sealed class ContextFixtureTests
         const string token = "private-window-token";
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Screens = true });
         await using var context = await Launch.LaunchAsync(
-            fake.Handle,
+            fake.Engine,
             new LaunchOptions { Secrets = new Dictionary<string, string?> { ["TOKEN"] = token } }
         );
         var windowed = (WindowContext)context;
@@ -60,7 +60,7 @@ public sealed class ContextFixtureTests
         var workspace = AppContext.BaseDirectory;
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Screens = true });
         await using var context = await Launch.LaunchAsync(
-            fake.Handle,
+            fake.Engine,
             new LaunchOptions { Secrets = new Dictionary<string, string?> { ["WORKSPACE"] = workspace } }
         );
         var windowed = (WindowContext)context;

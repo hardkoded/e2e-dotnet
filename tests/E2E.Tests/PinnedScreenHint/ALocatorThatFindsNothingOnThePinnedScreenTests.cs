@@ -40,7 +40,7 @@ public sealed class ALocatorThatFindsNothingOnThePinnedScreenTests
                 Locate = Locate,
             }
         );
-        var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        var session = await ScreenPinningSession.StartAsync(fake.Engine);
         if (fake.Windows is not null)
         {
             fake.Windows.Add(title);

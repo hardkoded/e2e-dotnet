@@ -19,7 +19,9 @@ public sealed class TraceCacheOverlapTests
         new()
         {
             Tests = tests,
-            EngineHandle = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true, Counter = true }).Handle,
+            EngineDefinition = new FakeScreensEngine(
+                new FakeEngineBehavior { Navigation = true, Counter = true }
+            ).Engine,
             Config =
                 """{ "cache": { "mode": "read-write" }, "actionTimeout": 300, "assertionTimeout": 300, "cleanupTimeout": 2000 }""",
             Agents = new Dictionary<string, AgentOptions>

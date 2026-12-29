@@ -46,7 +46,7 @@ internal sealed class ReporterRunKit : IDisposable
         await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new ArtifactEngine().Handle,
+                Definition = new ArtifactEngine().Engine,
                 TestTitle = title,
                 TestFile = file,
                 BaseUrl = "http://127.0.0.1:4100",
@@ -114,85 +114,69 @@ internal sealed class ReporterRunKit : IDisposable
 
     private sealed class ArtifactEngine
     {
-        private string? _artifactsDir;
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine => TestEngines.Of("document", Open, platform: "document", version: "test");
 
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
+        private static EngineSessionHandle Open() =>
+            new()
+            {
+                Observe = (_, _) =>
+                    Task.FromResult(
+                        EngineHandleWrap.SnapshotOf(
+                            new Observation
+                            {
+                                Route = "/",
+                                Roots =
+                                [
+                                    new SemanticNode(
+                                        new NodeRef("root", ""),
+                                        Role: "document",
+                                        Children:
+                                        [
+                                            new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit"),
+                                        ]
+                                    ),
+                                ],
+                            }
+                        )
+                    ),
+                Locate = (expression, _) =>
+                    Task.FromResult<IReadOnlyList<SemanticNode>>(
+                        E2E.LocatorResolver.Resolve(
+                            new Observation
+                            {
+                                Route = "/",
+                                Roots =
+                                [
+                                    new SemanticNode(
+                                        new NodeRef("root", ""),
+                                        Role: "document",
+                                        Children:
+                                        [
+                                            new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit"),
+                                        ]
+                                    ),
+                                ],
+                            },
+                            expression,
+                            expression.IncludeHidden
+                        )
+                    ),
+                Perform = (_, _, _) => Task.CompletedTask,
+                Actions = new EngineActions
                 {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "document",
-                    Version = "test",
-                    Platform = "document",
-                    Observe = (context, options) =>
-                        Task.FromResult(
-                            EngineHandleWrap.SnapshotOf(
-                                new Observation
-                                {
-                                    Route = "/",
-                                    Roots =
-                                    [
-                                        new SemanticNode(
-                                            new NodeRef("root", ""),
-                                            Role: "document",
-                                            Children:
-                                            [
-                                                new SemanticNode(
-                                                    new NodeRef("submit", ""),
-                                                    Role: "button",
-                                                    Name: "Submit"
-                                                ),
-                                            ]
-                                        ),
-                                    ],
-                                }
-                            )
-                        ),
-                    Locate = (expression, context) =>
-                        Task.FromResult<IReadOnlyList<SemanticNode>>(
-                            E2E.LocatorResolver.Resolve(
-                                new Observation
-                                {
-                                    Route = "/",
-                                    Roots =
-                                    [
-                                        new SemanticNode(
-                                            new NodeRef("root", ""),
-                                            Role: "document",
-                                            Children:
-                                            [
-                                                new SemanticNode(
-                                                    new NodeRef("submit", ""),
-                                                    Role: "button",
-                                                    Name: "Submit"
-                                                ),
-                                            ]
-                                        ),
-                                    ],
-                                },
-                                expression,
-                                expression.IncludeHidden
-                            )
-                        ),
-                    Perform = (nodeRef, action, context) => Task.CompletedTask,
-                    Actions =
+                    Kinds =
                     [
                         .. EngineActionKinds.Locator.Where(kind =>
                             kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
                         ),
                     ],
-                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                    Artifacts = new EngineArtifactsSpec
-                    {
-                        Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png")),
-                    },
-                    StartAttempt = context =>
-                    {
-                        _artifactsDir = context.ArtifactsDir;
-                        return Task.CompletedTask;
-                    },
-                }
-            );
+                },
+                Navigate = (_, _) => Task.CompletedTask,
+                Artifacts = new EngineArtifacts
+                {
+                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png")),
+                },
+            };
     }
 }

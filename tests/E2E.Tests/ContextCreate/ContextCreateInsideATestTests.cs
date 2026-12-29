@@ -459,7 +459,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
             var options = new RunProjectOptions
             {
                 Tests = Suite(),
-                EngineHandle = Engine.Handle,
+                EngineDefinition = Engine.Engine,
                 Config =
                     """{ "video": "on", "actionTimeout": 300, "assertionTimeout": 300, "cleanupTimeout": 2000, "cache": { "mode": "read-write" } }""",
                 Agents = new Dictionary<string, AgentOptions>

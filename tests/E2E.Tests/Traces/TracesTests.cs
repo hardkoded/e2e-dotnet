@@ -200,7 +200,7 @@ public sealed class TracesTests : IDisposable
                                 .That(session.Screen.GetByRole("button"))
                                 .ToHaveCountAsync(2, TimeSpan.FromMilliseconds(300));
                         })],
-                    EngineHandle = engine,
+                    EngineDefinition = engine,
                     BaseUrl = app,
                     Config = """{ "secrets": { "apiKey": "super-secret-value" }, "actionTimeout": 300 }""",
                 }
@@ -263,7 +263,7 @@ public sealed class TracesTests : IDisposable
                             await session.App.OpenAsync();
                             await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
                         })],
-                    EngineHandle = engine,
+                    EngineDefinition = engine,
                     BaseUrl = NetworkEmittingEngine.FakeAppUrl,
                     Config = """{ "trace": "on" }""",
                 }
@@ -540,7 +540,7 @@ public sealed class TracesTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = (engine ?? new ReportingEngine()).Handle,
+                Definition = (engine ?? new ReportingEngine()).Engine,
                 TestTitle = title,
                 BaseUrl = "http://127.0.0.1:4100",
                 ActionTimeout = TimeSpan.FromMilliseconds(300),
@@ -563,74 +563,99 @@ public sealed class TracesTests : IDisposable
     {
         private Action<EngineEvent>? _emit;
         private readonly string? _requestUrl = requestUrl ?? (logs ? "http://127.0.0.1:4100/api/save" : null);
-        private Action<EngineSnapshot>? _screen;
-        private Action<AppLogEntry>? _appLog;
         private int _taps;
 
         public bool AskedForScreens { get; private set; }
 
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
-                {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "document",
-                    Version = "test",
-                    Platform = "document",
-                    Observe = (context, options) =>
-                        Task.FromResult(
-                            EngineHandleWrap.SnapshotOf(Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"))
-                        ),
-                    Locate = (expression, context) =>
-                        Task.FromResult<IReadOnlyList<SemanticNode>>(
-                            E2E.LocatorResolver.Resolve(
-                                Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"),
-                                expression,
-                                expression.IncludeHidden
-                            )
-                        ),
-                    Perform = (nodeRef, action, context) =>
-                    {
-                        _taps++;
-                        if (_requestUrl is not null)
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine =>
+            new()
+            {
+                AppIdentity = (_, _) => "test-app",
+                Name = "document",
+                Version = "test",
+                Platform = "document",
+                Start = _ =>
+                    Task.FromResult(
+                        new EngineWorker
                         {
-                            _emit?.Invoke(new EngineEvent.Network("POST", _requestUrl, 500));
-                        }
+                            Open = open =>
+                            {
+                                AskedForScreens = open.Traced;
+                                _emit = open.OnEvent;
+                                _taps = 0;
+                                if (logs)
+                                {
+                                    open.OnEvent?.Invoke(new EngineEvent.Console(AppLogLevel.Warning, "booting"));
+                                }
 
-                        _screen?.Invoke(
-                            EngineHandleWrap.SnapshotOf(
-                                Screen(_taps == 1 ? ["Submit"] : ["Submit", "Undo"], $"t{_taps}")
-                            )
-                        );
-                        return Task.CompletedTask;
-                    },
-                    Actions =
-                    [
-                        .. EngineActionKinds.Locator.Where(kind =>
-                            kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
-                        ),
-                    ],
-                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                    StartAttempt = context =>
-                    {
-                        AskedForScreens = context.Screen is not null;
-                        _screen = context.Screen;
-                        _appLog = context.AppLog;
-                        _emit = context.OnEvent;
-                        _taps = 0;
-                        context.Environment(
-                            new Dictionary<string, string> { ["device"] = "Pixel 9", ["os"] = "Android 16" }
-                        );
-                        if (logs)
-                        {
-                            context.AppLog(new AppLogEntry(AppLogSource.Console, AppLogLevel.Warning, "booting"));
-                        }
+                                return Task.FromResult(
+                                    new EngineSessionHandle
+                                    {
+                                        Observe = (_, _) =>
+                                            Task.FromResult(
+                                                EngineHandleWrap.SnapshotOf(
+                                                    Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe")
+                                                )
+                                            ),
+                                        Locate = (expression, _) =>
+                                            Task.FromResult<IReadOnlyList<SemanticNode>>(
+                                                E2E.LocatorResolver.Resolve(
+                                                    Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"),
+                                                    expression,
+                                                    expression.IncludeHidden
+                                                )
+                                            ),
+                                        Perform = (_, _, _) =>
+                                        {
+                                            _taps++;
+                                            if (_requestUrl is not null)
+                                            {
+                                                _emit?.Invoke(new EngineEvent.Network("POST", _requestUrl, 500));
+                                            }
 
-                        return Task.CompletedTask;
-                    },
-                }
-            );
+                                            if (AskedForScreens)
+                                            {
+                                                _emit?.Invoke(
+                                                    new EngineEvent.Snapshot(
+                                                        EngineHandleWrap.SnapshotOf(
+                                                            Screen(
+                                                                _taps == 1 ? ["Submit"] : ["Submit", "Undo"],
+                                                                $"t{_taps}"
+                                                            )
+                                                        )
+                                                    )
+                                                );
+                                            }
+
+                                            return Task.CompletedTask;
+                                        },
+                                        Actions = new EngineActions
+                                        {
+                                            Kinds =
+                                            [
+                                                .. EngineActionKinds.Locator.Where(kind =>
+                                                    kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                                                ),
+                                            ],
+                                        },
+                                        Navigate = (_, _) => Task.CompletedTask,
+                                        Info = _ =>
+                                            Task.FromResult<IReadOnlyDictionary<string, string>>(
+                                                new Dictionary<string, string>
+                                                {
+                                                    ["device"] = "Pixel 9",
+                                                    ["os"] = "Android 16",
+                                                }
+                                            ),
+                                        Dispose = _ => Task.CompletedTask,
+                                    }
+                                );
+                            },
+                            Dispose = _ => Task.CompletedTask,
+                        }
+                    ),
+            };
 
         private static Observation Screen(string[] names, string mint) =>
             new()
