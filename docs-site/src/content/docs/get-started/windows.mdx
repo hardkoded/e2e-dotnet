@@ -115,7 +115,7 @@ await Screen.GetByRole("dialog", "Confirm").GetByRole("button", "OK").TapAsync()
 By default the app runs in the background. Actions go through UI Automation, and keys are posted to the app's window, so your mouse and keyboard stay free. Some steps need the real pointer and keyboard, which bring the app forward:
 
 - A key combo with a modifier, such as `ControlOrMeta+a` or `Alt+f`. `Shift` with a letter is not one: it types the capital letter. Without physical input the combo fails with `UNSUPPORTED_CAPABILITY` and sends nothing.
-- `DoubleTapAsync`, `HoverAsync`, a long press, and a drag, and a tap on a control with no UI Automation pattern to press. Without physical input they fail with `UNSUPPORTED_CAPABILITY`.
+- `DoubleTapAsync`, `HoverAsync`, a long press, a drag, [`screen.mouse`](/reference/desktop/#screen-mouse) on the desktop engine, and a tap on a control with no UI Automation pattern to press. Without physical input they fail with `UNSUPPORTED_CAPABILITY`.
 - A WinUI or WPF app. Its controls have no window of their own, so a posted key reaches none of them.
 
 Turn physical input on in the test class:
