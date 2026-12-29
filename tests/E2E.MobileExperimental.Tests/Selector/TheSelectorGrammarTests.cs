@@ -205,8 +205,22 @@ public sealed class TheSelectorGrammarTests
             {
                 Subrole = "_UITabButton",
             },
+            Of("Other") with
+            {
+                Subrole = "_UIFloatingTabBar",
+            },
+            Of("Cell", "Library") with
+            {
+                Depth = 1,
+                Subrole = "_UIFloatingTabBarItemCell",
+            },
+            Of("Image") with
+            {
+                Subrole = "_UITabButton",
+            },
         ];
-        Assert.Equal([2u, 6u], Found("role=tab", nodes));
+        Assert.Equal([2u, 6u, 8u], Found("role=tab", nodes));
+        Assert.Equal([0u, 7u], Found("role=tab-bar", nodes));
         Assert.Equal([2u, 4u, 5u, 6u], Found("role=button", nodes));
     }
 
