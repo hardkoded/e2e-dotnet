@@ -2163,6 +2163,8 @@ internal sealed partial class StepRecorder : IStepReport
                 return;
             }
 
+            var metrics = current.Metrics ?? new StepMetrics();
+            current.Metrics = metrics with { ModelCalls = metrics.ModelCalls + 1 };
             MergeModel(current, provenance, (current.Model?.Calls ?? 0) + 1);
         }
     }
