@@ -9,7 +9,7 @@ namespace E2E.MobileExperimental;
 // Upstream's `options.ts`. Its `MobilePlatform` is the core's `Platform`, and its `DevicePermission` the core's `Permission` without `All`.
 
 /// <summary>What an observation captures. Upstream's <c>snapshot</c>, <c>'full' | 'interactive'</c>.</summary>
-internal enum SnapshotMode
+public enum SnapshotMode
 {
     Full,
     Interactive,
@@ -19,7 +19,7 @@ internal enum SnapshotMode
 /// The app a mobile target tests: an installed app by <see cref="BundleId"/>, or a build by <see cref="AppPath"/>. Upstream's
 /// <c>MobileAppOptions</c>.
 /// </summary>
-internal record MobileAppOptions
+public record MobileAppOptions
 {
     public string? BundleId { get; init; }
 
@@ -41,7 +41,7 @@ internal record MobileAppOptions
 /// Android <see cref="All"/> is each runtime permission the app declares, and on an iOS simulator each privacy service the runtime
 /// can set, location <c>always</c> included.
 /// </summary>
-internal sealed class LaunchPermissions
+public sealed class LaunchPermissions
 {
     private LaunchPermissions(IReadOnlyDictionary<Permission, PermissionState>? named) => Named = named;
 
@@ -59,7 +59,7 @@ internal sealed class LaunchPermissions
 }
 
 /// <summary>Settings for the app and the device. Upstream's <c>MobileOptions</c>.</summary>
-internal sealed record MobileOptions
+public sealed record MobileOptions
 {
     /// <summary>Upstream's <c>DEVICE_PERMISSIONS</c>: every permission the engine can grant, deny, or reset on an app.</summary>
     public static IReadOnlyList<Permission> DevicePermissions { get; } =

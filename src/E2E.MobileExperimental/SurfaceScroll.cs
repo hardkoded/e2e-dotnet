@@ -55,7 +55,7 @@ internal sealed class SurfaceScroll
             new Point(bounds.Width / 2, bounds.Height / 2),
             action.Direction
         );
-        var region = ScrollRegion(container?.Rect, screen.Viewport, screen.Read, "the screen");
+        var region = ScrollRegion(container?.Rect ?? bounds, screen.Viewport, screen.Read, "the screen");
         return Support.SwipeDrags(region, action.Direction, action.Distance);
     }
 

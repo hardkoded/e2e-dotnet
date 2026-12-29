@@ -512,6 +512,7 @@ internal sealed partial class MobileSurface
     /// The node a toggle press must land on. UIKit reports a settings row as a labelled <c>Switch</c> spanning the
     /// whole row with the real control as an unlabelled <c>Switch</c> child at its trailing edge. A press at the
     /// row's centre hits the label and changes nothing. The innermost same-role descendant with a ref is the control.
+    /// A SwiftUI <c>Menu</c>'s control is the button inside it (<see cref="SnapshotProjection.MenuTriggerOf"/>).
     /// A node without one is its own.
     /// </summary>
     private static ProjectedNode ControlOf(ProjectedNode entry, IReadOnlyList<ProjectedNode> snapshot)
@@ -519,7 +520,7 @@ internal sealed partial class MobileSurface
         var role = entry.Node.Role;
         if (role is not ("switch" or "checkbox"))
         {
-            return entry;
+            return SnapshotProjection.MenuTriggerOf(entry, snapshot) ?? entry;
         }
 
         var control = entry;

@@ -166,6 +166,53 @@ internal sealed partial class MobileSurface
         return sent;
     }
 
+    /// <summary>Whether this session drives an iOS device no provider leased. Upstream's private <c>localIos</c>.</summary>
+    private bool LocalIos() => Options.Platform == MobilePlatform.Ios && _worker.Binding?.LeaseId is null;
+
+    /// <summary>
+    /// Whether Enter may be typed as a newline: on a local iOS device with the software keyboard shown. A fresh
+    /// <paramref name="read"/> of the screen answers, else the device is asked. A status it cannot give reads as hidden.
+    /// Upstream's private <c>softKeyboardVisibleForEnter</c>.
+    /// </summary>
+    internal async Task<bool> SoftKeyboardVisibleForEnterAsync(
+        IDeviceClient client,
+        InputBudget input,
+        CancellationToken cancellationToken,
+        ScreenRead? read = null
+    )
+    {
+        if (!LocalIos())
+        {
+            return false;
+        }
+
+        if (read is { KeyboardVisible: { } shown } && read.Action == _actions)
+        {
+            return shown;
+        }
+
+        try
+        {
+            var status = await input
+                .ReadAsync(
+                    token =>
+                        client.CallAsync(
+                            DeviceMethods.CommandKeyboard,
+                            DeviceArgs.Of(("action", JsonValue.Create("status"))),
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            return status?["visible"] is JsonValue value && value.TryGetValue<bool>(out var visible) && visible;
+        }
+        catch (Exception error)
+            when (!cancellationToken.IsCancellationRequested && DeviceErrors.IsKeyboardStatusUnavailable(error))
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// These providers bypass agent-device's iOS runner and Android adb text entry. BrowserStack and TestMu AI use WebDriver. Revyl types
     /// at a point. Upstream's <c>PROVIDER_TEXT_BACKENDS</c>.

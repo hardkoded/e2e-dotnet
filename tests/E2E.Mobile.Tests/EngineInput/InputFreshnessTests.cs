@@ -423,6 +423,188 @@ public sealed class InputFreshnessTests
         JsonAssert.Args(Fill(name == "Password" ? "@e8" : "@e7", value), h.Fake.LastArgs("interactions.fill"));
     }
 
+    private static string[] KeyboardActions(Harness h) =>
+        [
+            .. h
+                .Fake.Calls.Where(call => call.Method == "command.keyboard")
+                .Select(call => (string)call.Args!["action"]!),
+        ];
+
+    private static void ScriptKeyboardStatus(Harness h, Func<JsonNode?> status) =>
+        h.Fake.Respond(DeviceMethods.CommandKeyboard, args =>
+            (string?)args?["action"] == "status" ? status() : new JsonObject()
+        );
+
+    private static AgentDeviceError RunnerFailure(string message, string runnerErrorCode, string? dispatched = null)
+    {
+        var details = new Dictionary<string, object?> { ["runnerErrorCode"] = runnerErrorCode };
+        if (dispatched is not null)
+        {
+            details["dispatched"] = dispatched;
+        }
+
+        return new AgentDeviceError("COMMAND_FAILED", message, details);
+    }
+
+    [Theory]
+    [InlineData("TEXT_INPUT_NOT_FOCUSED")]
+    [InlineData("TEXT_INPUT_SYNTHESIS_UNAVAILABLE")]
+    public async Task Falls_back_to_the_keyboard_command_for_Enter_when_typing_a_newline_returns(string runnerErrorCode)
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        ScriptKeyboardStatus(h, () => new JsonObject { ["visible"] = true });
+        h.Fake.Respond(DeviceMethods.InteractionsType, _ =>
+            throw RunnerFailure("Typing newline refused before dispatch", runnerErrorCode)
+        );
+
+        await session.PressAsync("Enter", CancellationToken.None);
+
+        JsonAssert.Args("""{"text":"\n"}""", h.Fake.LastArgs("interactions.type"));
+        JsonAssert.Args("""{"action":"enter"}""", h.Fake.LastArgs("command.keyboard"));
+    }
+
+    [Fact]
+    public async Task Does_not_fall_back_to_the_keyboard_command_for_Enter_when_typing_fails_with_an_unknown_dispatch_or_after_cancellation()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        ScriptKeyboardStatus(h, () => new JsonObject { ["visible"] = true });
+        h.Fake.Respond(DeviceMethods.InteractionsType, _ =>
+            throw RunnerFailure("Main thread timed out", "MAIN_THREAD_TIMEOUT", "unknown")
+        );
+        var failed = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PressAsync("Enter", CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failed.Code);
+        Assert.Equal(["status"], KeyboardActions(h));
+
+        using var cancel = new CancellationTokenSource();
+        h.Fake.Respond(DeviceMethods.InteractionsType, _ =>
+        {
+            cancel.Cancel();
+            throw RunnerFailure("No focused text input was available for typing", "TEXT_INPUT_NOT_FOCUSED");
+        });
+        var cancelled = await Assert.ThrowsAsync<EngineException>(() => session.PressAsync("Enter", cancel.Token));
+        Assert.Equal("CANCELLED", cancelled.Code);
+        Assert.Equal(["status", "status"], KeyboardActions(h));
+
+        h.Fake.Respond(DeviceMethods.CommandKeyboard, _ => throw RunnerFailure("Runner wedged", "RUNNER_WEDGED"));
+        var wedged = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PressAsync("Enter", CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", wedged.Code);
+        Assert.Equal(["status", "status", "status"], KeyboardActions(h));
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("unreadable")]
+    public async Task Sends_Enter_through_the_keyboard_command_without_typing_a_newline_when_keyboard_status_is(
+        string state
+    )
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        ScriptKeyboardStatus(h, () =>
+            state == "hidden"
+                ? new JsonObject { ["visible"] = false }
+                : throw RunnerFailure(
+                    "Could not determine whether the software keyboard is visible",
+                    "OBSERVATION_UNAVAILABLE",
+                    "no"
+                )
+        );
+
+        await session.PressAsync("Enter", CancellationToken.None);
+
+        Assert.Equal(["status", "enter"], KeyboardActions(h));
+        Assert.DoesNotContain("interactions.type", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Reuses_a_fresh_snapshot_keyboard_reading_for_locator_Enter_and_re_checks_status_after_tapping_an_unfocused_field()
+    {
+        var h = WithTransition(0);
+        var session = await OpenAttempt(h);
+        void SearchWith(bool focused, bool shown) =>
+            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SnapshotOf(
+                    SettingsNodes.Select(node => node.Label == "Search" ? node with { Focused = focused } : node),
+                    (
+                        "keyboard",
+                        shown
+                            ? new JsonObject
+                            {
+                                ["kind"] = "visible",
+                                ["frame"] = new JsonObject
+                                {
+                                    ["x"] = 0,
+                                    ["y"] = 550,
+                                    ["width"] = 390,
+                                    ["height"] = 294,
+                                },
+                            }
+                            : new JsonObject { ["kind"] = "absent" }
+                    )
+                ));
+        async Task<List<RecordedCall>> PressEnterAsync()
+        {
+            var search = await Observed(session, "Search");
+            var before = h.Fake.Calls.Count;
+            await session.PerformAsync(
+                search,
+                new LocatorAction.Press("Enter"),
+                OperationContext.Test,
+                CancellationToken.None
+            );
+            return [.. h.Fake.Calls.Skip(before)];
+        }
+
+        SearchWith(focused: true, shown: false);
+        JsonAssert.Calls(await PressEnterAsync(), 0, ("command.keyboard", """{"action":"enter"}"""));
+
+        SearchWith(focused: true, shown: true);
+        JsonAssert.Calls(await PressEnterAsync(), 0, ("interactions.type", """{"text":"\n"}"""));
+
+        SearchWith(focused: false, shown: false);
+        ScriptKeyboardStatus(h, () => new JsonObject { ["visible"] = true });
+        JsonAssert.Calls(
+            await PressEnterAsync(),
+            0,
+            ("interactions.press", """{"ref":"@e7"}"""),
+            ("command.keyboard", """{"action":"status"}"""),
+            ("interactions.type", """{"text":"\n"}""")
+        );
+    }
+
+    [Theory]
+    [InlineData("tagged")]
+    [InlineData("daemon-only")]
+    public async Task Sends_Enter_through_the_keyboard_command_on_an_iOS_device_a_lease_provides(string label)
+    {
+        var h = Harness.Create();
+        var binding =
+            label == "tagged"
+                ? new SlotBinding
+                {
+                    LeaseId = "lease-1",
+                    Client = new JsonObject { ["leaseProvider"] = "revyl" },
+                }
+                : new SlotBinding { LeaseId = "lease-1", Daemon = new DeviceDaemon("https://daemon.example") };
+        var session = await h.Boot(
+            env: new Dictionary<string, string?>
+            {
+                [DeviceBindings.Variable("ios-simulator")] = DeviceBindings.Encode([binding]),
+            }
+        );
+        await session.RestartAsync(CancellationToken.None);
+
+        await session.PressAsync("Enter", CancellationToken.None);
+
+        Assert.Equal(["enter"], KeyboardActions(h));
+        Assert.DoesNotContain("interactions.type", h.Fake.Methods());
+    }
+
     [Theory]
     [InlineData("browserstack")]
     [InlineData("testmu")]

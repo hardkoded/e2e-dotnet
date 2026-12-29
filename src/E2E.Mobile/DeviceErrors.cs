@@ -374,6 +374,28 @@ public static partial class DeviceErrors
         && Details(cause).GetValueOrDefault("androidSnapshotHelperFailureReason") is string reason
         && UnreadableCaptureReasons.Contains(reason);
 
+    private static readonly HashSet<string> EnterFallbackRunnerCodes =
+    [
+        "TEXT_INPUT_NOT_FOCUSED",
+        "TEXT_INPUT_SYNTHESIS_UNAVAILABLE",
+    ];
+
+    /// <summary>
+    /// True for a newline the iOS runner refused to type before dispatching it, so Enter may go out through the keyboard
+    /// command instead. Upstream's <c>canFallbackEnter</c>.
+    /// </summary>
+    internal static bool CanFallbackEnter(Exception? cause) =>
+        Details(cause).GetValueOrDefault("runnerErrorCode") is string code && EnterFallbackRunnerCodes.Contains(code);
+
+    /// <summary>True for a keyboard status the device cannot report. Upstream's <c>isKeyboardStatusUnavailable</c>.</summary>
+    internal static bool IsKeyboardStatusUnavailable(Exception? cause) =>
+        cause is AgentDeviceError error
+        && (
+            Details(error).GetValueOrDefault("runnerErrorCode") is "OBSERVATION_UNAVAILABLE"
+            || Details(error).GetValueOrDefault("reason") is "observation-unavailable"
+            || AgentDeviceErrors.Normalize(error).Code == "UNSUPPORTED_OPERATION"
+        );
+
     /// <summary>
     /// The <c>details.reason</c> the client's transport fails a request with after sending it, when the daemon's reply could not be
     /// read or parsed. agent-device 0.22.0 leaves <c>details.daemonRequestSent</c> off both.

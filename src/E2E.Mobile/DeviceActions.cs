@@ -693,6 +693,7 @@ internal sealed class DeviceActions : IDeviceActions
         // disabled field, so its key would go to the field that kept focus. An enabled read-only field is still tapped: on Android
         // the tap may focus it. Each command of the input is sent on its own, so no keystroke follows a focus tap that used the
         // budget up.
+        var tapped = false;
         if (field && !(entry.States.TryGetValue("focused", out var focused) && focused))
         {
             if (entry.Node.States?.Disabled == true)
@@ -704,10 +705,16 @@ internal sealed class DeviceActions : IDeviceActions
 
             await PressAsync(session, client, entry, context, settle, [], input, cancellationToken)
                 .ConfigureAwait(false);
+            tapped = true;
         }
 
-        await MobileSurface
-            .SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, cancellationToken), cancellationToken)
+        var newlineEnter =
+            sent is SoftKey.Enter
+            && await session
+                .SoftKeyboardVisibleForEnterAsync(client, input, cancellationToken, tapped ? null : entry.Read)
+                .ConfigureAwait(false);
+        await input
+            .SendAsync(token => Keyboard.SendSoftKeyAsync(client, sent, newlineEnter, token), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -774,8 +781,15 @@ internal sealed class DeviceActions : IDeviceActions
         await session
             .CommandAsync(
                 "keyboard.press",
-                (client, token) =>
-                    MobileSurface.SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, token), token),
+                async (client, token) =>
+                {
+                    var newlineEnter =
+                        sent is SoftKey.Enter
+                        && await session.SoftKeyboardVisibleForEnterAsync(client, input, token).ConfigureAwait(false);
+                    return await input
+                        .SendAsync(request => Keyboard.SendSoftKeyAsync(client, sent, newlineEnter, request), token)
+                        .ConfigureAwait(false);
+                },
                 cancellationToken
             )
             .ConfigureAwait(false);
