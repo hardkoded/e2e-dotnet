@@ -16,15 +16,15 @@ public sealed class ContextOptionChecksTests
     [Fact]
     public void AcceptsNoSignalAndACancellationTokenSignal()
     {
-        E2E.ContextOptionChecks.CheckSignal("context.create()", null);
+        E2E.ContextOptionChecks.CheckSignal("launch()", null);
         using var cancelled = new CancellationTokenSource();
-        E2E.ContextOptionChecks.CheckSignal("context.create()", cancelled.Token);
-        E2E.ContextOptionChecks.CheckSignal("context.create()", (CancellationToken?)cancelled.Token);
-        E2E.ContextOptionChecks.CheckSignal("context.create()", (CancellationToken?)null);
+        E2E.ContextOptionChecks.CheckSignal("launch()", cancelled.Token);
+        E2E.ContextOptionChecks.CheckSignal("launch()", (CancellationToken?)cancelled.Token);
+        E2E.ContextOptionChecks.CheckSignal("launch()", (CancellationToken?)null);
     }
 
     [Theory]
-    [InlineData("context.create()")]
+    [InlineData("launch()")]
     [InlineData("launch")]
     public void RefusesASignalThatIsNotACancellationToken(string api)
     {

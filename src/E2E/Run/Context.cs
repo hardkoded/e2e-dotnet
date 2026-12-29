@@ -137,35 +137,16 @@ public class Context : IAsyncDisposable
             ? fixtures
             : (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
 
-    /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
+    /// <summary>The name of a test's own context, which no context <c>launch()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
 
-    /// <summary>What owns this context's agent and its end (upstream's <c>ContextOwner</c>); null where nothing does, so <see cref="CreateAsync"/> refuses.</summary>
+    /// <summary>What owns this context's end (upstream's <c>testContext</c> owner); null on a test's own context, which closes with the test.</summary>
     internal ContextOwner? Owner { get; set; }
 
     /// <summary>
-    /// Makes another context of the test's target, on a fresh handle of its engine: its steps are in the test's record under its name, its video is among the
-    /// test's artifacts, and it closes with the test or through its own <see cref="CloseAsync"/>. Called on a made context, it makes a sibling of the test's own.
-    /// With <see cref="ContextOptions.Session"/> it starts from a saved session the test lists (<see cref="E2ESessionsAttribute"/>); with
-    /// <see cref="ContextOptions.Storage"/> from those bytes, restored when it opens, and <see cref="ContextOptions.Signal"/> cancels its opening and
-    /// every operation on it. Rejects with
-    /// <c>UNSUPPORTED_CAPABILITY</c> where nothing would own the context, such as an engine that hosts one context. Upstream's <c>context.create()</c>.
-    /// </summary>
-    /// <param name="options">The context's <see cref="ContextOptions.Name"/>, and the saved <see cref="ContextOptions.Session"/> or <see cref="ContextOptions.Storage"/> it starts from, and the <see cref="ContextOptions.Signal"/> that cancels it.</param>
-    public Task<Context> CreateAsync(ContextOptions options) =>
-        Owner is { } owner
-            ? owner.Contexts.CreateAsync(options)
-            : Task.FromException<Context>(
-                new ConfigurationException(
-                    "UNSUPPORTED_CAPABILITY",
-                    "context.create() makes a context of a test that `e2e run` runs, which closes it with the test: nothing here would own one"
-                )
-            );
-
-    /// <summary>
-    /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. On a context
-    /// <c>launch()</c> opened it closes only that context; the worker ends with the last one open. The test's own context closes
-    /// with the test, and throws here. Upstream's <c>context.close()</c>.
+    /// Closes a context <c>launch()</c> opened, a test's or <see cref="Launch"/>'s, and cancels the calls still running on it. Idempotent. It closes only
+    /// that context; a <see cref="Launch"/> worker ends with the last one open. The test's own context closes with the test, and throws here.
+    /// Upstream's <c>context.dispose()</c>.
     /// </summary>
     public Task CloseAsync() =>
         Owner?.Close is { } close
@@ -173,7 +154,7 @@ public class Context : IAsyncDisposable
             : Task.FromException(
                 new TestException(
                     "INVALID_ARGUMENT",
-                    "context.close() closes a context that context.create() made: the test's own context closes with the test"
+                    "context.close() releases a context that launch() made: the test's own context closes with the test. To close the app while keeping the context, call app.close()"
                 )
             );
 
@@ -187,29 +168,21 @@ public class Context : IAsyncDisposable
     }
 }
 
-/// <summary>What <see cref="Context.CreateAsync"/> takes. Upstream's <c>ContextOptions</c> (<c>types.ts</c>).</summary>
+/// <summary>
+/// What <see cref="Launch.LaunchAsync(PreparedEngine, ContextOptions, CancellationToken)"/> takes: the inputs that vary between clients of a prepared engine.
+/// Upstream's <c>ContextOptions</c> (<c>types/context.ts</c>).
+/// </summary>
 public sealed record ContextOptions
 {
     /// <summary>
-    /// What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
-    /// <c>_</c>, <c>-</c>, or <c>.</c>; never <c>default</c> or <c>video</c>, in any letter case. On a <c>launch()</c> context, left out, the context shares
-    /// the first context's recordings. In a test, left out, the context is called <c>context-1</c>, <c>context-2</c>, and so on, skipping names the test already used;
-    /// a test uses a name once, told apart by more than case: it stays taken after the context closed. Only a context that failed before its session
-    /// opened frees its name.
+    /// What scopes the context's replay recordings: 1 through 64 ASCII letters, digits, <c>_</c>, <c>-</c>, or <c>.</c>, with at least one
+    /// character other than <c>.</c>. Left out, the context shares the first context's recordings.
     /// </summary>
     public string? Name { get; init; }
 
     /// <summary>
-    /// The configured target the context opens on (upstream's <c>launch()</c> <c>target</c> option): left out, the test's own target.
-    /// </summary>
-    public string? Target { get; init; }
-
-    /// <summary>The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.</summary>
-    public string? Session { get; init; }
-
-    /// <summary>
     /// Storage the context starts from, restored into it when it opens: the bytes a capture returned, as a <see cref="Blob"/>.
-    /// The bytes hold credentials in plaintext: keep them out of logs and version control. Never with <see cref="Session"/>.
+    /// The bytes hold credentials in plaintext: keep them out of logs and version control.
     /// Upstream's <c>storage</c>, whose <c>Blob</c> the port's <see cref="Blob"/> stands for.
     /// </summary>
     public Blob? Storage { get; init; }
@@ -224,54 +197,67 @@ public sealed record ContextOptions
     public object? Overrides { get; init; }
 }
 
-/// <summary>What owns the <see cref="Context"/> of an attempt: the contexts <see cref="Context.CreateAsync"/> makes beside it, and for a made context its end. Upstream's <c>ContextOwner</c> (<c>run/fixtures.ts</c>).</summary>
+/// <summary>
+/// What a test's <c>LaunchAsync</c> (the <c>launch</c> fixture) takes. A named client can restore a saved session or a storage snapshot, never
+/// both. Upstream's <c>TestLaunchOptions</c> (<c>types/context.ts</c>).
+/// </summary>
+public sealed record TestLaunchOptions
+{
+    /// <summary>
+    /// What the context is called in the test's report, and what scopes its replay recordings: 1 through 64 ASCII letters, digits, <c>_</c>,
+    /// <c>-</c>, or <c>.</c>, with at least one character other than <c>.</c>; never <c>default</c> or <c>video</c>, in any letter case. A test
+    /// uses a name once, told apart by more than case: it stays taken after the context closed. Only a context that failed before its session
+    /// opened frees its name.
+    /// </summary>
+    public required string Name { get; init; }
+
+    /// <summary>The configured target the context opens on: left out, the test's own target.</summary>
+    public string? Target { get; init; }
+
+    /// <summary>The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.</summary>
+    public string? Session { get; init; }
+
+    /// <summary>
+    /// Storage the context starts from, restored into it when it opens: the bytes a capture returned, as a <see cref="Blob"/>.
+    /// The bytes hold credentials in plaintext: keep them out of logs and version control. Never with <see cref="Session"/>.
+    /// </summary>
+    public Blob? Storage { get; init; }
+
+    /// <summary>Cancels opening the context and every operation on it. Upstream's <c>signal</c>.</summary>
+    public CancellationToken? Signal { get; init; }
+
+    /// <summary>Engine-specific settings for this client alone: see <see cref="ContextOptions.Overrides"/>.</summary>
+    public object? Overrides { get; init; }
+}
+
+/// <summary>
+/// What owns the end of a context that <c>launch()</c> opened: a test's <c>launch</c> fixture, or <see cref="Launch"/>. A test's own context has
+/// none, as it closes with the test. Upstream's owner of <c>testContext</c> (<c>run/test-context.ts</c>).
+/// </summary>
 internal sealed class ContextOwner
 {
-    /// <summary>The test's own context: <paramref name="contexts"/> makes its siblings, and it closes with the test.</summary>
-    public ContextOwner(IContextMaker contexts) => Contexts = contexts;
-
-    /// <summary>A context <see cref="Context.CreateAsync"/> made, with the name and the key its files are named after, and what closes it. A <c>launch()</c> context passes neither name nor a made key, only what closes it.</summary>
-    public ContextOwner(IContextMaker contexts, string? name, string? key, Func<Task> close)
-        : this(contexts)
+    /// <summary>A context with the name and the key its files are named after, and what closes it.</summary>
+    public ContextOwner(string? name, string key, Func<Task> close)
     {
         Name = name;
         Key = key;
         Close = close;
     }
 
-    /// <summary>
-    /// A context <c>Launch.LaunchAsync</c> returned or one its <see cref="Context.CreateAsync"/> made: <paramref name="close"/> closes it (the last
-    /// open context's close also ends the engine). Upstream's <c>{ kind: 'launched' }</c> owner (<c>run/fixtures.ts</c>).
-    /// </summary>
-    public ContextOwner(IContextMaker contexts, Func<Task> close, bool launched)
-        : this(contexts)
-    {
-        Close = close;
-        Launched = launched;
-    }
-
-    public IContextMaker Contexts { get; }
-
-    /// <summary>Whether the context is a launched one. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>) reads it.</summary>
+    /// <summary>Whether the context is a <see cref="Launch"/> one. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>) reads it.</summary>
     public bool Launched { get; init; }
 
     /// <summary>Whether <paramref name="context"/> is the <c>context</c> of an attempt a launched owner holds. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>).</summary>
     public static bool IsLaunchedContext(Context? context) => context?.Owner is { Launched: true };
 
-    /// <summary>The made context's name; null for the test's own.</summary>
+    /// <summary>The context's name; null for an unnamed launched one.</summary>
     public string? Name { get; }
 
-    /// <summary>What a made context's files are named after; null for the test's own.</summary>
-    public string? Key { get; }
+    /// <summary>What the context's files are named after.</summary>
+    public string Key { get; }
 
-    /// <summary>Closes a made context; null for the test's own, which closes with the test.</summary>
-    public Func<Task>? Close { get; }
-}
-
-/// <summary>What makes the contexts of one test beside its own, for <see cref="Context.CreateAsync"/>. Upstream's <c>ContextMaker</c> (<c>run/context.ts</c>).</summary>
-internal interface IContextMaker
-{
-    Task<Context> CreateAsync(ContextOptions options);
+    /// <summary>Closes the context.</summary>
+    public Func<Task> Close { get; }
 }
 
 /// <summary>

@@ -25,7 +25,7 @@ public sealed class E2ESessionAttribute(string name) : Attribute
 }
 
 /// <summary>
-/// Lists the saved sessions a test starts more contexts from, with <c>context.create({ session })</c>, beside the one of
+/// Lists the saved sessions a test starts more contexts from, with <c>launch({ name, session })</c>, beside the one of
 /// <see cref="E2ESessionAttribute"/>. Upstream's <c>sessions</c> option of <c>test</c> and <c>describe</c>. Each name is one a setup test saves;
 /// the setup tests run before the test, as they do for <see cref="E2ESessionAttribute"/>. The closest attribute wins, whole: the method's list
 /// replaces the class's, and an empty list on a method names none. A method of a <c>[Serial]</c> class cannot take its own list, which belongs to

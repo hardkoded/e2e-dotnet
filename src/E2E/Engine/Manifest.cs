@@ -235,7 +235,7 @@ public sealed record EngineSpec
 
     /// <summary>
     /// A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
-    /// at once. <c>context.create()</c> hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
+    /// at once. <c>launch()</c> hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
     /// Read in the process that holds the handle, never over the protocol. Upstream's <c>sibling</c>.
     /// </summary>
     public Func<EngineHandle>? Sibling { get; init; }

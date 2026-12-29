@@ -8,7 +8,7 @@ using R = E2E.Reports;
 namespace E2E.Tests.ContextCreate;
 
 /// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('a create() the test left in flight').</summary>
-public sealed class ACreateTheTestLeftInFlightTests
+public sealed class ALaunchTheTestLeftInFlightTests
 {
     [Fact]
     public async Task Has_closed_what_it_opened_before_the_next_test_starts()
@@ -40,7 +40,7 @@ public sealed class ACreateTheTestLeftInFlightTests
                     Tests = [new InMemoryTest("never awaits the context it makes", async session =>
                         {
                             await session.App.OpenAsync();
-                            _ = session.Context.Context!.CreateAsync(new ContextOptions { Name = "late" });
+                            _ = session.LaunchAsync(new TestLaunchOptions { Name = "late" });
                             // Until the context's engine has begun starting: a fixed pause can end first on a busy machine.
                             await contextOpening.Task.WaitAsync(TimeSpan.FromSeconds(30));
                         }), new InMemoryTest("runs next", session => session.App.OpenAsync())],

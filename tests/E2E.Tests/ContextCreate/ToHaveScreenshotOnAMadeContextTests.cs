@@ -34,7 +34,7 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                     Tests = [new InMemoryTest("Both users see the counter", async session =>
                         {
                             var context = session.Context.Context!;
-                            var reviewer = await context.CreateAsync(new ContextOptions { Name = "Reviewer" });
+                            var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "Reviewer" });
                             await session.Screen.NavigateAsync("/");
                             await reviewer.Screen.NavigateAsync("/");
                             var options = new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) };
@@ -43,7 +43,7 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                             await Expect.That(reviewer.Screen).ToHaveScreenshotAsync(options);
                             await Expect.That(reviewer.Screen).ToHaveScreenshotAsync("reviewer-home.png", options);
                             await reviewer.CloseAsync();
-                            var visitor = await context.CreateAsync(new ContextOptions { Name = "visitor" });
+                            var visitor = await session.LaunchAsync(new TestLaunchOptions { Name = "visitor" });
                             await visitor.Screen.NavigateAsync("/");
                             await Expect.That(visitor.Screen).ToHaveScreenshotAsync(options);
                         })],

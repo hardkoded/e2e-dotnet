@@ -105,43 +105,11 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Null(typeof(Context).GetMethod("SaveStateAsync"));
         Assert.Null(typeof(Context).GetMethod("SetDefaultTimeout"));
         Assert.Null(typeof(Context).GetMethod("Secret"));
-        // Siblings open beside the first, any number at once, each on its own handle.
-        var siblings = await Task.WhenAll(
-            context.CreateAsync(new ContextOptions()),
-            context.CreateAsync(new ContextOptions())
-        );
-        var second = siblings[0];
-        var third = siblings[1];
-        Assert.Equal(3, fake.Starts);
-        await second.CloseAsync();
-        await second.CloseAsync();
+        Assert.Null(typeof(Context).GetMethod("CreateAsync"));
         await context.CloseAsync();
-        Assert.Equal(3, fake.Starts);
-        Assert.Equal(2, fake.Disposes);
-        Assert.Equal(0, fake.WorkerDisposes);
-        Assert.Equal(
-            "CANCELLED",
-            (await Assert.ThrowsAnyAsync<E2EException>(() => context.CreateAsync(new ContextOptions()))).Code
-        );
-        await third.Screen.NavigateAsync("/");
-        Assert.Equal("39,000", await third.Screen.GetByTestId("sale-price").TextContentAsync());
-        var fourth = await third.CreateAsync(new ContextOptions());
-        await third.CloseAsync();
-        Assert.Equal(
-            "CANCELLED",
-            (await Assert.ThrowsAnyAsync<E2EException>(() => third.Screen.GetByTestId("sale-price").CountAsync())).Code
-        );
-        await fourth.Screen.NavigateAsync("/");
-        await fourth.CloseAsync();
-        Assert.Equal(4, fake.Starts);
-        Assert.Equal(4, fake.Disposes);
-        Assert.Equal(1, fake.WorkerDisposes);
+        Assert.Equal((1, 1, 1), (fake.Starts, fake.Disposes, fake.WorkerDisposes));
     }
 
-    // .NET-only, the inverted case of upstream's `refuses an engine's context member named as a core one, and opens nothing it would have
-    // shadowed` (core.test.ts, e2e-inc/e2e#2969, #3683): upstream copies the engine's members onto the launched context and refuses a
-    // `dispose` member with INVALID_CONFIG after opening the handle; a C# context takes no members at run time, so the launched context opens,
-    // the members stay on their own object, and the core members keep their names.
     [Fact]
     public async Task Opens_a_launched_context_whose_engine_members_are_named_like_core_ones()
     {
@@ -336,21 +304,20 @@ public sealed class CoreTests : IAsyncLifetime
         // The engine's worker is shut down by the last launch that shares it, not by the first.
         Assert.Equal(0, fake.WorkerDisposes);
 
-        // The second launch still opens a sibling once the first closed.
-        var again = await second.CreateAsync(new ContextOptions());
-        await again.CloseAsync();
+        // The second launch's context still works once the first closed.
+        await second.Screen.NavigateAsync("/");
         await second.CloseAsync();
 
         Assert.Equal(1, fake.WorkerDisposes);
-        Assert.Equal(3, fake.Starts);
-        Assert.Equal(3, fake.Disposes);
+        Assert.Equal(2, fake.Starts);
+        Assert.Equal(2, fake.Disposes);
         Assert.Equal(2, fake.Stats().Inits);
         // What both launches prepared is released once, by the last launch to close.
         Assert.Equal(1, fake.Stats().Disposes);
     }
 
-    // Partial: C# has no way to hand a prepared launch a shared setting such as appIdentity, which ContextOptions lacks. The settings it has that
-    // a client may not give a prepared launch, a test's Target and Session, are refused before the runtime starts.
+    // Partial: upstream passes appIdentity to a prepared launch and expects INVALID_ARGUMENT. ContextOptions has no such member, so C# refuses
+    // it when the program is compiled.
     [Fact]
     public async Task Partial_Rejects_shared_settings_on_a_prepared_launch_before_starting_the_runtime()
     {
@@ -364,10 +331,7 @@ public sealed class CoreTests : IAsyncLifetime
                 Env = new Dictionary<string, string?>(),
             }
         );
-        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Launch.LaunchAsync(runtime, new ContextOptions { Target = "shop" })
-        );
-        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Null(typeof(ContextOptions).GetProperty("AppIdentity"));
         Assert.Empty(fake.Events);
         await Launch.LaunchAsync(runtime);
         Assert.Equal((1, 1), (fake.Stats().Inits, fake.Starts));

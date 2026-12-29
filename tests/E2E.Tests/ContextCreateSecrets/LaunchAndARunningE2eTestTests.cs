@@ -12,7 +12,7 @@ namespace E2E.Tests.ContextCreateSecrets;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/context-create-secrets.test.ts, describe('launch() and a running e2e test'): a context opened with
-/// <c>Launch.LaunchAsync</c> has its own lifetime and stays out of the test's report, and <c>launch-1</c> is a valid <c>context.create()</c> name.
+/// <c>Launch.LaunchAsync</c> has its own lifetime and stays out of the test's report, and <c>launch-1</c> is a valid <c>launch()</c> name.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class LaunchAndARunningE2eTestTests
@@ -106,9 +106,7 @@ public sealed class LaunchAndARunningE2eTestTests
                             {
                                 await session.App.OpenAsync();
                                 await ((Func<string, Task>)fixtures["openStandalone"]!)("/standalone-1");
-                                var named = await session.Context.Context!.CreateAsync(
-                                    new ContextOptions { Name = "launch-1" }
-                                );
+                                var named = await session.LaunchAsync(new TestLaunchOptions { Name = "launch-1" });
                                 await named.App.OpenAsync();
                                 await named.CloseAsync();
                             },

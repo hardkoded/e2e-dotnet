@@ -47,7 +47,7 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                     new InMemoryTest("logs a value cut at the field limit before a context learns it", async session =>
                     {
                         await session.Screen.NavigateAsync("/long-echo");
-                        var made = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "learner" });
+                        var made = await session.LaunchAsync(new TestLaunchOptions { Name = "learner" });
                         await made.Screen.NavigateAsync("/sibling");
                         await made.Screen.GetByLabel("Field").FillAsync(NewSibling());
                     }),
@@ -66,7 +66,7 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                     new InMemoryTest("keeps each context apart", async session =>
                     {
                         await session.Screen.NavigateAsync("/own");
-                        var made = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "made" });
+                        var made = await session.LaunchAsync(new TestLaunchOptions { Name = "made" });
                         await made.Screen.NavigateAsync("/sibling");
                         await made.Screen.GetByLabel("Field").FillAsync(NewSibling());
                         await made.CloseAsync();
@@ -75,7 +75,7 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                     new InMemoryTest("passes under retain-on-failure", async session =>
                     {
                         await session.Screen.NavigateAsync("/own");
-                        var made = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "made" });
+                        var made = await session.LaunchAsync(new TestLaunchOptions { Name = "made" });
                         await made.Screen.NavigateAsync("/two");
                     }) { Trace = RecordingMode.RetainOnFailure },
                     new InMemoryTest("fails under retain-on-failure", async session =>
@@ -86,7 +86,7 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                     new InMemoryTest("logs a value before a context learns it", async session =>
                     {
                         await session.Screen.NavigateAsync("/echo");
-                        var made = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "learner" });
+                        var made = await session.LaunchAsync(new TestLaunchOptions { Name = "learner" });
                         await made.Screen.NavigateAsync("/sibling");
                         await made.Screen.GetByLabel("Field").FillAsync(NewSibling());
                     }),

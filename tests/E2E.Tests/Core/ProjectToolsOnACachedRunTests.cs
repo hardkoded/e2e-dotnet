@@ -62,6 +62,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-core-tools-tests-").FullName;
 
     private readonly List<Context> _hosts = [];
+    private readonly List<PreparedEngine> _runtimes = [];
 
     private readonly List<Exception> _cleanupErrors = [];
 
@@ -69,11 +70,16 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        foreach (var prepared in _runtimes)
+        {
+            await prepared.DisposeAsync();
+        }
+
         foreach (var opened in _hosts)
         {
             try
             {
-                await opened.CloseAsync();
+                await opened.DisposeAsync();
             }
             catch (Exception ex)
             {
@@ -166,6 +172,27 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         return opened;
     }
 
+    private PreparedEngine PreparedOf(
+        DocumentWorld? world,
+        IReadOnlyDictionary<string, string?>? secrets = null,
+        Engine<object>? engine = null,
+        LaunchOptions? options = null
+    )
+    {
+        var prepared = Launch.Prepare(
+            engine ?? DocumentEngine.Create(world!),
+            (options ?? new LaunchOptions()) with
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                Secrets = secrets ?? options?.Secrets,
+            }
+        );
+        _runtimes.Add(prepared);
+        return prepared;
+    }
+
     private sealed record RoundsOptions
     {
         public Func<DocumentWorld>? World { get; init; }
@@ -215,7 +242,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         {
             options.Before?.Invoke(round);
             var strict = options.StrictFrom is { } from && round >= from;
-            var opened = await HostOf(
+            var opened = PreparedOf(
                 options.World?.Invoke(),
                 options.Secrets?.Invoke(round),
                 options.Engine?.Invoke(),
@@ -240,7 +267,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                         : null,
                 }
             );
-            var session = await opened.CreateAsync(new ContextOptions { Name = "step" });
+            var session = await Launch.LaunchAsync(opened, new ContextOptions { Name = "step" });
             await session.Screen.NavigateAsync("/");
             results.Add(
                 await session.Agent.ActAsync(
@@ -250,7 +277,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             );
             await options.Done(session);
             await session.CloseAsync();
-            await opened.CloseAsync();
+            await opened.DisposeAsync();
             if (options.Cache)
             {
                 stored.Add(ReadCache(cacheDir));
@@ -938,7 +965,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
         inboxDown = true;
         var model = new FakeLoopModel(_ => ModelResponses.Done("failed", "no code arrived"));
-        var opened = await HostOf(
+        var opened = PreparedOf(
             ContextAgentTests.Shop(),
             options: new LaunchOptions
             {
@@ -949,7 +976,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                 Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = cacheDir },
             }
         );
-        var session = await opened.CreateAsync(new ContextOptions { Name = "step" });
+        var session = await Launch.LaunchAsync(opened, new ContextOptions { Name = "step" });
         await session.Screen.NavigateAsync("/");
 
         var failed = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("check out"));
@@ -957,7 +984,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         Assert.Equal("ACTION_FAILED", failed.Code);
         Assert.Contains("no code arrived", failed.Message, StringComparison.Ordinal);
         await session.CloseAsync();
-        await opened.CloseAsync();
+        await opened.DisposeAsync();
         Assert.Equal(played.Stored[0], ReadCache(cacheDir));
     }
 
@@ -1417,7 +1444,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             return await brain.RunStepAsync(context, token);
         }) { Tools = true };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(
+        var opened = PreparedOf(
             ContextAgentTests.Shop(),
             options: new LaunchOptions
             {
@@ -1431,7 +1458,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var results = new List<ActResult>();
         for (var round = 1; round <= 2; round++)
         {
-            var session = await opened.CreateAsync(new ContextOptions { Name = "custom" });
+            var session = await Launch.LaunchAsync(opened, new ContextOptions { Name = "custom" });
             await session.Screen.NavigateAsync("/");
             results.Add(
                 await session.Agent.ActAsync(
@@ -1487,7 +1514,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             );
         }) { Tools = true };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(
+        var opened = PreparedOf(
             ContextAgentTests.Shop(),
             options: new LaunchOptions
             {
@@ -1503,7 +1530,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         {
             for (var round = 1; round <= 2; round++)
             {
-                var session = await opened.CreateAsync(new ContextOptions { Name = "custom" });
+                var session = await Launch.LaunchAsync(opened, new ContextOptions { Name = "custom" });
                 await session.Screen.NavigateAsync("/");
                 results.Add(
                     await session.Agent.ActAsync(

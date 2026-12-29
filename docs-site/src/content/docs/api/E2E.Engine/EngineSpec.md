@@ -513,7 +513,7 @@ public Func<EngineHandle>? Sibling { get; init; }
 
 
 A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
-at once. `context.create()` hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
+at once. `launch()` hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
 Read in the process that holds the handle, never over the protocol. Upstream's `sibling`.
 
 **Value:** [Func&lt;EngineHandle&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)

@@ -3,7 +3,7 @@ title: Context and screens
 description: Reference for the test's Context, its screens, the first screen that Screen and App stay on, WindowContext.ScreensAsync and WaitForScreenAsync, and Screen.Keyboard.
 ---
 
-This page ports upstream's `docs/reference/context.mdx` and the screen sections of `docs/reference/screen.mdx` (e2e-inc/e2e#2689). A `Context` is one isolated client of the app: its `App`, `Screen`, and `Agent`. A test has one, `TestContext.Context`, named `default`. A second user is `Context.CreateAsync`, which makes another context of the test.
+This page ports upstream's `docs/reference/context.mdx` and the screen sections of `docs/reference/screen.mdx` (e2e-inc/e2e#2689). A `Context` is one isolated client of the app: its `App`, `Screen`, and `Agent`. A test has one, `TestContext.Context`, named `default`. A second user is [`LaunchAsync`](#launchasync), which opens another context in the test.
 
 ```csharp
 using E2E;
@@ -34,8 +34,7 @@ public async Task Opens_the_receipt_in_a_popup()
 | `Metadata` | Facts about what the context runs on, as its engine reports them, read fresh each time; see [Metadata](#metadata). `null` for an engine that reports none. |
 | `Screen` | The first screen of the context, for the whole test: the same object as the test's `Screen`. |
 | `Storage` | The context's persisted storage: `GetAsync()`, `SetAsync(blob)`, and `ClearAsync()`, as [keep a signed-in state](/docs/core/#keep-a-signed-in-state) describes. On iOS, `ClearAsync()` leaves keychain items and [some permissions](/get-started/mobile/) in place, and [some App Group and `UserDefaults` data](/get-started/mobile/) can stay too. On a local iOS simulator it also empties the app's App Groups, so other apps that share a group lose that data too. Upstream's `context.storage`, which a test's own context has too. |
-| [`CreateAsync(options)`](#createasync) | Makes another context of the test, a second user. |
-| [`CloseAsync()`](#closeasync) | Closes a context `CreateAsync` made. |
+| [`CloseAsync()`](#closeasync) | Closes a context `LaunchAsync` opened. |
 
 An engine with tabs or windows, such as the web, Electron, and the desktop, gives a `WindowContext`; an engine with one screen, such as a device, gives a plain `Context`.
 
@@ -56,57 +55,57 @@ Upstream's old fixtures also kept `browser.tabs()`, `newTab()` and `waitForPopup
 | Desktop | `DesktopMetadata` with `DriverVersion`: the version of the package the native driver came from |
 | Electron | `ElectronMetadata` with `Version` and `Chromium`: the Electron and Chromium versions, `null` until known |
 
-### CreateAsync
+### LaunchAsync
 
-Makes another context of the test: a second user, with cookies, storage, and app data of its own. It opens on the test's own target unless `Target` names another configured one. Upstream's `context.create()`.
+`LaunchAsync(TestLaunchOptions)` is the `launch` fixture: a method of every test base class (`E2ETest` and the rest) and of `E2ESession`, and the `launch` fixture of a hook, a `Func<TestLaunchOptions, Task<Context>>`. It opens another context of the test: a second user, with cookies, storage, and app data of its own. It opens on the test's own target unless `Target` names another configured one. Upstream's `launch()`. It returns a `Context`; cast it to `WebContext` and the like for the engine's members.
 
 ```csharp
 [Test]
 [E2ESessions("reviewer")]
 public async Task Two_users()
 {
-    var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
+    await using var reviewer = await LaunchAsync(new TestLaunchOptions { Name = "reviewer", Session = "reviewer" });
     await reviewer.Screen.NavigateAsync("/inbox");
     await reviewer.Screen.GetByRole("link", "Drafts").TapAsync();
 }
 ```
 
-| `ContextOptions` | Type | Default |
+| `TestLaunchOptions` | Type | Default |
 | --- | --- | --- |
-| `Name` | `string` | `context-<n>` |
+| `Name` | `string` | required |
 | `Target` | `string` | the test's target |
 | `Overrides` | `object` | engine defaults |
 | `Session` | `string` | none |
 | `Storage` | `Blob` | none |
 | `Signal` | `CancellationToken` | none |
 
-- `Name` is what the report calls the context. Left out, the context is `context-1`, `context-2`, and so on, skipping names the test already used. A name is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and used once in the test: it stays taken after its context closed. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
-- `Target` names the configured target the context opens on: left out, the test's own target. Another target opens the context on that target's engine, app, and permissions, on an engine worker of its own (`Session` cannot be restored there). It gets that target's services, not the test's, and an `app.service` target opens at its service's URL. Every service the target needs must be running: in a run the port drives itself, a target with tests in the run has its services started; under a test framework, the services that earlier or running tests of the process started, so the result can depend on test order. Otherwise `CreateAsync` throws `UNSUPPORTED_CAPABILITY`: add the service to the `needs` of the test's target, or drop `autoStart: false` from the service. An unknown name throws `UNKNOWN_TARGET`. Like upstream's `launch({ target })`, it lets a test drive a client on another target, and with `failOnAppError` on it refuses a target whose engine reports no uncaught errors.
-- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (Electron saves no sessions, so `Session` does not apply there; on mobile it restores the app's data on that device, see [Session storage](/get-started/mobile/#session-storage)). Web, Electron, and mobile targets support `CreateAsync`. A mobile context runs on another free device of the target's pool, and fails with `UNSUPPORTED_CAPABILITY` when none is free or the pool is leased. Desktop targets do not support it.
+- `Name` is what the report calls the context. A name is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and used once in the test: it stays taken after its context closed. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
+- `Target` names the configured target the context opens on: left out, the test's own target. Another target opens the context on that target's engine, app, and permissions, on an engine worker of its own (`Session` cannot be restored there). It gets that target's services, not the test's, and an `app.service` target opens at its service's URL. Every service the target needs must be running: in a run the port drives itself, a target with tests in the run has its services started; under a test framework, the services that earlier or running tests of the process started, so the result can depend on test order. Otherwise `LaunchAsync` throws `UNSUPPORTED_CAPABILITY`: add the service to the `needs` of the test's target, or drop `autoStart: false` from the service. An unknown name throws `UNKNOWN_TARGET`. It lets a test drive a client on another target, and with `failOnAppError` on it refuses a target whose engine reports no uncaught errors.
+- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (Electron saves no sessions, so `Session` does not apply there; on mobile it restores the app's data on that device, see [Session storage](/get-started/mobile/#session-storage)). Web, Electron, and mobile targets support `LaunchAsync`. A mobile context runs on another free device of the target's pool, and fails with `UNSUPPORTED_CAPABILITY` when none is free or the pool is leased. Desktop targets do not support it.
 - `Overrides` are engine-specific settings for this client alone. On a [local mobile target](/get-started/mobile/#4-run), `new MobileLaunchOptions { Device = "iPhone 17 Pro" }` chooses a free local device by name, simulator UDID, or Android serial; it is checked at prepare and open, and a launch naming another device than an attached session refuses with `INVALID_CONFIG`. On a [web target](/reference/web/#per-context-options), `new WebLaunchOptions { ... }` sets `Viewport`, `Locale`, `TimezoneId`, and, for a local browser, `DedicatedProcess`. Electron and desktop targets take no overrides and refuse any with `INVALID_ARGUMENT`. On any other engine without overrides the value is ignored.
-- `Storage` restores a [storage Blob](/docs/core/#keep-a-signed-in-state) from the same engine and app into the context when it opens (`Blob.FromBytes(...)` for bytes). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the create with `CANCELLED` before anything opens.
+- `Storage` restores a [storage Blob](/docs/core/#keep-a-signed-in-state) from the same engine and app into the context when it opens (`Blob.FromBytes(...)` for bytes). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the launch with `CANCELLED` before anything opens.
 - The context opens its own handle on the engine worker of the test, beside the test's, or on an engine worker of its own on a target named by `Target`. It uses the target's app as configured and starts no app command.
-- It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
+- It has its own `App`, `Screen`, `Agent`, and engine members. It cannot launch more contexts: only the test can.
 - The report lists its steps under `Name`. When the test records video, its video is kept as `video/<name>.webm`, with later parts as `video/<name>~part<n>.webm`.
 - What the context records is the test's own, whatever the test's `video` says: a recording from `Screen.StartRecordingAsync` is kept as `recordings/<name>-<n>-<recording>.webm`, a hosted recording as a link beside it, and a file the app downloads as `downloads/<name>-<n>.<ext>`. The context's [app log](/reference/config/#app-log-files) goes to `logs/<name>.jsonl`. Each is listed under `Name` and attached to the step that produced it, and stays in the report after the context closed.
 - A name stays taken for the rest of the test once its context's session opened, also after `CloseAsync()` or a later setup failure, so give every context a name of its own. A context that failed before its session opened frees its name, so a retry can use it. Files are named after `Name`, except that a Windows device name gets a leading `~` (`~CON.webm`) and a name ending in `.` a trailing `~`. No name can hold `~`, so no two contexts share a file. An unnamed `ToHaveScreenshotAsync` on the context is stored as `<test title>--<name>-<n>`, so none is a file of the test's own context.
 - A check that passes on the context keeps the recording of what every context of the test did before it, as one of the test's own checks does.
 - The context's agent is the test's, with its own replay cache: a step `Agent.ActAsync` runs on the context is recorded and replayed under the context's name, apart from the test's own steps and from another context given the same instruction. Each recording counts its own repeats. It is written when its replay checks passed and the test passes, or, if the test fails, when a check on any context of the test started after the step finished and confirmed it, by the order the steps began in the test's record. It is left unconfirmed when nothing did. `--no-cache` and `cache.strict` apply to it as to the test's own steps.
-- It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `CreateAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled. An opening that rejects while the test still runs, and that nobody awaited, fails the test with the opening's own error instead; a caller that awaits `CreateAsync` and catches that error passes, as upstream's retry does.
-- When the test has [`failOnAppError`](/reference/config/#failing-on-app-errors) on and the target's engine reports no uncaught errors, `CreateAsync` refuses the context with `UNSUPPORTED_CAPABILITY` once the handle opens, naming the context, the target, and the engine. Turn `failOnAppError` off for the test, or create the context on a target whose engine reports errors.
+- It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `LaunchAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled. An opening that rejects while the test still runs, and that nobody awaited, fails the test with the opening's own error instead; a caller that awaits `LaunchAsync` and catches that error passes, as upstream's retry does.
+- When the test has [`failOnAppError`](/reference/config/#failing-on-app-errors) on and the target's engine reports no uncaught errors, `LaunchAsync` refuses the context with `UNSUPPORTED_CAPABILITY` once the handle opens, naming the context, the target, and the engine. Turn `failOnAppError` off for the test, or launch the context on a target whose engine reports errors.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | A `Name` that breaks the rules above or that the test already used, no options, a `Session` that is not a name, an `Overrides` that is not an object or not JSON-safe, or both `Storage` and `Session`. |
+| `INVALID_ARGUMENT` | A `Name` that breaks the rules above, holds a secret, or that the test already used, no options, a `Session` that is not a name, an `Overrides` that is not an object or not JSON-safe, or both `Storage` and `Session`. |
 | `POLICY_DENIED` | `Overrides` contains a `Secret`. |
-| `CANCELLED` | `Signal` is already cancelled when the context is created. |
+| `CANCELLED` | `Signal` is already cancelled when the context is launched. |
 | `INVALID_CONFIG` | `Session` names a session the test lists in neither `[E2ESession]` nor `[E2ESessions]`. |
 | `UNKNOWN_TARGET` | `Target` names a target the config does not declare. |
-| `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. Also when `failOnAppError` is on for the test and the target's engine reports no errors, or when `Target` names another target that needs a service the run did not start, or with `Session`. |
+| `UNSUPPORTED_CAPABILITY` | No test is running: a suite hook, or a session no test runs. Also when `failOnAppError` is on for the test and the target's engine reports no errors, or when `Target` names another target that needs a service the run did not start, or with `Session`. |
 
 ### CloseAsync
 
-Closes a context that `CreateAsync` made and cancels the calls still running on it, which fail with `CANCELLED`. Closing it twice does nothing.
+Closes a context that `LaunchAsync` (or `Launch.LaunchAsync`) opened and cancels the calls still running on it, which fail with `CANCELLED`. Closing it twice does nothing. `await using` closes it too. Upstream's `context.dispose()`.
 
 ```csharp
 await reviewer.CloseAsync();
@@ -232,7 +231,7 @@ Assert.That(warnings, Is.Empty);
 - Each stream keeps 500 errors (`App.Errors`), 500 `Error` and `Warning` console entries, and 500 `Info` and `Debug` ones (`App.Logs`). Past a cap, the oldest of its group is dropped, so chatter never pushes out an error.
 - The harness redacts `Text` and `Location.Url` with the attempt's secrets when an entry arrives and on each `SnapshotAsync()`, and before it passes an entry to a `Subscribe()` listener, so a secret the test learns later is covered. It cuts a field longer than 65,536 characters after the first redaction, so it ends in `…[cut: <n> more characters]`. A secret learned later is also masked when the cut keeps only its first 8 or more characters, or half of a secret shorter than 16. `App.Errors` redacts and cuts `Name`, `Message`, and `Stack` the same way.
 - Entries arrive asynchronously. Wait for the expected UI change, or poll, before `SnapshotAsync()`.
-- Each attempt, retry, serial group member, and [`CreateAsync`](#createasync) context starts with an empty stream.
+- Each attempt, retry, serial group member, and [`LaunchAsync`](#launchasync) context starts with an empty stream.
 - When an attempt that keeps its [trace](/features/debugging/#traces) ends, e2e writes what `Logs` and `Errors` kept to [a file per context](/reference/config/#app-log-files).
 - An uncaught error does not fail a test on its own unless [`failOnAppError`](/reference/config/#failing-on-app-errors) is on. With it on, a test that passed otherwise fails with `APP_ERROR` quoting the first three errors, redacted; to fail one test on them pass `[FailOnAppError]`, or to fail only on some, filter `await App.Errors.SnapshotAsync()` and assert on what remains.
 - An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web and Electron engines declare both; see [Console logs and errors](/reference/web/#console-logs-and-errors) and, on Electron, [Console logs and errors](/reference/electron/#console-logs-and-errors). A test with `failOnAppError` on for such a target fails with `UNSUPPORTED_CAPABILITY` as its session opens.

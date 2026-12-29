@@ -102,7 +102,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
 
     private PreparedEngine Prepare(CoreFakeEngine engine) =>
         Launch.Prepare(
-            (IEngine)engine,
+            engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -349,54 +349,6 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RefusesAnAbortedSignalWithCANCELLEDBeforeTheEnginePreparesInLaunchAndCreate()
-    {
-        var engine = new CoreFakeEngine();
-        using var aborted = new CancellationTokenSource();
-        await aborted.CancelAsync();
-        var launch = await Assert.ThrowsAsync<InfrastructureException>(() =>
-            Launch.LaunchAsync(engine, Options(new LaunchOptions { Signal = aborted.Token }))
-        );
-        Assert.Equal("CANCELLED", launch.Code);
-        Assert.Empty(engine.Events);
-        var context = await Host(engine);
-        var create = await Assert.ThrowsAsync<InfrastructureException>(() =>
-            context.CreateAsync(new ContextOptions { Signal = aborted.Token })
-        );
-        Assert.Equal("CANCELLED", create.Code);
-        Assert.Equal(1, engine.Starts);
-    }
-
-    [Fact]
-    public async Task RefusesCreateOnAContextWhoseSignalAbortedAndClosesOneWhoseSignalAbortsWhileItsMembersAreBuilt()
-    {
-        using var aborting = new CancellationTokenSource();
-        var engine = new CoreFakeEngine
-        {
-            OnExtend = index =>
-            {
-                if (index == 2)
-                {
-                    aborting.Cancel();
-                }
-            },
-        };
-        var context = await Host(engine);
-        using var cancelled = new CancellationTokenSource();
-        await using var sibling = await context.CreateAsync(new ContextOptions { Signal = cancelled.Token });
-        await cancelled.CancelAsync();
-        var refused = await Assert.ThrowsAnyAsync<E2EException>(() => sibling.CreateAsync(new ContextOptions()));
-        Assert.Equal("CANCELLED", refused.Code);
-        Assert.Equal(2, engine.Starts);
-        var aborted = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            context.CreateAsync(new ContextOptions { Signal = aborting.Token })
-        );
-        Assert.Equal("CANCELLED", aborted.Code);
-        Assert.Equal(3, engine.Starts);
-        Assert.Equal(1, engine.Disposes);
-    }
-
-    [Fact]
     public async Task JoinsTheCloseAnAbortListenerStartsWhileTheCloseCancelsARunningCall()
     {
         Context? opened = null;
@@ -431,14 +383,15 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ReportsEachContextsFailuresOnItsOwnCloseAndWorkerFailuresOnTheLastClose()
+    public async Task ReportsEachContextsFailuresOnItsOwnCloseAndRuntimeFailuresOnRuntimeDispose()
     {
         var engine = new CoreFakeEngine
         {
             OnDispose = () => throw new InvalidOperationException("worker cleanup failed"),
         };
-        var first = await Host(engine);
-        var second = await first.CreateAsync(new ContextOptions());
+        var runtime = Prepare(engine);
+        var first = await Launch.LaunchAsync(runtime);
+        var second = await Launch.LaunchAsync(runtime);
         engine.Emit(0, new EngineEvent.Failure(new InvalidOperationException("first route failed")));
         engine.Emit(1, new EngineEvent.Failure(new InvalidOperationException("second route failed")));
         var firstErrors = ErrorsOf(await FailureOf(first.CloseAsync()));
@@ -447,9 +400,9 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Equal(0, engine.WorkerDisposes);
         var last = second.CloseAsync();
         var lastErrors = ErrorsOf(await FailureOf(last));
-        Assert.Equal(2, lastErrors.Length);
-        Assert.Contains("second route failed", lastErrors[0], StringComparison.Ordinal);
-        Assert.Contains("worker cleanup failed", lastErrors[1], StringComparison.Ordinal);
+        Assert.Contains("second route failed", Assert.Single(lastErrors), StringComparison.Ordinal);
+        var runtimeErrors = ErrorsOf(await FailureOf(runtime.DisposeAsync().AsTask()));
+        Assert.Contains("worker cleanup failed", runtimeErrors[0], StringComparison.Ordinal);
         Assert.Same(last, second.CloseAsync());
         Assert.Equal(2, engine.Disposes);
         Assert.Equal(1, engine.WorkerDisposes);
@@ -463,8 +416,9 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             OnClose = index =>
                 index == 0 ? throw new InvalidOperationException("first handle failed to close") : Task.CompletedTask,
         };
-        var first = await Host(engine);
-        await using var sibling = await first.CreateAsync(new ContextOptions());
+        await using var runtime = Prepare(engine);
+        var first = await Launch.LaunchAsync(runtime);
+        await using var sibling = await Launch.LaunchAsync(runtime);
         var closing = first.CloseAsync();
         var errors = ErrorsOf(await FailureOf(closing));
         Assert.Single(errors);
@@ -480,7 +434,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ReportsCleanupOfAFailedCreateOnceWithAnotherContextOpen(bool otherOpen)
+    public async Task ReportsCleanupOfAFailedLaunchOnceWithAnotherContextOpen(bool otherOpen)
     {
         var closing = new TaskCompletionSource();
         var release = new TaskCompletionSource();
@@ -505,8 +459,9 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
                 throw new InvalidOperationException("the handle did not close");
             },
         };
-        var context = await Host(engine);
-        var opening = context.CreateAsync(new ContextOptions());
+        var runtime = Prepare(engine);
+        var context = await Launch.LaunchAsync(runtime);
+        var opening = Launch.LaunchAsync(runtime);
         await closing.Task.WaitAsync(TimeSpan.FromSeconds(20));
         if (!otherOpen)
         {
@@ -514,25 +469,18 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         }
 
         release.TrySetResult();
+        var refused = await FailureOf(opening);
+        Assert.Contains("members refused", refused.Message, StringComparison.Ordinal);
         if (otherOpen)
         {
-            var refused = await FailureOf(opening);
-            Assert.Contains("members refused", refused.Message, StringComparison.Ordinal);
             await context.Screen.NavigateAsync("/");
-            var protocol = await Assert.ThrowsAnyAsync<E2EException>(() => context.CreateAsync(new ContextOptions()));
-            Assert.Equal("ENGINE_FAILURE", protocol.Code);
-            var errors = ErrorsOf(await FailureOf(context.CloseAsync()));
-            Assert.Single(errors);
-            Assert.Contains("the handle did not close", errors[0], StringComparison.Ordinal);
-        }
-        else
-        {
-            var errors = ErrorsOf(await FailureOf(opening));
-            Assert.Equal(2, errors.Length);
-            Assert.Contains("members refused", errors[0], StringComparison.Ordinal);
-            Assert.Contains("the handle did not close", errors[1], StringComparison.Ordinal);
         }
 
+        var protocol = await Assert.ThrowsAnyAsync<E2EException>(() => Launch.LaunchAsync(runtime));
+        Assert.Equal("ENGINE_FAILURE", protocol.Code);
+        await context.CloseAsync();
+        var errors = ErrorsOf(await FailureOf(runtime.DisposeAsync().AsTask()));
+        Assert.Contains("the handle did not close", Assert.Single(errors), StringComparison.Ordinal);
         Assert.Equal(2, engine.Disposes);
         Assert.Equal(1, engine.WorkerDisposes);
     }
@@ -680,14 +628,18 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         ]);
         var observer = await Host(engine);
         await observer.Screen.NavigateAsync("/");
-        var first = await Host(
-            engine,
-            new LaunchOptions
+        await using var runtime = Launch.Prepare(
+            (IEngine)engine,
+            new PrepareOptions
             {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
                 SecretProviders = new Dictionary<string, SecretProvider> { ["CODE"] = _ => Task.FromResult(code) },
             }
         );
-        await using var second = await first.CreateAsync(new ContextOptions());
+        var first = await Launch.LaunchAsync(runtime);
+        await using var second = await Launch.LaunchAsync(runtime);
         await first.Screen.NavigateAsync("/");
         await second.Screen.NavigateAsync("/");
         await first.Screen.GetByRole("textbox", "Code").FillAsync(first.Secrets.Get("CODE"));
@@ -696,12 +648,13 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         await first.CloseAsync();
         Assert.Contains(masked, await second.Screen.TreeAsync(), StringComparison.Ordinal);
 
-        await using var third = await second.CreateAsync(new ContextOptions());
+        await using var third = await Launch.LaunchAsync(runtime);
         await second.CloseAsync();
         await third.Screen.NavigateAsync("/");
         Assert.Contains(masked, await third.Screen.TreeAsync(), StringComparison.Ordinal);
         Assert.Contains(masked, await observer.Screen.TreeAsync(), StringComparison.Ordinal);
         await third.CloseAsync();
+        await runtime.DisposeAsync();
         Assert.Contains(code, await observer.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 

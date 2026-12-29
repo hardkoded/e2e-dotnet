@@ -76,7 +76,7 @@ The built-in agent can replay recorded `ActAsync` steps without a model. The fir
   the screen an action started on (`Screen.ScreenshotAsync`). It does not wait
   for the screen to settle. A throw fails the step before the action runs,
   with `agent.act onBeforeAction failed: ...`.
-- The same options apply to [launched contexts](/docs/core/#replay-recorded-steps). Use `context.CreateAsync(new ContextOptions { Name = ... })` to separate their recordings by flow.
+- The same options apply to [launched contexts](/docs/core/#replay-recorded-steps). Pass `ContextOptions.Name` to `Launch.LaunchAsync(prepared, ...)` to separate their recordings by flow.
 
 An agent call's `Timeout` is positive and at most 2147483647 milliseconds; any other value is `INVALID_ARGUMENT`.
 

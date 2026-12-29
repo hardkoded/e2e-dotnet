@@ -53,7 +53,7 @@ public sealed class TraceCacheOverlapTests
                     var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     await session.App.OpenAsync();
-                    var reviewer = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer" });
+                    var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                     await reviewer.Screen.NavigateAsync("/");
                     Task Check() =>
                         Expect
@@ -134,7 +134,7 @@ public sealed class TraceCacheOverlapTests
             IReadOnlyList<InMemoryTest> tests = [new InMemoryTest("hook", async session =>
                 {
                     await session.App.OpenAsync();
-                    var reviewer = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer" });
+                    var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                     await reviewer.Screen.NavigateAsync("/");
                     var replayed = false;
                     await reviewer.Agent.ActAsync(

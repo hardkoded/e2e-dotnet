@@ -225,7 +225,7 @@ The lifecycle has three steps, each torn down with `Dispose(EngineDisposeOptions
 | --- | --- | --- |
 | `Prepare(EnginePrepareOptions)` | Once per run | `EnginePrepareResult<TWorkerData>`: `Workers` for at most `MaxWorkers` (each a JSON value, in `Launch.LaunchAsync` as in a test run) and an optional `Dispose` |
 | `Start(EngineStartOptions<TWorkerData>)` | Once per worker or launch, with its own `Worker` entry | An `EngineWorker` |
-| `EngineWorker.Open(EngineOpenOptions)` | Once per test context, and again for `context.CreateAsync()` | An `EngineSessionHandle` |
+| `EngineWorker.Open(EngineOpenOptions)` | Once per test context, and again for each context a test's `LaunchAsync` opens | An `EngineSessionHandle` |
 
 `EngineDisposeOptions` has `Signal`, `Timeout` (the cleanup budget left when the dispose starts), and `ReuseSignal`: while it is not canceled, keep the lease for the replacement worker. It cancels when the run revokes the permission, so watch it until the dispose settles. `EngineOpenOptions` carries `OnEvent`, `Traced`, `BasicAuth` (the resolved `app.basicAuth`, which `EngineAppInfo` no longer carries), `Signal`, and `Overrides`.
 

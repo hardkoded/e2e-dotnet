@@ -211,37 +211,11 @@ public Task CloseAsync()
 ```
 
 
-Closes a context [CreateAsync(ContextOptions)](#E2E_Context_CreateAsync_E2E_ContextOptions_) made, and cancels the calls still running on it. Idempotent. On a context
-`launch()` opened it closes only that context; the worker ends with the last one open. The test's own context closes
-with the test, and throws here. Upstream's `context.close()`.
+Closes a context `launch()` opened, a test's or [Launch](/api/E2E/Launch/)'s, and cancels the calls still running on it. Idempotent. It closes only
+that context; a [Launch](/api/E2E/Launch/) worker ends with the last one open. The test's own context closes with the test, and throws here.
+Upstream's `context.dispose()`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Context_CreateAsync_"></a>
-<a id="E2E_Context_CreateAsync_E2E_ContextOptions_"></a>
-
-### CreateAsync(ContextOptions)
-
-
-```csharp
-public Task<Context> CreateAsync(ContextOptions options)
-```
-
-
-Makes another context of the test's target, on a fresh handle of its engine: its steps are in the test's record under its name, its video is among the
-test's artifacts, and it closes with the test or through its own [CloseAsync()](#E2E_Context_CloseAsync). Called on a made context, it makes a sibling of the test's own.
-With [Session](/api/E2E/ContextOptions/#E2E_ContextOptions_Session) it starts from a saved session the test lists ([E2ESessionsAttribute](/api/E2E/E2ESessionsAttribute/)); with
-[Storage](/api/E2E/ContextOptions/#E2E_ContextOptions_Storage) from those bytes, restored when it opens, and [Signal](/api/E2E/ContextOptions/#E2E_ContextOptions_Signal) cancels its opening and
-every operation on it. Rejects with
-`UNSUPPORTED_CAPABILITY` where nothing would own the context, such as an engine that hosts one context. Upstream's `context.create()`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `options` | [ContextOptions](/api/E2E/ContextOptions/) | The context's [Name](/api/E2E/ContextOptions/#E2E_ContextOptions_Name), and the saved [Session](/api/E2E/ContextOptions/#E2E_ContextOptions_Session) or [Storage](/api/E2E/ContextOptions/#E2E_ContextOptions_Storage) it starts from, and the [Signal](/api/E2E/ContextOptions/#E2E_ContextOptions_Signal) that cancels it. |
-
-**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Context_DisposeAsync_"></a>
 <a id="E2E_Context_DisposeAsync"></a>

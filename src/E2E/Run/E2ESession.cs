@@ -139,6 +139,40 @@ public sealed class E2ESession : IAsyncDisposable
 
     public TestContext Context { get; }
 
+    private TestLaunch? _testLaunch;
+
+    /// <summary>
+    /// The <c>launch</c> fixture: opens another client of the test's target, or of another configured one, on a fresh handle of its engine. Its
+    /// steps are in the test's record under its name, its video is among the test's artifacts, and it closes with the test or through its own
+    /// <see cref="E2E.Context.CloseAsync"/>. With <see cref="TestLaunchOptions.Session"/> it starts from a saved session the test lists
+    /// (<see cref="E2ESessionsAttribute"/>); with <see cref="TestLaunchOptions.Storage"/> from those bytes. Rejects with
+    /// <c>UNSUPPORTED_CAPABILITY</c> outside a running test, or on an engine that hosts one context. Upstream's <c>launch()</c>
+    /// (<c>createLaunch</c>, <c>run/test-launch.ts</c>).
+    /// </summary>
+    /// <param name="options">The context's name, and what it starts from.</param>
+    public Task<Context> LaunchAsync(TestLaunchOptions options)
+    {
+        if (_testLaunch is not { } launch)
+        {
+            return Task.FromException<Context>(
+                new ConfigurationException("UNSUPPORTED_CAPABILITY", "launch() needs a running test")
+            );
+        }
+
+        // The running phase's budget, a teardown's own included (upstream's `environment.budget`).
+        if (
+            _budget.Token.IsCancellationRequested
+            || _budget.Deadline is { } deadline && deadline.Expired(Clock.GetUtcNow())
+        )
+        {
+            return Task.FromException<Context>(
+                new InfrastructureException("CANCELLED", "launch() called after the test phase ended")
+            );
+        }
+
+        return launch.LaunchAsync(options);
+    }
+
     /// <summary>The engine session, for a host that drives the app without a test body.</summary>
     internal IEngineSession Engine =>
         _launched.Engine
@@ -1326,35 +1360,32 @@ public sealed class E2ESession : IAsyncDisposable
                         }
 
                         // The contexts the test makes beside its own are opened on its worker, as seats of these guests.
-                        context.Context!.Owner = new ContextOwner(
-                            new MadeContexts(
-                                options,
-                                new ContextHosting(
-                                    guests.Offer,
-                                    options.Sessions?.Listed ?? [],
-                                    engineSessions,
-                                    env,
-                                    (key, placed, destination, overrides) =>
-                                        session._contextRecordings?.Cache(
-                                            key,
-                                            placed,
-                                            destination is not null ? destination.ReplayTarget?.Invoke(overrides)
-                                                : overrides is null || options.ReplayAppIdentityOf is not { } replay
-                                                    ? null
-                                                : new CacheTargetIdentity(
-                                                    scope.TargetName,
-                                                    scope.EnginePlatform,
-                                                    scope.EngineName,
-                                                    replay(overrides)
-                                                )
-                                        ),
-                                    options.ResolveTarget,
-                                    options.ReserveHost,
-                                    options.RunEnvironment ?? env,
-                                    softFailures
-                                ),
-                                () => session._failOnAppError
-                            )
+                        session._testLaunch = new TestLaunch(
+                            options,
+                            new TestLaunchHosting(
+                                guests.Offer,
+                                options.Sessions?.Listed ?? [],
+                                engineSessions,
+                                env,
+                                (key, placed, destination, overrides) =>
+                                    session._contextRecordings?.Cache(
+                                        key,
+                                        placed,
+                                        destination is not null ? destination.ReplayTarget?.Invoke(overrides)
+                                            : overrides is null || options.ReplayAppIdentityOf is not { } replay ? null
+                                            : new CacheTargetIdentity(
+                                                scope.TargetName,
+                                                scope.EnginePlatform,
+                                                scope.EngineName,
+                                                replay(overrides)
+                                            )
+                                    ),
+                                options.ResolveTarget,
+                                options.ReserveHost,
+                                options.RunEnvironment ?? env,
+                                softFailures
+                            ),
+                            () => session._failOnAppError
                         );
                     }
 
@@ -3569,7 +3600,7 @@ internal sealed record CancelsOnClose(Func<E2EException> Closed, Func<string, E2
 /// <summary>How to open one <see cref="E2ESession"/>. Retries set <see cref="Attempt"/> above 1 so the cache records but does not replay, except under <see cref="CacheStrict"/>, where every attempt replays.</summary>
 internal sealed record E2ESessionOptions
 {
-    // A record for `with`, which a context <c>context.create()</c> makes derives its options from the test's by. What it holds (a registry of secrets, a
+    // A record for `with`, which a context <c>launch()</c> makes derives its options from the test's by. What it holds (a registry of secrets, a
     // config) is never printed.
     private bool PrintMembers(System.Text.StringBuilder builder) => false;
 
@@ -3684,7 +3715,7 @@ internal sealed record E2ESessionOptions
     internal bool FailOnAppErrorFromTest { get; init; }
 
     /// <summary>
-    /// Whether the session takes in the contexts its test makes beside it with <see cref="Context.CreateAsync"/> (<see cref="AttemptGuestSessions"/>), and
+    /// Whether the session takes in the contexts its test makes beside it with <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/> (<see cref="AttemptGuestSessions"/>), and
     /// is published (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a standalone one does not. Upstream's <c>guests</c> of
     /// the attempt <c>execute.ts</c> publishes.
     /// </summary>
@@ -3838,7 +3869,7 @@ internal sealed record E2ESessionOptions
     internal int Repeat { get; init; }
 
     /// <summary>
-    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// Resolves a configured target a context <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/> opens on with <see cref="TestLaunchOptions.Target"/> (.NET-only:
     /// upstream's config holds each target's engine; a session receives them from the fixture or run).
     /// </summary>
     internal Func<string, SessionTargetRuntime?>? ResolveTarget { get; init; }

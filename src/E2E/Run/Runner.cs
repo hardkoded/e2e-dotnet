@@ -2636,6 +2636,7 @@ internal static partial class Runner
                 : session is not null && name == "app" ? session.App
                 : session is not null && name == "screen" ? session.Screen
                 : session is not null && name == "context" ? session.Context.Context
+                : session is not null && name == "launch" ? (Func<TestLaunchOptions, Task<Context>>)session.LaunchAsync
                 : session is not null && name == "request" ? session.Request
                 : attemptless.NeedsAttempt(name)
                     ? throw new ConfigurationException(

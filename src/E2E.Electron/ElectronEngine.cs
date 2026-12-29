@@ -29,7 +29,7 @@ public static class ElectronEngine
     /// <summary>
     /// Creates one Electron engine. A test launches the app with <c>app.open()</c>, on an empty user-data directory of its context's own;
     /// <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data, and every context ends with its app quit.
-    /// Each <c>context.create()</c> opens another app process on a user-data directory of its own. Its windows are the screens of a context, which the
+    /// Each <c>launch()</c> opens another app process on a user-data directory of its own. Its windows are the screens of a context, which the
     /// agent and a screen's <c>activate()</c> switch between: <c>screen</c> stays on the first, whichever one is active. Upstream's <c>electron()</c>.
     /// </summary>
     /// <param name="options">The engine's options.</param>
