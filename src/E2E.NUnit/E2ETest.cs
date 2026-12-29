@@ -644,6 +644,11 @@ public abstract partial class E2ETest : E2EFixture
     internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
         testMethod is System.Reflection.MethodInfo method ? E2E.Internal.Source.OfMethod(method) : null;
 
+    internal override IReadOnlyList<Type> CloseGenericSetup(Type definition) => RunSelection.CloseGeneric(definition);
+
+    internal override string? SetupClassTitle(Type fixture) =>
+        (fixture.IsGenericType ? RunSelection.FixtureNameOf(fixture) : null) ?? fixture.FullName;
+
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
     internal override bool InSerialGroup => IsSerial;

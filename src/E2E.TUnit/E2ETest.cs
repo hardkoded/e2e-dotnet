@@ -282,6 +282,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
         RunSelection.SourceOf(testMethod);
 
+    internal override IReadOnlyList<Type> CloseGenericSetup(Type definition) => RunSelection.CloseGeneric(definition);
+
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
     internal override bool InSerialGroup => IsSerial;
