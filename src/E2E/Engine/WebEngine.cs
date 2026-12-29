@@ -3017,12 +3017,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>
         /// Resolves a locator against the page as it is now, in the engine: it projects the expression onto a Playwright locator over the
-        /// selector engines (<see cref="WebLocators.ProjectExpression"/>) and reads every match, fully (upstream's <c>locate</c> in
+        /// selector engines (<see cref="WebLocators.ProjectExpression(IPage, LocatorExpression, ProjectionOptions)"/>) and reads every match, fully (upstream's <c>locate</c> in
         /// <c>surface.ts</c>). Each match is read by the <c>e2e-read</c> engine in the task that finds it (<see cref="ReadSelector"/>), so a
         /// page that replaces it a frame later cannot detach it before the read. On Chromium that engine runs in the engine world
         /// (<see cref="PageWorld.UsesEngineWorld(IPage)"/>), past getters the page defines. Elsewhere it runs in the page's main world, so where
         /// <see cref="ReadSelector.ReadsOffPage"/> allows it, Playwright matches in its utility world instead and the <c>e2e-collect</c> engine
-        /// reads each match there in the same task, unless the document has a closed shadow root out of that world's reach. A
+        /// reads each match there in the same task (inside frame nodes too), unless the document has a closed shadow root out of that world's reach. A
         /// <c>displayValue</c> query
         /// is filtered here by the value each element reported, so no per-node calls are needed; any <c>first</c>/<c>last</c>/<c>nth</c>
         /// on such a query then selects among those matches, and a filter placed after a position is checked on the selected element. A
@@ -3111,14 +3111,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // In the engine world (Chromium) `e2e-read` is a utility-world engine too, so it reads past the page's getters in the query
                 // itself. Elsewhere it runs in the page's main world, so a match made away from that world is read by `e2e-collect`.
                 var readApart = !engineWorld && (nativeState || offPage);
-                var projected = WebLocators.ProjectExpression(
-                    Page,
-                    readApart ? ReadSelector.WithoutLastCapture(expression) : expression,
-                    new ProjectionOptions(_testIdAttribute, frame.Hidden, expression.IncludeHidden)
-                    {
-                        OffPage = offPage,
-                    }
-                );
+                var matching = readApart ? ReadSelector.WithoutLastCapture(expression) : expression;
+                var projection = new ProjectionOptions(_testIdAttribute, frame.Hidden, expression.IncludeHidden)
+                {
+                    OffPage = offPage,
+                };
+                var projected = WebLocators.ProjectExpression(Page, matching, projection);
                 // Unless it is read apart, every match is read by the `e2e-read` selector engine in the task that finds it, so a page that replaces
                 // it a frame later cannot detach it before the read. A predicate-filtered match is one element among many candidates (every input with a
                 // value, every control the label engine kept). Re-resolving it by position at action time would act on a neighbor whenever
@@ -3175,15 +3173,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     var token = Guid.NewGuid().ToString();
                     var take = ReadSelector.Collect(token, _testIdAttribute, take: true);
-                    // Handles are needed where a predicate or a probe picks among the matches. In a frame they are taken too: a
-                    // text read waits for a frame that is not there, and the handles' own frame is where their reads are. Otherwise
-                    // one call both matches and reads, and the matches are acted on through the locator.
+                    // In frame nodes, the query is made in the innermost frame as resolved above: a text read on a frame locator chain
+                    // waits for a frame that is not there, while one on a detached frame fails at once.
+                    var document = frame.InFrame ? frame.Frame : null;
+                    var query = document is null
+                        ? projected
+                        : WebLocators.ProjectExpression(
+                            document,
+                            WebLocators.WithoutFrameScopes(matching, selectors: true),
+                            projection
+                        );
+                    // Handles are needed where a predicate or a probe picks among the matches. A selector that enters a frame itself
+                    // takes them too, since its text read would wait for that frame. Otherwise one call both matches and reads, and
+                    // the matches are acted on through the locator.
                     var pinned =
                         observed is not null
                         || projected is not { DisplayValue: null, Name: null }
-                        || frame.InFrame
-                        || ObservedFrame.CompiledSelector(projected.Locator)?.Contains("enter-frame") != false;
-                    reading = projected.Locator.Locator(ReadSelector.Collect(token, _testIdAttribute, keep: pinned));
+                        || (frame.InFrame && document is null)
+                        || ObservedFrame.CompiledSelector(query.Locator)?.Contains("enter-frame") != false;
+                    reading = (pinned ? projected : query).Locator.Locator(
+                        ReadSelector.Collect(token, _testIdAttribute, keep: pinned)
+                    );
                     if (pinned)
                     {
                         handles = await MatchAsync().ConfigureAwait(false);
@@ -3194,14 +3204,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     if (handles is not { Count: 0 })
                     {
                         var carrier =
-                            handles is null ? reading.Or(Page.Locator(take))
+                            handles is null ? reading.Or(document?.Locator(take) ?? Page.Locator(take))
                             : await budget.WithinAsync(PageWorld.OwnerFrameAsync(handles[0])).ConfigureAwait(false)
                                 is { } owner
                                 ? owner.Locator(take)
                             : Page.Locator(take);
-                        var text = await budget
-                            .WithinAsync(carrier.TextContentAsync(new() { Timeout = budget.PlaywrightTimeout }))
-                            .ConfigureAwait(false);
+                        string? text;
+                        try
+                        {
+                            text = await budget
+                                .WithinAsync(carrier.TextContentAsync(new() { Timeout = budget.PlaywrightTimeout }))
+                                .ConfigureAwait(false);
+                        }
+                        catch (PlaywrightException) when (handles is null && document is { IsDetached: true })
+                        {
+                            // The frame went between its resolution and the read: resolve it again.
+                            return await LocateNowAsync(expression, budget, cancellationToken, observed, inUtilityWorld)
+                                .ConfigureAwait(false);
+                        }
+
                         using var collected = System.Text.Json.JsonDocument.Parse(text!);
                         bridged = collected.RootElement.GetProperty("bridged").GetBoolean();
                         json = collected.RootElement.GetProperty("reads").Clone();
