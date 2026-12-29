@@ -23,7 +23,7 @@ Base class for an NUnit test that drives the app. Setup starts one engine
 session. Teardown commits the replay cache from the NUnit result: a pass
 or a skip records verified acts, a failure evicts the unverified ones it
 recorded or replayed, and a cancelled test leaves the cache alone. The first
-attempt can replay. `[Retry]` attempts run live and still record. Each
+attempt can replay. `[Retry]` attempts call the model and still record. Each
 `[Repeat]` iteration is a first attempt. A check in a derived [TearDown]
 after a failure verifies nothing.
 Each `Expect.Soft` failure is recorded on the NUnit result, as inside

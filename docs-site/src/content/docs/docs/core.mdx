@@ -140,7 +140,7 @@ else
 record Order(int Total);
 ```
 
-An `Agents` entry is an `AgentOptions`: a model instance (from `AgentConfig.CreateModel()` for a model id and provider), judge, or executor on the entry. Its `Tools` take `AgentTool` values only: a tool factory in an entry is `INVALID_CONFIG`, since a program starts no services. There is no default model: a built-in agent can replay recordings without a model, while a live call without a model fails with `MODEL_UNAVAILABLE` unless the entry's executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call names another agent with the `Agent` option.
+An `Agents` entry is an `AgentOptions`: a model instance (from `AgentConfig.CreateModel()` for a model id and provider), judge, or executor on the entry. Its `Tools` take `AgentTool` values only: a tool factory in an entry is `INVALID_CONFIG`, since a program starts no services. There is no default model: a built-in agent can replay recordings without a model, while a call that needs a model fails with `MODEL_UNAVAILABLE` when the entry sets none, unless the entry's executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call names another agent with the `Agent` option.
 
 ### Replay recorded steps
 

@@ -57,8 +57,8 @@ public sealed class BillingTests : E2ETest
 ## Attributes
 
 - `[Test]` marks a test; `[TestCase]` rows work too.
-- `[Retry(n)]`: the first attempt can replay the cache; later attempts run
-  live and still record. Each `[Repeat]` iteration is a first attempt, and
+- `[Retry(n)]`: the first attempt can replay the cache; later attempts call
+  the model and still record. Each `[Repeat]` iteration is a first attempt, and
   `report.json` and the run events carry its repeat number.
 - `[Category("RealModel")]` marks a test that calls a real model, so CI can
   skip it.

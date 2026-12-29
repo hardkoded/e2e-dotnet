@@ -27,8 +27,8 @@ public interface IStepExecutor
 
     /// <summary>
     /// How the executor takes part in the step cache. Upstream's <c>cache</c>. <see cref="ExecutorCache.Off"/> never replays a cached
-    /// recording for the executor's steps and records none, so every step reaches it. Under <c>cache.strict</c> its <c>act</c> steps fail with
-    /// <c>REPLAY_MISSING</c> instead: strict runs no step live.
+    /// recording for the executor's steps and records none, so every step reaches <see cref="IStepExecutor.RunStepAsync"/>. Under <c>cache.strict</c> its
+    /// <c>act</c> steps fail with <c>REPLAY_MISSING</c> instead of reaching it.
     /// </summary>
     ExecutorCache Cache => ExecutorCache.Inherit;
 

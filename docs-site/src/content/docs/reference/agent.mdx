@@ -5,7 +5,7 @@ description: "How agent instructions, point tools, OnAction and OnBeforeAction h
 
 Details moved out of the agent skill. [Caching](/features/caching/) and [Observation limits](/features/agent-budgets/) cover the budgets and the replay cache.
 
-The built-in agent can replay recorded `ActAsync` steps without a model. The first call that needs a live model stops the run with `MODEL_UNAVAILABLE` (exit 2) if none is configured. With caching off, the check runs when the agent is selected.
+The built-in agent can replay recorded `ActAsync` steps without a model. The first call that needs a model stops the run with `MODEL_UNAVAILABLE` (exit 2) if none is configured. With caching off, the check runs when the agent is selected.
 
 ## Instructions and vision
 
@@ -204,7 +204,7 @@ reminder name and a fixed frequency, `Saved Daily` could refer to either one.
 
 Re-record older steps that used `Values.Unique`. Steps that copy inputs, use
 the keyboard fallback, press Enter, navigate, upload, check a box, tap more
-than once, or call project tools run live. These steps and ambiguous targets
+than once, or call project tools can't replay and call the model on every run. These steps and ambiguous targets
 fail under `cache.strict` even after re-recording. `Cache.NotRecorded` reads
 `param-collision`, and the step detail says why.
 
@@ -285,13 +285,13 @@ then leaves only `complete_step` so it writes its verdict.
   checks that prove the step worked. While recording, the model is asked to
   read the result of its last action before calling `complete_step`, and to
   write `verify` from that result; a verdict sent in the same turn as its last
-  action can pass live but cannot supply replay checks. Every check must pass,
+  action can pass the step but cannot supply replay checks. Every check must pass,
   at least one must be new since the step reached the final screen, and no
   unexpected alert may have appeared. A step with no valid checks, or whose
-  checks don't prove its last action, records nothing and runs live every run.
+  checks don't prove its last action, records nothing and calls the model on every run.
   If the engine couldn't confirm an action took effect, the step also stays
   uncached. A `gap` (a mutating project tool, or a typed value the agent read
-  off the screen) is replayed up to the gap, then runs live. A `truncated`
+  off the screen) is replayed up to the gap, then handed to the agent. A `truncated`
   recording (over 50 actions, a typed value over 4,096 characters or holding a
   registered secret, a control with no usable description, or a container
   label over 300 characters or holding a learned secret) never replays, and
@@ -320,9 +320,9 @@ then leaves only `complete_step` so it writes its verdict.
 - While you fix a test, keep the cache on so confirmed goals replay (topic
   `debugging`, "Rerunning a test while you fix it"). Use `"cache": { "mode":
   "off" }` to rule out a stale replay (topic `debugging`, "Tools") and for
-  one live run once the test passes.
+  one run with no cache once the test passes.
 - Only the first attempt replays, except under `cache.strict`, where a retry
-  replays too. Otherwise a `[Retry]` attempt runs live and still records.
+  replays too. Otherwise a `[Retry]` attempt calls the model and still records.
 - Commit `.e2e/cache/` to share replays with CI and teammates.
   `cache.strict` in CI means `ActAsync` never calls a model: a recording whose
   checks hold replays, and one that no longer replays (its checks fail, its

@@ -237,7 +237,7 @@ the `ActAsync` calls that finished before the check started when a later
 step fails, across all clients in the test (await concurrent actions before
 the final check). `Expect.Poll` and a plain-value check confirm nothing, so
 end with a locator check too. When the test fails, every goal after the last
-passing confirmation runs live again on the next run: the arrange block's
+passing confirmation calls the model again on the next run: the arrange block's
 closing wait keeps the setup goals cached while you fix the act or the
 assertions.
 

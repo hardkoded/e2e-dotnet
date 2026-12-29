@@ -164,7 +164,8 @@ To keep a read-only tool replayable:
 
 - **Use stable inputs.** Pass values that stay the same across runs, such as
   text from the instruction or a plain param. Steps that mix
-  [fresh inputs](/reference/agent/#fresh-inputs) with project tools run live.
+  [fresh inputs](/reference/agent/#fresh-inputs) with project tools aren't
+  cached and call the model on every run.
   The input must be JSON of at most 16 KB, with each string at most 4,096
   characters, and hold no value read from the screen, a screenshot, or the
   current date. Otherwise e2e records the call as a gap and stops recording

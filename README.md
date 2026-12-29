@@ -1,6 +1,6 @@
 # E2E for .NET
 
-Community [.NET](https://dotnet.microsoft.com) port of [e2e](https://github.com/e2e-inc/e2e), the agentic end-to-end testing framework for web, mobile, and desktop apps. Describe a goal in natural language, let an agent drive the app, then check the result with locators.
+Community [.NET](https://dotnet.microsoft.com) port of [e2e](https://github.com/e2e-inc/e2e), the agentic end-to-end testing framework for web, mobile, Electron, and desktop apps, plus HTTP APIs. Describe a goal in natural language, let an agent drive the app, then check the result with locators.
 
 ```csharp
 using E2E;
@@ -33,9 +33,9 @@ Docs and API reference: https://www.hardkoded.com/e2e-dotnet/
 A suite that gates a release must give the same result every time it runs on a commit. E2E for .NET can run that suite with no model call:
 
 - Tests written with exact locators and assertions need no model and no key.
-- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the `*.replay.yaml` recordings in `.e2e/cache/`; a scaffolded project lists `.e2e/cache/` in `.gitignore`, so remove that line or `git add -f` the recordings.
-- With `cache.strict` set, CI replays committed recordings with no model call, and `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails. Without `cache.strict`, a step that no longer matches falls back to the live agent, which calls the model. `E2E_NO_CACHE=1` turns the cache off for that run, even over a config that sets `cache.strict`, so steps run live and call the model.
-- `Expect.That(locator)` calls no model. With the built-in agent, `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync` call the model on every run.
+- A passing `Agent.ActAsync` step with valid replay checks saves its actions and checks as reviewable YAML files in `.e2e/cache/`; a scaffolded project lists `.e2e/cache/` in `.gitignore`, so remove that line or `git add -f` the recordings. Commit them and CI replays them with no model call.
+- With `cache.strict` set, CI replays committed recordings with no model call, and `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails. Without `cache.strict`, a step that no longer matches falls back to the agent, which calls the model. `E2E_NO_CACHE=1` turns the cache off for that run, even over a config that sets `cache.strict`, so steps call the model.
+- `Expect.That(locator)` calls no model. With the built-in agent, `Agent.AssertAsync` can reuse recorded checks when the screen hasn't changed and calls the model on misses; `Agent.WaitForAsync` and `Agent.ExtractAsync` call the model on every run.
 
 See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/caching/) for what replays and when.
 
@@ -82,6 +82,8 @@ See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/cac
 
 4. **Write a test and run it.** Derive from `E2ETest` as in the example above, then run `dotnet test`. On a TUnit project with .NET 10 or later, run `dotnet run` instead, or opt into Microsoft.Testing.Platform in `global.json`. The first web run downloads Chromium, so it needs network access; later runs reuse it. Set `E2E_HEADLESS=0` to watch the browser. Check your setup with `e2e doctor`.
 
+To explore an app toward a goal without writing a test file first, run `e2e explore` (see [Explore and bug bash](https://www.hardkoded.com/e2e-dotnet/docs/explore/)).
+
 The [Quickstart](https://www.hardkoded.com/e2e-dotnet/get-started/) has a complete walkthrough, and each platform page ends with a test you can run: [Web](https://www.hardkoded.com/e2e-dotnet/get-started/web/), [Mobile](https://www.hardkoded.com/e2e-dotnet/get-started/mobile/), [.NET MAUI](https://www.hardkoded.com/e2e-dotnet/get-started/maui/), [Windows](https://www.hardkoded.com/e2e-dotnet/get-started/windows/), [macOS](https://www.hardkoded.com/e2e-dotnet/get-started/macos/), and [Electron](https://www.hardkoded.com/e2e-dotnet/get-started/electron/).
 
 ## Coding agents (MCP)
@@ -100,7 +102,7 @@ claude mcp add e2e -- e2e mcp
 }
 ```
 
-See the [coding agents guide](https://www.hardkoded.com/e2e-dotnet/coding-agents/) for setup and every tool. Three skills build on it:
+See the [coding agents guide](https://www.hardkoded.com/e2e-dotnet/coding-agents/) for setup and every tool. Prefer a CLI without MCP? `e2e session` drives the same live sessions from the terminal. Three skills build on it:
 
 - `create-verification-skill` writes a project-local verification skill for your app: how to start it, a smoke test, and how to prove each feature.
 - `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium, Cypress, Detox, Espresso, Maestro, or TesterArmy suite to E2E one slice at a time.
@@ -139,12 +141,12 @@ The sample's agent test uses `claude-sonnet-5.5` on a GitHub Copilot plan and is
 | `E2E.Mobile.DevFlow` | .NET MAUI apps through the MAUI DevFlow agent (preview) |
 | `E2E.Desktop`, `E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, `E2E.Desktop.TUnit` | `DesktopEngine` and `DesktopTest` for native macOS and Windows apps |
 | `E2E.WinApp`, `E2E.WinApp.NUnit`, `E2E.WinApp.XUnit.V3`, `E2E.WinApp.TUnit` | `WinAppEngine` and `WinAppTest` for Windows apps through UI Automation |
-| `E2E.Electron`, `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, `E2E.Electron.TUnit` | `ElectronEngine` and `ElectronTest` for Electron apps (experimental) |
-| `E2E.Cli` | The `e2e` .NET tool: `init`, `login`, `models`, `doctor`, `explore`, `mcp`, `install`, `cache`, and `guide` |
+| `E2E.Electron`, `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, `E2E.Electron.TUnit` | `ElectronEngine` and `ElectronTest` for Electron apps (experimental): launches an Electron app and drives its windows over CDP |
+| `E2E.Cli` | The `e2e` .NET tool: `init`, `login`, `models`, `doctor`, `explore`, `mcp`, `session`, `install`, `cache`, and `guide` |
 | `E2E.Kernel`, `E2E.TestMu`, `E2E.Revyl` | Hosted browsers for `WebEngineOptions.Browser` |
 | `E2E.TestMu.Mobile`, `E2E.BrowserStack`, `E2E.Revyl.Mobile`, `E2E.Limrun`, `E2E.Argent.Mobile`, `E2E.Expo` | Hosted iOS simulators, Android emulators, and real devices for `MobileOptions.Provider` |
 | `E2E.GitHub` | Posts the run as a pull request comment |
-| `E2E.Acp` | Runs agent steps on Claude Code, Codex, or another coding agent over the Agent Client Protocol |
+| `E2E.Acp` | Runs agent steps and `e2e explore` on Claude Code, Codex, or another coding agent over the Agent Client Protocol |
 | `E2E.Decision` | Decision-model executors and the decision test filter |
 
 The mapping from upstream JavaScript packages to these .NET packages, and every deliberate difference, is in [COMPATIBILITY.md](https://www.hardkoded.com/e2e-dotnet/compatibility/).

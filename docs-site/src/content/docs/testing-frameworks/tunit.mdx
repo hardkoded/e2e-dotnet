@@ -162,7 +162,7 @@ TUnit includes the TRX reporter, so `dotnet test --report-trx --report-trx-filen
 
 - `[Test]` marks a test. `[Arguments]` and data sources give rows.
 - The default cache title is the class and method name with every argument in full, so each row keeps its own replay. Override `CacheTitle(TestContext)` to change it.
-- `[Retry]`: the first attempt can replay. Later attempts run live and still record.
+- `[Retry]`: the first attempt can replay. Later attempts call the model and still record.
 - `[Repeat]`: runs the test again for each extra repeat, as TUnit does, and `report.json` and the run events carry each run's repeat number.
 - `Skip.Test(reason)` skips a test from inside its body.
 - `Fixme(condition, reason)` on `E2ETest` (upstream's `test.fixme(condition, reason)`) skips the running test from its body, ending the method with `Skip.Test`: the report's skip has the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank; a false condition skips nothing; a call from an `[E2ESetup]` test fails the setup test with "Fixme() cannot skip a setup test" (the report code is `INVALID_ARGUMENT`), and one outside a test throws `InvalidOperationException` where upstream collects a `COLLECTION_ERROR`.
