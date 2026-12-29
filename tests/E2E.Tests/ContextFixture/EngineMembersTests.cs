@@ -32,22 +32,22 @@ public sealed class EngineMembersTests
     [Fact]
     public async Task Bounds_an_open_even_if_the_handle_ignores_its_signal()
     {
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "reader",
-                Version = "1.0.0",
-                Platform = "reader",
-                Observe = (_, _) =>
-                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
-                Session = new EngineSessionSpec { OpenApp = (_, _) => new TaskCompletionSource().Task },
-            }
+        var engine = TestEngines.Of(
+            "reader",
+            () =>
+                new EngineSessionHandle
+                {
+                    Observe = (_, _) =>
+                        Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                    OpenApp = (_, _) => new TaskCompletionSource().Task,
+                },
+            platform: "reader",
+            version: "1.0.0"
         );
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 TestTitle = "engine members",
                 CacheEnabled = false,
             }

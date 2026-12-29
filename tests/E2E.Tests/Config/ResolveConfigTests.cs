@@ -67,15 +67,13 @@ public sealed class ResolveConfigTests
         );
         Assert.Equal("INVALID_CONFIG", target.Code);
         Assert.Contains("targets[0].failOnAppError must be a boolean", target.Message, StringComparison.Ordinal);
-        var addedEngine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "added-engine",
-                Version = "1.0.0",
-                Platform = "web",
-            }
-        );
+        var addedEngine = new Engine<object>
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "added-engine",
+            Version = "1.0.0",
+            Platform = "web",
+        };
         Assert.True(
             E2EConfig
                 .Parse("""{ "failOnAppError": true }""", Root, Env())
@@ -316,15 +314,13 @@ public sealed class ResolveConfigTests
     [Fact]
     public void Partial_Takes_the_platform_the_engine_declares_and_the_name_follows()
     {
-        var ios = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake-ios",
-                Version = "1.0.0",
-                Platform = "ios",
-            }
-        );
+        var ios = new Engine<object>
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "fake-ios",
+            Version = "1.0.0",
+            Platform = "ios",
+        };
         var target = ResolvedConfig
             .Resolve(E2EConfig.Parse("{}", Root, Env()).WithTarget("phone", ios))
             .Targets.Single(item => item.Name == "phone");
@@ -980,7 +976,7 @@ public sealed class ResolveConfigTests
         );
         void Check(string name)
         {
-            var held = config.WithTarget("web", new SecretHoldingEngine(Secret.Create(name, "synthetic-value")).Handle);
+            var held = config.WithTarget("web", new SecretHoldingEngine(Secret.Create(name, "synthetic-value")).Engine);
             ResolvedConfig.Resolve(held);
             HostTestFilters.Resolve(held, []);
         }
@@ -1091,12 +1087,12 @@ public sealed class ResolveConfigTests
     public void A_target_engine_enters_the_config_digest_and_the_run_uses_it()
     {
         var plain = E2EConfig.Parse("{}", Root, Env());
-        var handle = new SecretHoldingEngine(Secret.Create("stagingPassword", "synthetic-value")).Handle;
+        var engine = new SecretHoldingEngine(Secret.Create("stagingPassword", "synthetic-value")).Engine;
         var held = E2EConfig
             .Parse("""{ "secrets": { "stagingPassword": "staging-pass" } }""", Root, Env())
-            .WithTarget("web", handle);
+            .WithTarget("web", engine);
 
-        Assert.Same(handle, held.Target.EngineHandle);
+        Assert.Same(engine, held.Target.Engine);
         Assert.Equal("fake", ResolvedConfig.ResolveTarget(held.Target, Root).Engine?.Name);
         Assert.NotEqual(Digest(plain), Digest(held));
         Assert.Equal(Digest(held), HostTestFilters.Resolve(held, []).ConfigDigest);
@@ -1108,7 +1104,7 @@ public sealed class ResolveConfigTests
     {
         var config = E2EConfig
             .Parse("""{ "secrets": { "stagingPassword": "staging-pass" } }""", Root, Env())
-            .WithTarget("other", new SecretHoldingEngine(Secret.Create("stagingPasword", "synthetic-value")).Handle);
+            .WithTarget("other", new SecretHoldingEngine(Secret.Create("stagingPasword", "synthetic-value")).Engine);
         var error = Assert.Throws<ConfigurationException>(() =>
             HostTestFilters.Resolve(config, [], target: config.Targets[0])
         );
@@ -1652,7 +1648,7 @@ public sealed class ResolveConfigTests
 
     /// <summary>
     /// Partial: the port's target names its platform (the field is required), so a named target cannot inherit its engine's; the test checks that the
-    /// engine's declared platform enters the digest, the target's own held constant. The engine is set in code on <see cref="TargetConfig.EngineHandle"/> (#1339).
+    /// engine's declared platform enters the digest, the target's own held constant. The engine is set in code on <see cref="TargetConfig.Engine"/> (#1339).
     /// </summary>
     [Fact]
     public void Partial_Digests_the_platform_an_engine_declares_which_a_named_target_inherits()
@@ -1668,7 +1664,7 @@ public sealed class ResolveConfigTests
                                 Name = "app",
                                 Platform = "web",
                                 App = new AppConfig(),
-                                EngineHandle = new SecretHoldingEngine(platform: platform).Handle,
+                                Engine = new SecretHoldingEngine(platform: platform).Engine,
                             }
                         )
                 )
@@ -1697,7 +1693,7 @@ public sealed class ResolveConfigTests
         Assert.NotEqual(a, c);
     }
 
-    /// <summary>The engine is set in code on <see cref="TargetConfig.EngineHandle"/> (#1339), holding the secret the way <c>defineEngine({ secrets })</c> does.</summary>
+    /// <summary>The engine is set in code on <see cref="TargetConfig.Engine"/> (#1339), holding the secret the way <c>defineEngine({ secrets })</c> does.</summary>
     [Fact]
     public void Keeps_an_engine_options_secret_out_of_the_config_digest()
     {
@@ -1712,7 +1708,7 @@ public sealed class ResolveConfigTests
                             Name = "web",
                             Platform = "web",
                             App = new AppConfig(),
-                            EngineHandle = new SecretHoldingEngine(Secret.Create("key", value)).Handle,
+                            Engine = new SecretHoldingEngine(Secret.Create("key", value)).Engine,
                         }
                     )
                 )
@@ -1886,17 +1882,15 @@ public sealed class ResolveConfigTests
 
     private sealed class SecretHoldingEngine(Secret? secret = null, string platform = "web")
     {
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
-                {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "0",
-                    Platform = platform,
-                    Secrets = secret is null ? null : [secret],
-                }
-            );
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine =>
+            new()
+            {
+                AppIdentity = (_, _) => "test-app",
+                Name = "fake",
+                Version = "0",
+                Platform = platform,
+                Secrets = secret is null ? null : [secret],
+            };
     }
 }

@@ -13,6 +13,37 @@ namespace E2E.Engine;
 /// </summary>
 public static class EngineResults
 {
+    /// <summary>
+    /// Why <paramref name="engine"/> is no engine, or null when it is one. Upstream's <c>engineProblem</c> (<c>engine/results.ts</c>), over the
+    /// members a C# definition can leave blank or null; the member types upstream checks are the compiler's here.
+    /// </summary>
+    internal static string? EngineProblem(IEngineDefinition engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        if (string.IsNullOrWhiteSpace(engine.Name))
+        {
+            return "engine: name must be a non-empty string";
+        }
+
+        var prefix = $"engine \"{engine.Name}\"";
+        if (string.IsNullOrWhiteSpace(engine.Version))
+        {
+            return $"{prefix}: version must be a non-empty string";
+        }
+
+        if (string.IsNullOrWhiteSpace(engine.Platform))
+        {
+            return $"{prefix}: platform must be a non-empty string";
+        }
+
+        return engine.AppIdentity is null
+            ? $"{prefix}: AppIdentity must be a function that returns the app's default identity"
+            : null;
+    }
+
+    /// <summary>Whether <paramref name="value"/> is an engine definition with no <see cref="EngineProblem"/>. Upstream's <c>isEngine</c>.</summary>
+    internal static bool IsEngine(object? value) => value is IEngineDefinition engine && EngineProblem(engine) is null;
+
     /// <summary>An ISO-8601 date and time with a zone, as <c>Date.prototype.toISOString</c> and most engines write it. Upstream's <c>ISO_TIME</c>.</summary>
     private static readonly Regex IsoTime = new(
         @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})\z",

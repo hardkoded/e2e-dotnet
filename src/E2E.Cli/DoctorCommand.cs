@@ -45,7 +45,7 @@ internal static class DoctorCommand
     /// <summary>
     /// Runs one check of the project. <paramref name="cwd"/> is the working directory (upstream's <c>process.cwd()</c>), the process's by
     /// default; <paramref name="createEngine"/> builds the engine of a target and <paramref name="env"/> is the environment (the process's
-    /// by default), both test seams. <paramref name="interactive"/> turns colors on, unless <c>NO_COLOR</c> is set.
+    /// by default), both test seams, as are <paramref name="createEngineHandle"/> and <paramref name="createEngineDefinition"/>. <paramref name="interactive"/> turns colors on, unless <c>NO_COLOR</c> is set.
     /// </summary>
     public static async Task<int> RunAsync(
         IEnumerable<string> args,
@@ -57,7 +57,8 @@ internal static class DoctorCommand
         Func<TargetConfig, bool, IEngine>? createEngine = null,
         IReadOnlyDictionary<string, string?>? env = null,
         Func<AgentConfig, bool, IAgentModel?>? createModel = null,
-        Func<TargetConfig, bool, EngineHandle?>? createEngineHandle = null
+        Func<TargetConfig, bool, EngineHandle?>? createEngineHandle = null,
+        Func<TargetConfig, bool, IEngineDefinition?>? createEngineDefinition = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -91,6 +92,7 @@ internal static class DoctorCommand
                     Notice = (target, line) => stderr.WriteLine(Format.Bounded("[" + target + "] " + line)),
                     CreateEngine = createEngine,
                     CreateEngineHandle = createEngineHandle,
+                    CreateEngineDefinition = createEngineDefinition,
                 },
                 cancellationToken
             )

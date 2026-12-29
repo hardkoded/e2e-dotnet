@@ -217,7 +217,7 @@ Run a test class against your engine. Check the lifecycle order, observations, a
 
 ## Engine contract 2
 
-Upstream's engine contract 2 is a clean break with no support for contract 1. An `Engine<TWorkerData>` holds only `Name`, `Version`, `Platform`, `Validate`, `Doctor`, `Prepare`, and an optional `Start` (plus the .NET members `Secrets`, `AppIdentity`, `ReplayProfile`, and `Sibling`). An engine without `Start` opens handles that declare nothing, for tests that drive no UI. There is no `SpiVersion`, `EngineCapabilities` set to declare, `Init`, `StartAttempt`, `SettleAttempt`, `EndAttempt`, `Finish`, `Isolation`, or `Workers` on it, and no `Env` hand-off to the worker's processes.
+Upstream's engine contract 2 is a clean break with no support for contract 1. An `Engine<TWorkerData>` holds only `Name`, `Version`, `Platform`, `Validate`, `Doctor`, `Prepare`, and an optional `Start` (plus the .NET members `Secrets`, `AppIdentity`, `ReplayProfile`, and `Sibling`). An engine without `Start` opens handles that declare nothing, for tests that drive no UI. Config load refuses an engine target whose `Name`, `Version`, or `Platform` is blank, or whose `AppIdentity` is null, with `INVALID_CONFIG`; `Launch.LaunchAsync` and `Launch.Prepare` refuse the same engine with `INVALID_ARGUMENT`. There is no `SpiVersion`, `EngineCapabilities` set to declare, `Init`, `StartAttempt`, `SettleAttempt`, `EndAttempt`, `Finish`, `Isolation`, or `Workers` on it, and no `Env` hand-off to the worker's processes.
 
 The lifecycle has three steps, each torn down with `Dispose(EngineDisposeOptions)`:
 

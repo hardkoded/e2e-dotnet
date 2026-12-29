@@ -19,25 +19,21 @@ public sealed class AStepOnTheTestBudgetTests
     }
 
     /// <summary>An engine whose <c>Extend</c> adds what <paramref name="members"/> builds with its step factory to the context.</summary>
-    private static EngineHandle Extended(Func<EngineStepFactory, object> members) =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
+    private static Engine<object> Extended(Func<EngineStepFactory, object> members) =>
+        TestEngines.Of("fake", () =>
+            new EngineSessionHandle
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "fake",
                 Observe = (_, _) =>
                     Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
                 Extend = (step, _) => new EngineExtension { Context = members(step) },
             }
         );
 
-    private static Task<E2ESession> RuntimeAsync(EngineHandle engine, TimeSpan? testTimeout = null) =>
+    private static Task<E2ESession> RuntimeAsync(Engine<object> engine, TimeSpan? testTimeout = null) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 TestTitle = "a step on the test budget",
                 CacheEnabled = false,
                 TestTimeout = testTimeout ?? E2EDefaults.TestTimeout,
@@ -50,7 +46,7 @@ public sealed class AStepOnTheTestBudgetTests
         where T : class => session.Context.Context!.Members<T>();
 
     /// <summary>An engine with one member, <c>gadget.testBudget</c>, a step whose <c>timeout</c> names the test budget.</summary>
-    private static EngineHandle TestBudgetEngine(List<TimeSpan> budgets) =>
+    private static Engine<object> TestBudgetEngine(List<TimeSpan> budgets) =>
         Extended(step =>
         {
             var testBudget = step.Step<object?>(

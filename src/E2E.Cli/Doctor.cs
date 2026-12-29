@@ -186,6 +186,12 @@ internal sealed class DoctorOptions
     public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
 
     /// <summary>
+    /// Builds the v2 engine of a target, given whether the run is headed. A definition it returns is checked as one a target declares is, and
+    /// no handle or <see cref="CreateEngine"/> is asked. Null asks no definition. .NET-only test seam: upstream's config holds the engine.
+    /// </summary>
+    public Func<TargetConfig, bool, IEngineDefinition?>? CreateEngineDefinition { get; init; }
+
+    /// <summary>
     /// A config value instead of a discovered file, for a host that builds one in code, as <c>ExploreOptions.RawConfig</c>: <see cref="Cwd"/>
     /// is the project root then, and <see cref="Config"/> is not read. A target that holds an <see cref="EngineHandle"/> runs that handle's
     /// <see cref="EngineHandle.Doctor"/>, as upstream's doctor runs the doctor of the engine the config holds.
@@ -447,7 +453,17 @@ internal static partial class Doctor
             try
             {
                 // An explicit CreateEngine stays ahead of every engine the target declares, as it was before handles could be built here.
-                definition = options.CreateEngine is null ? target.Engine : null;
+                if (options.CreateEngine is null)
+                {
+                    // A handle the target declares stays ahead of the definition factory, as it does of the handle factory.
+                    definition = target.Engine
+                        ?? (
+                            target.EngineHandle is null
+                                ? options.CreateEngineDefinition?.Invoke(target, options.Headed)
+                                : null
+                        );
+                }
+
                 held =
                     options.CreateEngine is null && definition is null
                         ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)

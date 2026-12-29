@@ -321,7 +321,7 @@ protected override IEngineDefinition? CreateEngineDefinition() => WebEngine.Crea
 });
 ```
 
-`CreateEngineDefinition()` takes any `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`; override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is. A web engine a fixture builds starts and ends with each attempt.
+A target engine, or one passed to `Launch.LaunchAsync` or `Launch.Prepare`, whose `Name`, `Version` or `Platform` is blank, or whose `AppIdentity` is null, is refused (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch). `CreateEngineDefinition()` takes any `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`; override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is. A web engine a fixture builds starts and ends with each attempt.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
 `Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
