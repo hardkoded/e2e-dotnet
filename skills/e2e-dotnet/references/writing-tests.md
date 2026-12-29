@@ -447,8 +447,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `attachShadow` (a raw selector still searches the light DOM and open roots
   only). A page that replaces or deletes the browser's own prototype getters
   before the in-page engine runs can still change the match. On Firefox and
-  WebKit a query whose matches change between its query and read falls back to
-  the page's main world, where such getters decide it.
+  WebKit a query is matched and read apart from the page's scripts, and falls
+  back to the page's main world, where such getters decide it, only for a closed
+  shadow root that world cannot search, or when the page takes a new document
+  while a locate that needs element handles (in a frame, `displayValue`, an
+  exact label) is reading.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than

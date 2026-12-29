@@ -3016,9 +3016,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <c>surface.ts</c>). Each match is read by the <c>e2e-read</c> engine in the task that finds it (<see cref="ReadSelector"/>), so a
         /// page that replaces it a frame later cannot detach it before the read. On Chromium that engine runs in the engine world
         /// (<see cref="PageWorld.UsesEngineWorld(IPage)"/>), past getters the page defines. Elsewhere it runs in the page's main world, so where
-        /// <see cref="ReadSelector.ReadsOffPage"/> allows it, Playwright matches in its utility world instead and the matches are read through
-        /// their handles, the reads standing only if the query then matches the same elements and the document has no closed shadow root out
-        /// of that world's reach. A <c>displayValue</c> query
+        /// <see cref="ReadSelector.ReadsOffPage"/> allows it, Playwright matches in its utility world instead and the <c>e2e-collect</c> engine
+        /// reads each match there in the same task, unless the document has a closed shadow root out of that world's reach. A
+        /// <c>displayValue</c> query
         /// is filtered here by the value each element reported, so no per-node calls are needed; any <c>first</c>/<c>last</c>/<c>nth</c>
         /// on such a query then selects among those matches, and a filter placed after a position is checked on the selected element. A
         /// <c>visible</c> query drops the candidates whose hidden state the same read reported before either of those, so a position is among
@@ -3096,7 +3096,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var frame = observed?.Frame
                     ?? await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
                 // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and outside
-                // the engine world its matches are read through their handles.
+                // the engine world `e2e-collect` reads its matches there.
                 var nativeState = ReadSelector.FiltersNativeState(expression);
                 // .NET-only: other expressions are matched there too, closed shadow roots included through the bridge, and read the same way.
                 var locateFrame = frame.Frame ?? Page.MainFrame;
@@ -3104,11 +3104,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     !nativeState && observed is null && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression));
                 var engineWorld = PageWorld.UsesEngineWorld(Page);
                 // In the engine world (Chromium) `e2e-read` is a utility-world engine too, so it reads past the page's getters in the query
-                // itself. Elsewhere it runs in the page's main world, so a match made away from that world is read by a second call.
+                // itself. Elsewhere it runs in the page's main world, so a match made away from that world is read by `e2e-collect`.
                 var readApart = !engineWorld && (nativeState || offPage);
                 var projected = WebLocators.ProjectExpression(
                     Page,
-                    expression,
+                    readApart ? ReadSelector.WithoutLastCapture(expression) : expression,
                     new ProjectionOptions(_testIdAttribute, frame.Hidden, expression.IncludeHidden)
                     {
                         OffPage = offPage,
@@ -3165,13 +3165,71 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return matched;
                 }
 
-                WebNode?[] taken;
-                while (true)
+                System.Text.Json.JsonElement json = default;
+                if (readApart)
+                {
+                    var token = Guid.NewGuid().ToString();
+                    var take = ReadSelector.Collect(token, _testIdAttribute, take: true);
+                    // Handles are needed where a predicate or a probe picks among the matches. In a frame they are taken too: a
+                    // text read waits for a frame that is not there, and the handles' own frame is where their reads are. Otherwise
+                    // one call both matches and reads, and the matches are acted on through the locator.
+                    var pinned =
+                        observed is not null
+                        || projected is not { DisplayValue: null, Name: null }
+                        || frame.InFrame
+                        || ObservedFrame.CompiledSelector(projected.Locator)?.Contains("enter-frame") != false;
+                    reading = projected.Locator.Locator(ReadSelector.Collect(token, _testIdAttribute, keep: pinned));
+                    if (pinned)
+                    {
+                        handles = await MatchAsync().ConfigureAwait(false);
+                    }
+
+                    var bridged = false;
+                    var complete = true;
+                    if (handles is not { Count: 0 })
+                    {
+                        var carrier =
+                            handles is null ? reading.Or(Page.Locator(take))
+                            : await budget.WithinAsync(PageWorld.OwnerFrameAsync(handles[0])).ConfigureAwait(false)
+                                is { } owner
+                                ? owner.Locator(take)
+                            : Page.Locator(take);
+                        var text = await budget
+                            .WithinAsync(carrier.TextContentAsync(new() { Timeout = budget.PlaywrightTimeout }))
+                            .ConfigureAwait(false);
+                        using var collected = System.Text.Json.JsonDocument.Parse(text!);
+                        bridged = collected.RootElement.GetProperty("bridged").GetBoolean();
+                        json = collected.RootElement.GetProperty("reads").Clone();
+                        // The page took a new document between the query and the take of its reads.
+                        complete = handles is null || json.GetArrayLength() == handles.Count;
+                    }
+
+                    // A document this world hears no closed shadow roots from, as one older than the bridge or a match of none, is
+                    // asked for them; one that has some is located through the main-world engines. A raw state filter asks for none.
+                    if (
+                        !complete
+                        || (
+                            offPage
+                            && !bridged
+                            && await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false)
+                        )
+                    )
+                    {
+                        // The finally below releases this attempt's handles.
+                        return await LocateNowAsync(
+                                expression,
+                                budget,
+                                cancellationToken,
+                                observed,
+                                inUtilityWorld: false
+                            )
+                            .ConfigureAwait(false);
+                    }
+                }
+                else
                 {
                     if (
                         observed is not null
-                        || nativeState
-                        || offPage
                         || engineWorld
                         || projected.DisplayValue is not null
                         || projected.Name is not null
@@ -3181,7 +3239,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
-                    var json =
+                    json =
                         handles is null
                             ? await budget
                                 .WithinAsync(
@@ -3192,18 +3250,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                                 .ConfigureAwait(false)
                         : handles.Count == 0 ? default
-                        : readApart
-                            ? await budget
-                                .WithinAsync(
-                                    PageWorld.InstalledElementsFunctionAsync<System.Text.Json.JsonElement>(
-                                        handles,
-                                        nativeState
-                                            ? ReadSelector.ReadElementsFunction
-                                            : ReadSelector.ReadOffPageFunction,
-                                        new { testIdAttribute = _testIdAttribute, elements = handles }
-                                    )
-                                )
-                                .ConfigureAwait(false)
                         : await budget
                             .WithinAsync(
                                 PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
@@ -3220,71 +3266,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                             )
                             .ConfigureAwait(false);
-                    // .NET-only: no reads from a utility-world match means the document has a closed shadow root the utility world has no
-                    // bridge to, the page removed a match, or a built-in the page replaced broke the read. With no match there is nothing to
-                    // read, so the closed roots are asked for on their own. Either way, locate through the main-world engines.
-                    if (
-                        offPage
-                        && readApart
-                        && (
-                            handles!.Count > 0
-                                ? json.ValueKind != System.Text.Json.JsonValueKind.Array
-                                : await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false)
-                        )
-                    )
-                    {
-                        // The finally below releases this attempt's handles.
-                        return await LocateNowAsync(expression, budget, cancellationToken, inUtilityWorld: false)
-                            .ConfigureAwait(false);
-                    }
-
-                    taken =
-                        json.ValueKind == System.Text.Json.JsonValueKind.Array
-                            ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
-                            : [];
-                    if (!readApart || handles is not { Count: > 0 })
-                    {
-                        break;
-                    }
-
-                    // The query and the read are two calls: the reads stand only if the query still matches the very elements read,
-                    // so no match is reported replaced or no longer what the query asks for. The budget bounds the retries.
-                    var again = await MatchAsync().ConfigureAwait(false);
-                    try
-                    {
-                        if (
-                            handles is { }
-                            && again.Count == handles.Count
-                            && await budget
-                                .WithinAsync(PageWorld.SameElementsAsync(handles, again))
-                                .ConfigureAwait(false)
-                        )
-                        {
-                            break;
-                        }
-                    }
-                    finally
-                    {
-                        foreach (var handle in again)
-                        {
-                            WebSupport.DisposeQuietly(handle);
-                        }
-                    }
-
-                    // A page that keeps changing the matches is read in the one task the main-world path queries and reads in.
-                    if (offPage)
-                    {
-                        return await LocateNowAsync(expression, budget, cancellationToken, inUtilityWorld: false)
-                            .ConfigureAwait(false);
-                    }
-
-                    foreach (var handle in handles)
-                    {
-                        WebSupport.DisposeQuietly(handle);
-                    }
-
-                    handles = null;
                 }
+
+                WebNode?[] taken =
+                    json.ValueKind == System.Text.Json.JsonValueKind.Array
+                        ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
+                        : [];
 
                 if (taken.Any(raw => raw is null))
                 {
