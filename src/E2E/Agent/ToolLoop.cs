@@ -374,8 +374,11 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         // The waits already warned in this step, by key: other notices in between do not make a wait warned again.
         var noticedWaits = new HashSet<string>(StringComparer.Ordinal);
 
-        // Whether each look (by call id) showed a change, read when the result was new and kept past compaction.
-        var looks = new Dictionary<string, bool>(StringComparer.Ordinal);
+        // What each result showed (by call id), read when it was new and kept past compaction.
+        var looks = new Dictionary<string, GuardSeenResult>(StringComparer.Ordinal);
+
+        // Upstream's LoopRun.repeated: the last call that ran, and how many times in a row it was sent.
+        var repeated = (Call: "", Times: 0);
         IReadOnlyList<ModelMessage> unprepared = [];
 
         // Upstream's LoopRun.toolChoice: how the step asks for tool calls. 'required' unless the model refused a forced choice before;
@@ -456,7 +459,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             }
             else
             {
-                // The calls are the ones the model reads, after an executor's own PrepareMessages; each look's result is read while it is
+                // The calls are the ones the model reads, after an executor's own PrepareMessages; each result is read while it is
                 // the newest, before compaction can elide its lead line, and kept for the turns after.
                 var waiting = LoopGuards.WaitingToolNames(tools);
                 verdict = LoopGuards.CheckLoopGuards(
@@ -502,20 +505,11 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     new ModelMessage
                     {
                         Role = "user",
-                        Content =
-                            stop
-                                ? "[SYSTEM] Loop guard: "
-                                    + repeat
-                                    + ". Repeating it further will not make progress. Call complete_step now with your best verdict: failed if the application misbehaved, blocked (with errorCode) if something outside the application stopped you."
-                            : verdict.Waiting
-                                // Repeated looks at a save or load still in progress are a wait the rules ask for, so the notice bounds
-                                // the wait instead of calling it a circle.
-                                ? "[SYSTEM NOTICE] "
-                                    + repeat
-                                    + ". Observe again only while the screen still shows the work in progress; once it is done, do what the step still asks for, then call complete_step with your verdict."
-                            : "[SYSTEM NOTICE] You appear to be going in circles: "
+                        Content = stop
+                            ? "[SYSTEM] Loop guard: "
                                 + repeat
-                                + ". Change approach, or call complete_step with your best verdict.",
+                                + ". Repeating it further will not make progress. Call complete_step now with your best verdict: failed if the application misbehaved, blocked (with errorCode) if something outside the application stopped you."
+                            : GuardNotice(verdict),
                     }
                 );
             }
@@ -781,6 +775,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 }
             );
             previous = response.ToolCalls.Select(toolCall => toolCall.Name).ToList();
+            var looking = LoopGuards.WaitingToolNames(tools);
             var screenshots = new List<(string Tool, ExecutorPixels Pixels)>();
 
             // The calls of a turn run together, as the AI SDK runs them: each starts in the model's order and none waits for another, except
@@ -824,12 +819,42 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 {
                     // Upstream's inTurnOrder: a call the model sent after a complete_step in the same turn does not run at all.
                     return (
-                        ToolOutcome.Ok(
+                        ToolOutcome.Refused(
                             toolCall.Name
                                 + " did not run: complete_step came before it in this turn, and nothing after a verdict runs."
                         ),
                         problem
                     );
+                }
+
+                // Upstream's inTurnOrder: the same call past the limit does not run, so a batched turn cannot outrun the loop guard. Only the
+                // tools the loop offers count, and the waiting ones have their own limits. Counted before the first await, in the model's order.
+                if (
+                    !isVerdict
+                    && !forced
+                    && tools.Any(tool => string.Equals(tool.Definition.Name, toolCall.Name, StringComparison.Ordinal))
+                )
+                {
+                    var sentCall = toolCall.Name + " " + JsonSerializer.Serialize(toolCall.Arguments);
+                    repeated = (
+                        sentCall,
+                        string.Equals(sentCall, repeated.Call, StringComparison.Ordinal) ? repeated.Times + 1 : 1
+                    );
+                    var limit = LoopGuards.DefaultLoopGuardThresholds.VariedStop;
+                    if (repeated.Times > limit && !looking.Contains(toolCall.Name))
+                    {
+                        // The next call starts when this one ends, so this one still ends after the calls before it.
+                        await after.ConfigureAwait(false);
+                        return (
+                            ToolOutcome.Refused(
+                                toolCall.Name
+                                    + " did not run: the same call already ran "
+                                    + limit.ToString(CultureInfo.InvariantCulture)
+                                    + " times in a row. Call complete_step with your best verdict."
+                            ),
+                            problem
+                        );
+                    }
                 }
 
                 var dispatched = toolCall;
@@ -969,6 +994,30 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 + " turn(s) without calling complete_step",
             "STEP_NO_CONCLUSION"
         );
+    }
+
+    // Upstream's guardNotice: what the model reads when a loop guard warns.
+    private static string GuardNotice(LoopGuardVerdict guard)
+    {
+        // Repeated looks at a save or load still in progress are a wait the rules ask for, so the notice bounds the wait instead of
+        // calling it a circle.
+        if (guard.Waiting)
+        {
+            return "[SYSTEM NOTICE] "
+                + guard.Reason
+                + ". Observe again only while the screen still shows the work in progress; once it is done, do what the step still asks for, then call complete_step with your verdict.";
+        }
+
+        if (guard.Varied)
+        {
+            return "[SYSTEM NOTICE] "
+                + guard.Reason
+                + ". Carry on only if the step asks for this repetition and each call did its part; otherwise change approach, or call complete_step with your best verdict.";
+        }
+
+        return "[SYSTEM NOTICE] You appear to be going in circles: "
+            + guard.Reason
+            + ". Change approach, or call complete_step with your best verdict.";
     }
 
     // Upstream's problem of a call the loop never dispatched, which a verdict sent after it in the turn is refused for.

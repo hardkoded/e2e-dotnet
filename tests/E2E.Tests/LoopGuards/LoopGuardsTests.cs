@@ -144,7 +144,7 @@ public sealed class LoopGuardsTests
         var stuck = new List<E2E.ModelMessage>(waits);
         stuck.AddRange(Turn("o9", Still(9)));
         Assert.Equal(LoopGuardKind.Stop, Verdict(stuck));
-        Assert.Equal(LoopGuardKind.Stop, Verdict(saved, marked: false));
+        Assert.Equal(LoopGuardKind.Stop, Verdict(stuck, marked: false));
     }
 
     [Fact]

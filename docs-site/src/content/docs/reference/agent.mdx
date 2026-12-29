@@ -260,9 +260,17 @@ carries `visionInput` and `pixelBytes`. The point tools act at a point of the
 latest screenshot, given in that image's pixels; they are for a target the
 screen does not list.
 
-The loop guards against stuck steps: three failed calls in a row add a notice
-to change approach, five leave only `complete_step`; 6 consecutive `observe` or
-`screenshot` looks without a change add a notice and 10 end the step.
+The loop guards against stuck steps. A guard first adds a notice to the model,
+then leaves only `complete_step` so it writes its verdict.
+
+- **Failed calls:** a notice after 3 failed calls in a row, a verdict after 5.
+- **Repeated calls:** a notice after the same call ran 3 times in a row with no
+  new result, a verdict after 5. While each call gets a new result, like a
+  counter going up, the model gets one notice at 5 and a verdict is asked for
+  after 12. A clock or date that changes on its own is not a new result.
+- **Repeated looks:** `observe` or `screenshot` calls add a notice after 6
+  looks without a change (verdict at 10), or 12 looks in a row even when the
+  screen changes (verdict at 20).
 
 ## Replay keys and misses
 
