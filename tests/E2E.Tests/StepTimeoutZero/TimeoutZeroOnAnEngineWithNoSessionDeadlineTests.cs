@@ -124,7 +124,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
         try
         {
             await using var context = await Launch.LaunchAsync(
-                new WebEngineAdapter(headless: true),
+                WebEngine.Create(new WebEngineOptions { Headless = true }),
                 new LaunchOptions
                 {
                     App = new LaunchApp { Url = site.Url },

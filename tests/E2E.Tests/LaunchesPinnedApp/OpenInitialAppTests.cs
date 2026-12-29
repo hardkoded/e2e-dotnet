@@ -119,39 +119,43 @@ public sealed class OpenInitialAppTests
         Exception? openFailure = null,
         Exception? restartFailure = null,
         string? bundleId = null
-    ) =>
-        E2ESession.StartAsync(
+    )
+    {
+        Func<EngineCall, Task>? relaunch = restart
+            ? _ =>
+            {
+                calls.Add("restart");
+                return restartFailure is null ? Task.CompletedTask : Task.FromException(restartFailure);
+            }
+            : null;
+        // A pinned app has no address to open: openApp launches it (upstream's launchesPinnedApp).
+        var pinned = !open && restart;
+        return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineManifest.DefineEngine(
-                    new EngineSpec
-                    {
-                        AppIdentity = (_, _) => "test-app",
-                        Name = "probe",
-                        Version = "1.0.0",
-                        Platform = "kiosk",
-                        Observe = (context, options) =>
-                            Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
-                        Session = new EngineSessionSpec
+                Definition = TestEngines.Of(
+                    "probe",
+                    () =>
+                        new EngineSessionHandle
                         {
-                            Open = open
-                                ? (url, context) =>
+                            Observe = (_, _) =>
+                                Task.FromResult(
+                                    EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })
+                                ),
+                            Navigate = open
+                                ? (options, _) =>
                                 {
-                                    calls.Add("open " + url);
+                                    calls.Add("open " + options.Url);
                                     return openFailure is null ? Task.CompletedTask : Task.FromException(openFailure);
                                 }
                                 : null,
-                            Restart = restart
-                                ? context =>
-                                {
-                                    calls.Add("restart");
-                                    return restartFailure is null
-                                        ? Task.CompletedTask
-                                        : Task.FromException(restartFailure);
-                                }
-                                : null,
+                            OpenApp = pinned ? (_, call) => relaunch!(call) : null,
+                            LaunchesPinnedApp = pinned,
+                            OpensLinks = false,
+                            Restart = relaunch,
                         },
-                    }
+                    platform: "kiosk",
+                    version: "1.0.0"
                 ),
                 BaseUrl = baseUrl,
                 BundleId = bundleId,
@@ -159,4 +163,5 @@ public sealed class OpenInitialAppTests
                 CacheEnabled = false,
             }
         );
+    }
 }

@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
 
-namespace E2E.Electron.Tests.Connection;
+namespace E2E.Electron.Tests.CdpConnection;
 
 /// <summary>.NET-only: no upstream it. Upstream's <c>Connection</c> sends a lone surrogate through <c>JSON.stringify</c>.</summary>
 public sealed class LoneSurrogateParameterTests

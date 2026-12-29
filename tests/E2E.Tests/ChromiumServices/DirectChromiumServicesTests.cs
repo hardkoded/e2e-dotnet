@@ -165,7 +165,7 @@ public sealed class DirectChromiumServicesTests
             return TinySite.RespondAsync(context, Page);
         });
         await using var context = await Launch.LaunchAsync(
-            new WebEngineAdapter(
+            WebEngine.Create(
                 new WebEngineOptions
                 {
                     Headless = true,
@@ -314,9 +314,8 @@ public sealed class DirectChromiumServicesTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 BaseUrl = site.Url,
                 TestTitle = "direct Chromium services",
                 ActionTimeout = TimeSpan.FromSeconds(10),

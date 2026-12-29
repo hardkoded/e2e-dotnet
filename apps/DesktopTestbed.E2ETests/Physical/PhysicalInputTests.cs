@@ -78,4 +78,25 @@ public sealed class PhysicalInputTests : TestbedTest
         await note.PressAsync("Enter");
         await Expect.That(Controls.GetByTestId("controls-status")).ToHaveTextAsync("Submitted: by hand");
     }
+
+    [Test]
+    public async Task Pauses_a_drag_midway_while_keeping_the_mouse_button_down_inspects_the_preview_then_releases_to_commit()
+    {
+        var timeline = Controls.GetByTestId("timeline");
+        var box = await timeline.BoundingBoxAsync();
+        Assert.That(box, Is.Not.Null);
+        var y = box!.Y + box.Height / 2;
+        var mouse = Controls.Members<DesktopScreenMembers>().Mouse;
+        await mouse.MoveAsync(box.X + box.Width * 0.25, y);
+        await mouse.DownAsync();
+        await mouse.MoveAsync(box.X + box.Width * 0.5, y);
+        await Expect.That(Controls.GetByTestId("timeline-preview")).ToHaveTextAsync("Preview 50%");
+        await Expect.That(Controls.GetByTestId("timeline-committed")).ToHaveTextAsync("Uncommitted");
+        await mouse.MoveAsync(box.X + box.Width * 0.75, y);
+        await Expect.That(Controls.GetByTestId("timeline-preview")).ToHaveTextAsync("Preview 75%");
+        await Expect.That(Controls.GetByTestId("timeline-committed")).ToHaveTextAsync("Uncommitted");
+        await mouse.UpAsync();
+        await Expect.That(Controls.GetByTestId("timeline-committed")).ToHaveTextAsync("Committed 75%");
+        await Expect.That(Controls.GetByTestId("timeline-preview")).ToHaveTextAsync("Idle");
+    }
 }

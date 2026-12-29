@@ -2271,7 +2271,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
-        await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
+        await Network.RedirectHeaders.AttachAsync(context, headers).ConfigureAwait(false);
         await context
             .RouteAsync(
                 url => ProtectedApp.ConfiguredHeadersFor(url, origins, headers) is not null,
@@ -2298,6 +2298,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     catch (PlaywrightException)
                     {
                         // The page closed under the request; nothing waits for it.
+                        return;
                     }
                 }
             )
@@ -14084,8 +14085,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
             }
 
-            return DecideAsync("route.continue", () =>
+            return DecideAsync("route.continue", async () =>
             {
+                await Network.RedirectHeaders.WatchAsync(_browser, headers).ConfigureAwait(false);
                 if (headers is not null)
                 {
                     Network.RedirectHeaders.Continued(
@@ -14109,7 +14111,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 );
                 // Playwright has put the overrides on the request by now.
                 _noteContinue(_route.Request);
-                return continued;
+                await continued.ConfigureAwait(false);
             });
         }
 

@@ -665,7 +665,7 @@ public sealed class FoldLastRunTests
         var blocked = new SkipInfo
         {
             Cause = SkipCause.SerialPredecessorFailed,
-            Reason = "member 0 failed in this group attempt",
+            Reason = "\"signs in\" failed in this group attempt",
         };
         var selfSkip = new SkipInfo { Cause = cause, Reason = "not here" };
 

@@ -18,7 +18,7 @@ namespace E2E.TUnit;
 /// An after-test hook commits the replay cache from the TUnit result: a pass or a skip records
 /// verified acts, a failure evicts the unverified ones it recorded or replayed, and a cancelled test
 /// leaves the cache alone. A derived <c>[After(Test)]</c> hook that throws fails the test, and the cache sees that failure: the commit
-/// runs when TUnit ends the test, because the result holds the hook's failure only then. The first attempt can replay. <c>[Retry]</c> attempts run live and still
+/// runs when TUnit ends the test, because the result holds the hook's failure only then. The first attempt can replay. <c>[Retry]</c> attempts call the model and still
 /// record. TUnit builds one instance per test, so the session lives on the instance.
 /// Each <c>Expect.Soft</c> failure is kept on the session. The test body runs on, and the test
 /// fails when its after-test hook runs, with every soft failure in one message.
@@ -149,7 +149,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         var details = context.Metadata.TestDetails;
         // TUnit reuses one context for every [Retry] attempt, so what an earlier attempt's body did must not read as this attempt's.
         LooksBeforeTeardownExecutor.Forget(context);
-        RunSelection.SkipIfLeftOut(GetType(), details.MethodName);
+        RunSelection.SkipIfLeftOut(GetType(), details.MethodName, () => DeclaredTarget.Name);
         RunSelection.SkipIfSetupRan(GetType(), details.MethodName);
 
         var serial = IsSerial ? Serial.GroupOf(GetType(), () => 0) : null;
@@ -281,6 +281,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
 
     internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
         RunSelection.SourceOf(testMethod);
+
+    internal override IReadOnlyList<Type> CloseGenericSetup(Type definition) => RunSelection.CloseGeneric(definition);
 
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 

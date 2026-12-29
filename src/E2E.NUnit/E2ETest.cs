@@ -17,7 +17,7 @@ namespace E2E.NUnit;
 /// session. Teardown commits the replay cache from the NUnit result: a pass
 /// or a skip records verified acts, a failure evicts the unverified ones it
 /// recorded or replayed, and a cancelled test leaves the cache alone. The first
-/// attempt can replay. <c>[Retry]</c> attempts run live and still record. Each
+/// attempt can replay. <c>[Retry]</c> attempts call the model and still record. Each
 /// <c>[Repeat]</c> iteration is a first attempt. A check in a derived [TearDown]
 /// after a failure verifies nothing.
 /// Each <c>Expect.Soft</c> failure is recorded on the NUnit result, as inside
@@ -208,7 +208,7 @@ public abstract partial class E2ETest : E2EFixture
         _bodyThrew = false;
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
-        if (RunSelection.ReasonFor(GetType(), current.Test.MethodName) is { } leftOut)
+        if (RunSelection.ReasonFor(GetType(), current.Test.MethodName, () => DeclaredTarget.Name) is { } leftOut)
         {
             Assert.Ignore(leftOut);
         }
@@ -643,6 +643,11 @@ public abstract partial class E2ETest : E2EFixture
 
     internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
         testMethod is System.Reflection.MethodInfo method ? E2E.Internal.Source.OfMethod(method) : null;
+
+    internal override IReadOnlyList<Type> CloseGenericSetup(Type definition) => RunSelection.CloseGeneric(definition);
+
+    internal override string? SetupClassTitle(Type fixture) =>
+        (fixture.IsGenericType ? RunSelection.FixtureNameOf(fixture) : null) ?? fixture.FullName;
 
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 

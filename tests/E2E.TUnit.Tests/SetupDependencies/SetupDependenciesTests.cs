@@ -29,6 +29,17 @@ public sealed class SetupDependenciesTests
     }
 
     [Test]
+    public async Task A_test_that_restores_a_session_runs_the_setup_test_of_a_generic_class()
+    {
+        var (results, _) = await NestedSessionRun.RunAsync(typeof(GenericConsumerFixture));
+
+        await Assert
+            .That(results["Consumes_the_generic_session"].Result)
+            .IsEqualTo("Passed")
+            .Because(results["Consumes_the_generic_session"].Message);
+    }
+
+    [Test]
     public async Task A_failed_setup_test_skips_each_dependent_without_running_again()
     {
         var (results, output) = await NestedSessionRun.RunAsync(typeof(BrokenConsumerFixture));

@@ -51,6 +51,24 @@ internal static unsafe class Input
     private const uint RightMouseUp = 4;
     private const uint ButtonLeft = 0;
     private const uint ButtonRight = 1;
+    private const uint ButtonCenter = 2;
+    private const uint LeftMouseDragged = 6;
+    private const uint RightMouseDragged = 7;
+    private const uint OtherMouseDown = 25;
+    private const uint OtherMouseUp = 26;
+    private const uint OtherMouseDragged = 27;
+
+    /// <summary><c>kCGMouseEventNumber</c>.</summary>
+    private const uint MouseEventNumber = 0;
+
+    /// <summary><c>kCGMouseEventButtonNumber</c>.</summary>
+    private const uint MouseEventButtonNumber = 3;
+
+    /// <summary><c>kCGMouseEventDeltaX</c>.</summary>
+    private const uint MouseEventDeltaX = 4;
+
+    /// <summary><c>kCGMouseEventDeltaY</c>.</summary>
+    private const uint MouseEventDeltaY = 5;
 
     /// <summary><c>kCGMouseEventClickState</c>.</summary>
     private const uint MouseEventClickState = 1;
@@ -651,5 +669,132 @@ internal static unsafe class Input
                 released?.Dispose();
             }
         }
+    }
+
+    /// <summary>A physical button's event types and button number: down, dragged, up. Rust's <c>mouse_types</c>.</summary>
+    private static (uint Down, uint Dragged, uint Up, uint Button) MouseTypes(MouseButton button) =>
+        button switch
+        {
+            MouseButton.Left => (LeftMouseDown, LeftMouseDragged, LeftMouseUp, ButtonLeft),
+            MouseButton.Right => (RightMouseDown, RightMouseDragged, RightMouseUp, ButtonRight),
+            _ => (OtherMouseDown, OtherMouseDragged, OtherMouseUp, ButtonCenter),
+        };
+
+    /// <summary>Where the hardware cursor is, for a held button that must be released with no stored point. Null when it cannot be read.</summary>
+    public static (double X, double Y)? CurrentCursorPoint()
+    {
+        using var source = new EventSource();
+        var handle = Native.CGEventCreate(source.Handle);
+        if (handle == 0)
+        {
+            return null;
+        }
+
+        using var created = new CgEvent(handle);
+        var location = Native.CGEventGetLocation(created.Handle);
+        return (location.X, location.Y);
+    }
+
+    /// <summary>The whole-pixel delta between two points, from rounded endpoints so interpolated steps add up with no drift. Rust's <c>rounded_delta</c>.</summary>
+    internal static long RoundedDelta(double from, double to) =>
+        (long)(Math.Round(to, MidpointRounding.AwayFromZero) - Math.Round(from, MidpointRounding.AwayFromZero));
+
+    /// <summary>
+    /// Moves the real pointer through <paramref name="points"/>, as moves with no button held and drags while
+    /// <paramref name="drag"/> holds one. <paramref name="before"/> runs outside the tracker lock before each point (for the hit
+    /// test); <paramref name="commit"/> runs the last cancel check, the post, and the last point together. A failure after the
+    /// first post counts as delivered.
+    /// </summary>
+    public static void MouseMove(
+        IReadOnlyList<(double X, double Y)> points,
+        (double X, double Y)? start,
+        HeldButton? drag,
+        Action<double, double> before,
+        Action<(double X, double Y), Action> commit
+    )
+    {
+        using var source = new EventSource();
+        var previous = start ?? (points.Count > 0 ? points[0] : (0, 0));
+        var sent = false;
+        for (var index = 0; index < points.Count; index++)
+        {
+            var (x, y) = points[index];
+            var (kind, button) = drag is { } held
+                ? (MouseTypes(held.Button).Dragged, MouseTypes(held.Button).Button)
+                : (MouseMoved, ButtonLeft);
+            var handle = Native.CGEventCreateMouseEvent(source.Handle, kind, new CGPoint(x, y), button);
+            if (handle == 0)
+            {
+                throw sent
+                    ? Failure.Unconfirmed(Codes.Internal, "could not create a pointer event")
+                    : Failure.Refused(Codes.Internal, "could not create a pointer event");
+            }
+
+            using var moved = new CgEvent(handle);
+            Native.CGEventSetIntegerValueField(moved.Handle, MouseEventDeltaX, RoundedDelta(previous.X, x));
+            Native.CGEventSetIntegerValueField(moved.Handle, MouseEventDeltaY, RoundedDelta(previous.Y, y));
+            if (drag is { } pressed)
+            {
+                Native.CGEventSetIntegerValueField(moved.Handle, MouseEventNumber, pressed.EventNumber);
+                if (pressed.Button == MouseButton.Middle)
+                {
+                    Native.CGEventSetIntegerValueField(moved.Handle, MouseEventButtonNumber, ButtonCenter);
+                }
+            }
+
+            try
+            {
+                before(x, y);
+                commit((x, y), () => moved.Post(Route.Physical));
+            }
+            catch (Failure failure) when (sent)
+            {
+                throw failure.Delivered();
+            }
+
+            sent = true;
+            previous = (x, y);
+            Thread.Sleep(index == points.Count - 1 ? 20 : 8);
+        }
+    }
+
+    /// <summary>Posts a button press at a point, with no sleep, so the caller can hold the tracker lock across it.</summary>
+    public static void PostMouseDown((double X, double Y) point, MouseButton button, long eventNumber)
+    {
+        var (down, _, _, number) = MouseTypes(button);
+        PostButton(down, point, button, number, eventNumber);
+    }
+
+    /// <summary>Posts a held button's release at a point, with no sleep.</summary>
+    public static void PostMouseUp((double X, double Y) point, HeldButton held)
+    {
+        var (_, _, up, number) = MouseTypes(held.Button);
+        PostButton(up, point, held.Button, number, held.EventNumber);
+    }
+
+    private static void PostButton(
+        uint kind,
+        (double X, double Y) point,
+        MouseButton button,
+        uint number,
+        long eventNumber
+    )
+    {
+        using var source = new EventSource();
+        var handle = Native.CGEventCreateMouseEvent(source.Handle, kind, new CGPoint(point.X, point.Y), number);
+        if (handle == 0)
+        {
+            throw Failure.Refused(Codes.Internal, "could not create a pointer event");
+        }
+
+        using var created = new CgEvent(handle);
+        Native.CGEventSetIntegerValueField(created.Handle, MouseEventClickState, 1);
+        Native.CGEventSetIntegerValueField(created.Handle, MouseEventNumber, eventNumber);
+        if (button == MouseButton.Middle)
+        {
+            Native.CGEventSetIntegerValueField(created.Handle, MouseEventButtonNumber, ButtonCenter);
+        }
+
+        created.Post(Route.Physical);
     }
 }

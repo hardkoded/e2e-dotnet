@@ -66,8 +66,8 @@ public sealed class AnOutOfProcessIframeACssTransformDrawsTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(
+                    Definition = EngineDefinitions.Of(
+                        WebEngine.Create(
                             new WebEngineOptions
                             {
                                 Headless = true,
@@ -78,6 +78,7 @@ public sealed class AnOutOfProcessIframeACssTransformDrawsTests
                             }
                         )
                     ),
+                    HookApp = HookApps.At(site.Url),
                     Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                     BaseUrl = site.Url,
                     TestTitle = "an out-of-process iframe a CSS transform draws",

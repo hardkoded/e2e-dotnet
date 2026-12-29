@@ -14,20 +14,18 @@ namespace E2E.Tests.AppDeclaration;
 /// </summary>
 public sealed class AppBasicAuthTests
 {
-    private static EngineHandle RecordingEngine(List<EngineAppDeclaration> seen) =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
+    private static Engine<object> RecordingEngine(List<EngineAppDeclaration> seen) =>
+        new()
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "recording",
+            Version = "1.0.0",
+            Platform = "fake",
+            Validate = (app, _) =>
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "recording",
-                Version = "1.0.0",
-                Platform = "fake",
-                Validate = (app, _) =>
-                {
-                    seen.Add(app);
-                },
-            }
-        );
+                seen.Add(app);
+            },
+        };
 
     private static TargetConfig Target(EngineBasicAuth? basicAuth, string? url = "https://app.example.com") =>
         new()

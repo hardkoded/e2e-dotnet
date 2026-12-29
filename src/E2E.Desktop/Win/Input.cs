@@ -101,6 +101,8 @@ internal static unsafe class Input
     private const uint MouseLeftUp = 0x0004;
     private const uint MouseRightDown = 0x0008;
     private const uint MouseRightUp = 0x0010;
+    private const uint MouseMiddleDown = 0x0020;
+    private const uint MouseMiddleUp = 0x0040;
 
     private static ushort Code(Modifier modifier) =>
         modifier switch
@@ -607,8 +609,16 @@ internal static unsafe class Input
             throw Failure.Refused(Codes.ActionFailed, $"the pointer could not be moved: {error}");
         }
 
-        // A move event, so the app under the pointer hears it moved there.
-        Send([Mouse(MouseMove)]);
+        // A move event, so the app under the pointer hears it moved there. `SetCursorPos` already moved the host cursor, so a
+        // `SendInput` failure after it counts as delivered rather than refused.
+        try
+        {
+            Send([Mouse(MouseMove)]);
+        }
+        catch (Failure failure)
+        {
+            throw failure.Delivered();
+        }
     }
 
     /// <summary>Fails, sending nothing, unless the real pointer is still at a point on screen, in physical pixels: a click goes wherever the pointer is, and the user may have moved it.</summary>
@@ -656,4 +666,19 @@ internal static unsafe class Input
             }
         }
     }
+
+    /// <summary>A button's down and up flags. Rust's <c>button_flags</c>.</summary>
+    private static (uint Down, uint Up) ButtonFlags(MouseButton button) =>
+        button switch
+        {
+            MouseButton.Left => (MouseLeftDown, MouseLeftUp),
+            MouseButton.Right => (MouseRightDown, MouseRightUp),
+            _ => (MouseMiddleDown, MouseMiddleUp),
+        };
+
+    /// <summary>Presses a button down without releasing it. Rust's <c>button_down</c>.</summary>
+    public static void ButtonDown(MouseButton button) => Send([Mouse(ButtonFlags(button).Down)]);
+
+    /// <summary>Releases a button. Rust's <c>button_up</c>.</summary>
+    public static void ButtonUp(MouseButton button) => Send([Mouse(ButtonFlags(button).Up)]);
 }

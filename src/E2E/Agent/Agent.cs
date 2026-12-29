@@ -90,7 +90,7 @@ public sealed partial class Agent
             return;
         }
 
-        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a live model");
+        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a model");
         throw UnservedModel.MarkUnservedModel(error, error.Message);
     }
 
@@ -2018,7 +2018,7 @@ public sealed class ActResult
 
     /// <summary>
     /// Null when caching is off. <c>self-finalized</c> finished with no model call,
-    /// <c>agent-concluded</c> replayed then handed off, <c>missed</c> ran live from the start.
+    /// <c>agent-concluded</c> replayed then handed off, <c>missed</c> called the model from the start.
     /// </summary>
     public CacheInfo? Cache { get; init; }
 
@@ -2373,6 +2373,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>The full name of the test's class, upstream's test file; see <see cref="E2ESessionOptions.TestFile"/>.</summary>
     public string? TestFile { get; init; }
+
+    /// <summary>See <see cref="E2EFixture.TypeArgumentsOf"/>.</summary>
+    public string? SerialTypeArguments { get; init; }
 
     /// <summary>The name of the test's method; see <see cref="E2ESessionOptions.TestMethod"/>.</summary>
     public string? TestMethod { get; init; }

@@ -12,16 +12,14 @@ internal sealed class DoctorEngine(
     Func<EngineDoctorInfo, CancellationToken, Task<IReadOnlyList<EngineDoctorCheck>>> doctor
 )
 {
-    /// <summary>The handle of this engine.</summary>
-    public EngineHandle Handle =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = name,
-                Version = "1.0.0",
-                Platform = "web",
-                Doctor = info => doctor(info, info.Signal),
-            }
-        );
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine =>
+        new()
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = name,
+            Version = "1.0.0",
+            Platform = "web",
+            Doctor = info => doctor(info, info.Signal),
+        };
 }

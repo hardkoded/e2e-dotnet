@@ -173,7 +173,7 @@ public static partial class CtrfReport
         var view = Outcome.Of(result, groups);
         var (before, represented, after) = RepresentedAttempts(view.Attempts, view.Verdict);
         var agent = result.Agent == "default" ? "" : " [" + result.Agent + "]";
-        var status = ResultStatusOf(result.Status);
+        var status = CtrfStatus(result.Status);
 
         // A serial member takes the group's status, so whether it was flaky comes from its own records.
         var flaky = result.SerialGroupId is null
@@ -351,7 +351,7 @@ public static partial class CtrfReport
     {
         var files = Attachments(view, options, clean);
         var error = EndedOnError(view.Status) ? view.Error : null;
-        var attempt = new JsonObject { ["attempt"] = number, ["status"] = AttemptStatusOf(view.Status) };
+        var attempt = new JsonObject { ["attempt"] = number, ["status"] = CtrfStatus(view.Status) };
         AttemptFields(attempt, view, clean);
         if (error is not null)
         {
@@ -405,7 +405,7 @@ public static partial class CtrfReport
         return new JsonObject
         {
             ["name"] = clean(step.Label.Length == 0 ? step.Api : step.Api + " " + step.Label),
-            ["status"] = StepStatusOf(step.Status),
+            ["status"] = CtrfStatus(step.Status),
             ["extra"] = Under(data),
         };
     }
@@ -526,32 +526,17 @@ public static partial class CtrfReport
         return environment;
     }
 
-    /// <summary>A result's status as CTRF reads it; <c>rawStatus</c> keeps the word itself.</summary>
-    private static string ResultStatusOf(ResultStatus status) =>
-        status switch
+    /// <summary>
+    /// A status as CTRF reads it, whatever record it came from (upstream's <c>ctrfStatus</c>): a flaky result passed, a timeout failed, a
+    /// blocked step or an interrupted attempt reached no verdict. The kebab name is what the three status unions of upstream's one helper share.
+    /// </summary>
+    private static string CtrfStatus<T>(T status)
+        where T : struct, Enum =>
+        KebabName(status) switch
         {
-            Reports.ResultStatus.Passed or Reports.ResultStatus.Flaky => "passed",
-            Reports.ResultStatus.Failed or Reports.ResultStatus.TimedOut => "failed",
-            Reports.ResultStatus.Skipped => "skipped",
-            _ => "other",
-        };
-
-    /// <summary>An attempt's status as CTRF reads it: a timeout failed, an interrupted attempt reached no verdict.</summary>
-    private static string AttemptStatusOf(AttemptStatus status) =>
-        status switch
-        {
-            AttemptStatus.Passed => "passed",
-            AttemptStatus.Failed or AttemptStatus.TimedOut => "failed",
-            AttemptStatus.Skipped => "skipped",
-            _ => "other",
-        };
-
-    /// <summary>A step's status as CTRF reads it: a blocked step ran and was stopped before a verdict, which is not a skip.</summary>
-    private static string StepStatusOf(StepStatus status) =>
-        status switch
-        {
-            StepStatus.Passed => "passed",
-            StepStatus.Failed or StepStatus.TimedOut => "failed",
+            "passed" or "flaky" => "passed",
+            "failed" or "timed-out" => "failed",
+            "skipped" => "skipped",
             _ => "other",
         };
 

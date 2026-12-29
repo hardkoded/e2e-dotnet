@@ -347,6 +347,69 @@ any other menu. Upstream's `menuLevel`.
 
 **Returns:** [Task&lt;Envelope&lt;IReadOnlyList&lt;RawMenuLevelItem&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Desktop_MacOsDriver_MouseDownAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_MouseDownAsync_E2E_Desktop_MouseDownRequest_"></a>
+
+### MouseDownAsync(MouseDownRequest)
+
+
+```csharp
+public Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request)
+```
+
+
+Presses a physical button down at a point without releasing it. Upstream's `mouseDown`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [MouseDownRequest](/api/E2E.Desktop/MouseDownRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_MouseMoveAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_MouseMoveAsync_E2E_Desktop_MouseMoveRequest_"></a>
+
+### MouseMoveAsync(MouseMoveRequest)
+
+
+```csharp
+public Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request)
+```
+
+
+Moves the real pointer, sending drag events while the request's holder has a button down. Upstream's `mouseMove`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [MouseMoveRequest](/api/E2E.Desktop/MouseMoveRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_MouseUpAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_MouseUpAsync_E2E_Desktop_MouseUpRequest_"></a>
+
+### MouseUpAsync(MouseUpRequest)
+
+
+```csharp
+public Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request)
+```
+
+
+Releases a button the request's holder has down, at its last point (Windows releases where the pointer is, as upstream does); one it does not hold is left alone. Upstream's `mouseUp`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [MouseUpRequest](/api/E2E.Desktop/MouseUpRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Desktop_MacOsDriver_PointerAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_PointerAsync_System_Double_System_Double_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__E2E_Desktop_PointerTarget_"></a>
 
@@ -459,6 +522,27 @@ back. Never reports what the clipboard holds.
 | `holder` | [uint](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
 
 **Returns:** [Task&lt;Envelope&lt;ReleasedClipboard&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_ReleasePointerAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_ReleasePointerAsync_System_UInt32_"></a>
+
+### ReleasePointerAsync(uint)
+
+
+```csharp
+public Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder)
+```
+
+
+Releases every button `holder` still has down and forgets its pointer state. Upstream's `releasePointer`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `holder` | [uint](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;ReleasedPointer&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_MacOsDriver_ReopenAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_ReopenAsync_System_Int32_System_Nullable_System_Int64__System_Nullable_System_UInt32__System_Int32_"></a>

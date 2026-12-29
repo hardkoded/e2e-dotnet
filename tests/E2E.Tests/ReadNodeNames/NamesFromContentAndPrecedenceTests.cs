@@ -430,6 +430,44 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
         );
     }
 
+    [Fact]
+    public async Task Reads_a_button_inputs_caption_as_its_text_as_the_text_selector_does_and_no_other_inputs_value()
+    {
+        using var site = await TinySite.StartAsync(
+            """
+            <!DOCTYPE html><html><body>
+            <input type="submit" value="Save" data-testid="submit">
+            <input type="button" value="Cancel" data-testid="button">
+            <input type="reset" value="Clear" data-testid="reset">
+            <input type="submit" data-testid="submit-default">
+            <input type="text" value="typed" data-testid="text">
+            </body></html>
+            """
+        );
+        var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+        await WebSemanticsTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """() => { document.querySelector('[data-testid="submit"]').value = 'Saving…'; }"""
+                );
+            var reads = new List<(string, string?)>();
+            foreach (var id in new[] { "submit", "button", "reset", "submit-default", "text" })
+            {
+                reads.Add((id, await session.Screen.GetByTestId(id).TextContentAsync()));
+            }
+
+            Assert.Equal(
+                [("submit", "Saving…"), ("button", "Cancel"), ("reset", "Clear"), ("submit-default", ""), ("text", "")],
+                reads
+            );
+            var found = await session.Screen.GetByText("Saving…", exact: true).AllAsync();
+            Assert.Equal("submit", await Assert.Single(found).GetAttributeAsync("data-testid"));
+        });
+    }
+
     // Sets the page's content, then checks the tree's role and name for each case and the one element
     // Playwright's role selector resolves for that role and exact name (upstream's locatedTestId) on the same
     // page. `more` reads further from that page.

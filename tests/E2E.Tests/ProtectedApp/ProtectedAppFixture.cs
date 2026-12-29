@@ -9,7 +9,7 @@ namespace E2E.Tests.ProtectedApp;
 
 /// <summary>
 /// The pages of upstream's fixture app (<c>tests/helpers/fixture-app.ts</c>) the protected-app tests open:
-/// <c>/headers</c> shows the <c>x-fixture-header</c> request header, <c>/protected</c> answers a basic-auth
+/// <c>/headers</c> shows the request header <c>?name=</c> names (<c>x-fixture-header</c> without one), <c>/protected</c> answers a basic-auth
 /// challenge, <c>/sw.js</c> is a service worker, and a path in <see cref="ProtectedFixtureApp.Redirects"/> answers <c>302</c>.
 /// </summary>
 internal static class ProtectedAppFixture
@@ -68,7 +68,10 @@ internal static class ProtectedAppFixture
             case "/headers":
                 await TinySite.RespondAsync(
                     context,
-                    Page("Fixture Headers", request.Headers["x-fixture-header"] ?? "none")
+                    Page(
+                        "Fixture Headers",
+                        request.Headers[request.QueryString["name"] ?? "x-fixture-header"] ?? "none"
+                    )
                 );
                 return;
             case "/protected":

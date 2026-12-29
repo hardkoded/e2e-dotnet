@@ -9,7 +9,7 @@ namespace E2E.Electron.Tests.Support;
 
 /// <summary>
 /// A transport whose other end the test plays: what was sent, and a way to answer. .NET-only holder for upstream's <c>fakeTransport</c>
-/// helper of <c>connection.test.ts</c>.
+/// helper of <c>cdp-connection.test.ts</c>.
 /// </summary>
 internal sealed class FakeTransport : ITransport
 {

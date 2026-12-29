@@ -5,8 +5,8 @@
 namespace E2E.Desktop;
 
 /// <summary>
-/// The input runs a caller can cancel: every call that sends input (`act`, `press`, `pointer`, `launch`, `reopen`, `focusWindow`,
-/// `closeWindow`) is given an id, and checks before each input it sends whether that id was cancelled. Rust's <c>runs.rs</c>.
+/// The input runs a caller can cancel: every call that sends input (`act`, `press`, `pointer`, `mouseMove`, `mouseDown`, `mouseUp`, `launch`,
+/// `reopen`, `focusWindow`, `closeWindow`) is given an id, and checks before each input it sends whether that id was cancelled. Rust's <c>runs.rs</c>.
 /// </summary>
 internal static class Runs
 {

@@ -111,7 +111,17 @@ internal sealed partial class DesktopSurface
                 // The driver checks the control offers a context menu, live, before it scrolls one out of view into view (or refuses one it cannot
                 // reach), and counts a failure after that scroll as delivered: the observed actions may be from a read that stalled, which proves
                 // no menu absent.
-                await RefCommandAsync("rightClick", binding, operation).ConfigureAwait(false);
+                await RunPointerAsync(
+                        async () =>
+                        {
+                            await DrainPendingHeldAsync(operation).ConfigureAwait(false);
+                            EnsureNoHeldButtons("secondaryTap");
+                            await RefCommandAsync("rightClick", binding, operation).ConfigureAwait(false);
+                        },
+                        operation,
+                        "secondaryTap"
+                    )
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
                 // A double click needs the real pointer; declared with `physicalInput` alone. A node with no ref (a plain view, text) takes it at its center.
@@ -121,7 +131,7 @@ internal sealed partial class DesktopSurface
                     return;
                 }
 
-                await RefCommandAsync("doubleClick", binding, operation).ConfigureAwait(false);
+                await PointerRefCommandAsync("doubleTap", "doubleClick", binding, operation).ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
                 await RefCommandAsync("focus", binding, operation).ConfigureAwait(false);
@@ -155,7 +165,7 @@ internal sealed partial class DesktopSurface
                     return;
                 }
 
-                await RefCommandAsync("hover", binding, operation).ConfigureAwait(false);
+                await PointerRefCommandAsync("hover", "hover", binding, operation).ConfigureAwait(false);
                 break;
             case LocatorAction.Fill fill:
                 await RefCommandAsync("setValue", binding, operation, new ActExtras { Value = fill.Value })
@@ -306,6 +316,20 @@ internal sealed partial class DesktopSurface
 
         public bool? Physical { get; init; }
     }
+
+    /// <summary>A ref command that moves the real pointer: on its turn of the pointer queue, with no button held.</summary>
+    private Task PointerRefCommandAsync(string what, string action, NodeBinding binding, DesktopOperation operation) =>
+        RunPointerAsync(
+            async () =>
+            {
+                await DrainPendingHeldAsync(operation).ConfigureAwait(false);
+                EnsureNoHeldButtons(what);
+                InvalidatePointerPosition();
+                await RefCommandAsync(action, binding, operation).ConfigureAwait(false);
+            },
+            operation,
+            what
+        );
 
     /// <summary>One action on a node's ref, failures translated.</summary>
     private async Task RefCommandAsync(
@@ -536,9 +560,24 @@ internal sealed partial class DesktopSurface
     /// <see cref="PerformAtAsync"/>, and <paramref name="content"/> when the point is on a node with no ref, which takes no click of its own: the
     /// driver then refuses a control under the pointer after the move, not only another window.
     /// </summary>
-    private async Task PointerAtAsync(Point point, string kind, DesktopOperation context, bool content)
+    private Task PointerAtAsync(Point point, string kind, DesktopOperation context, bool content)
     {
         var operation = context.WithDeadline();
+        return RunPointerAsync(
+            async () =>
+            {
+                await DrainPendingHeldAsync(operation).ConfigureAwait(false);
+                EnsureNoHeldButtons(kind);
+                await SendPointerAtAsync(point, kind, operation, content).ConfigureAwait(false);
+            },
+            operation,
+            kind
+        );
+    }
+
+    /// <summary>The body of <see cref="PointerAtAsync"/>, on its turn of the pointer queue.</summary>
+    private async Task SendPointerAtAsync(Point point, string kind, DesktopOperation operation, bool content)
+    {
         // The point is in the observed window's coordinates: find that window where it is now (it may have moved), or the app's own window before any observation.
         var windows = await OwnWindowsAsync(
                 operation,
@@ -592,14 +631,10 @@ internal sealed partial class DesktopSurface
         // when none came first): one that opened since could cover it, one that closed uncovered what was under it, and one in its place is another.
         var sheetThen = observed is null ? SheetKey(target) : observed.Sheet;
         var sheetNow = SheetKey(forward);
-        if (!SameSheet(sheetNow, sheetThen))
+        if (SheetChange(sheetThen, sheetNow) is { } change)
         {
-            var what =
-                sheetThen is null ? "a sheet opened over the window"
-                : sheetNow is null ? "the sheet the point was taken on closed"
-                : "another sheet took the place of the one the point was taken on";
             throw NotActionable(
-                $"{what} since the point was taken, and the click could land on something else; observe again"
+                $"{change} since the point was taken, and the click could land on something else; observe again"
             );
         }
 
@@ -621,6 +656,7 @@ internal sealed partial class DesktopSurface
             sheetNow is null || sheetNow == DesktopWindows.UnknownSheet ? null : sheetNow,
             content ? true : null
         );
+        InvalidatePointerPosition();
         try
         {
             await InputAsync(
@@ -980,6 +1016,720 @@ internal sealed partial class DesktopSurface
             throw DesktopDriverCalls.Translate(cause, label, true);
         }
     }
+
+    // --- the mouse ---
+
+    /// <summary>Where the last <c>screen.mouse.move</c> left the pointer: the window, the point in it and on screen, and the sheet then.</summary>
+    private sealed record PointerPosition(
+        string WindowId,
+        double X,
+        double Y,
+        double ScreenX,
+        double ScreenY,
+        string? Sheet
+    );
+
+    /// <summary>The window a held button was pressed in and the one it was last dragged to, and whether each call named the first screen.</summary>
+    private sealed record ButtonOwner(
+        string PressedWindowId,
+        bool PressedFirstScreen,
+        string CurrentWindowId,
+        bool CurrentFirstScreen
+    );
+
+    /// <summary>A window a mouse call goes to, with the point on screen and what the driver must still find there.</summary>
+    private sealed record MouseTarget(
+        string WindowId,
+        Point Point,
+        double ScreenX,
+        double ScreenY,
+        string? Sheet,
+        PointerTarget Takes
+    );
+
+    /// <summary>The point a mouse call takes in the window it resolved, and the sheet it expects there (when <paramref name="ExpectsSheet"/>).</summary>
+    private sealed record MousePoint(Point Point, bool ExpectsSheet = false, string? ExpectedSheet = null);
+
+    /// <summary>
+    /// Runs <paramref name="body"/> on its turn of the pointer queue. A call cancelled while it waits fails at once and never runs; one
+    /// that started is waited for. Upstream's <c>runPointer</c>.
+    /// </summary>
+    private async Task RunPointerAsync(Func<Task> body, DesktopOperation operation, string label)
+    {
+        var signal = operation.Signal;
+        EngineException Aborted() => DesktopDriverCalls.AbortError(signal, operation.TimeoutSignal, label);
+        if (signal.IsCancellationRequested)
+        {
+            throw Aborted();
+        }
+
+        // 0 waiting, 1 started, 2 given up while waiting.
+        var turn = 0;
+        var givenUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = _pointerQueue.RunAsync(async () =>
+        {
+            if (Interlocked.CompareExchange(ref turn, 1, 0) != 0)
+            {
+                return;
+            }
+
+            if (signal.IsCancellationRequested)
+            {
+                throw Aborted();
+            }
+
+            await body().ConfigureAwait(false);
+        });
+        using var registration = signal.Register(() =>
+        {
+            if (Interlocked.CompareExchange(ref turn, 2, 0) == 0)
+            {
+                givenUp.TrySetResult();
+            }
+        });
+        if (await Task.WhenAny(run, givenUp.Task).ConfigureAwait(false) != run)
+        {
+            throw Aborted();
+        }
+
+        await run.ConfigureAwait(false);
+    }
+
+    /// <summary>Releases what an earlier holder may still have down, before more input. Upstream's <c>drainPendingHeld</c>.</summary>
+    private async Task DrainPendingHeldAsync(DesktopOperation operation)
+    {
+        const string label = "release held mouse buttons";
+        if (_pendingHeldHolders.Count == 0 || _driver is not { } driver)
+        {
+            return;
+        }
+
+        void ThrowIfAborted()
+        {
+            if (operation.Signal.IsCancellationRequested)
+            {
+                throw DesktopDriverCalls.AbortError(operation.Signal, operation.TimeoutSignal, label);
+            }
+        }
+
+        ThrowIfAborted();
+        var timeoutMs = operation.TimeoutMs;
+        if (timeoutMs <= 0)
+        {
+            throw new EngineException("OPERATION_TIMEOUT", $"{label} timed out", retryable: false);
+        }
+
+        var deadline = Environment.TickCount64 + Math.Min(timeoutMs, 5_000);
+        foreach (var id in _pendingHeldHolders.ToList())
+        {
+            ThrowIfAborted();
+            var remaining = (int)(deadline - Environment.TickCount64);
+            if (remaining <= 0)
+            {
+                break;
+            }
+
+            try
+            {
+                await ReleaseHolderAsync(driver, id, operation.Signal, operation.TimeoutSignal, remaining)
+                    .ConfigureAwait(false);
+                _pendingHeldHolders.Remove(id);
+            }
+            catch (Exception cause)
+                when (cause is not OperationCanceledException
+                    && cause is not EngineException { Code: "CANCELLED" or "OPERATION_TIMEOUT" }
+                )
+            {
+                // Kept for the next attempt; reported below.
+                continue;
+            }
+        }
+
+        ThrowIfAborted();
+        if (_pendingHeldHolders.Count > 0)
+        {
+            throw NotActionable(
+                "a previously held mouse button could not be released yet; retry screen.mouse.up() or check desktop input permissions"
+            );
+        }
+    }
+
+    private static Task<ReleasedPointer> ReleaseHolderAsync(
+        IDesktopDriver driver,
+        uint holder,
+        CancellationToken signal,
+        CancellationToken timeoutSignal,
+        int timeoutMs
+    ) =>
+        DesktopDriverCalls.CallAsync(
+            () => driver.ReleasePointerAsync(holder),
+            new DriverCall
+            {
+                Label = "release held mouse buttons",
+                Input = false,
+                Signal = signal,
+                TimeoutSignal = timeoutSignal,
+                TimeoutMs = timeoutMs,
+            }
+        );
+
+    /// <summary>
+    /// Releases every button the session still holds, so the host's mouse button never stays stuck down. A failure is logged and never
+    /// fails the cleanup. Upstream's <c>releasePointer</c>.
+    /// </summary>
+    private async Task ReleasePointerAsync(
+        CancellationToken signal,
+        int timeoutMs,
+        CancellationToken timeoutSignal = default
+    )
+    {
+        try
+        {
+            await RunPointerAsync(
+                    async () =>
+                    {
+                        var driver = _driver;
+                        var holder = _pointerHolder;
+                        var hasHeld = _heldButtons.Count > 0 || _uncertainButtons.Count > 0;
+                        var hasIdle = !hasHeld && _pointerUsed;
+                        _pointerPosition = null;
+                        _heldButtons.Clear();
+                        _uncertainButtons.Clear();
+                        _pointerUsed = false;
+                        if (driver is null)
+                        {
+                            _pendingHeldHolders.Clear();
+                            _pendingIdleHolders.Clear();
+                            return;
+                        }
+
+                        if (holder is { } current && (hasHeld || hasIdle))
+                        {
+                            (hasHeld ? _pendingHeldHolders : _pendingIdleHolders).Add(current);
+                            _pointerHolder = driver.InputId();
+                        }
+
+                        if (_pendingHeldHolders.Count == 0 && _pendingIdleHolders.Count == 0)
+                        {
+                            return;
+                        }
+
+                        var deadline = Environment.TickCount64 + Math.Min(timeoutMs / 2, 5_000);
+                        async Task DrainAsync(List<uint> queue, int maxAttempts)
+                        {
+                            foreach (var id in queue.ToList())
+                            {
+                                Exception? lastError = null;
+                                for (var attempt = 0; attempt < maxAttempts; attempt++)
+                                {
+                                    var remaining = (int)(deadline - Environment.TickCount64);
+                                    if (remaining <= 0 || signal.IsCancellationRequested)
+                                    {
+                                        break;
+                                    }
+
+                                    try
+                                    {
+                                        await ReleaseHolderAsync(driver, id, signal, timeoutSignal, remaining)
+                                            .ConfigureAwait(false);
+                                        queue.Remove(id);
+                                        lastError = null;
+                                        break;
+                                    }
+                                    catch (Exception cause) when (cause is not OperationCanceledException)
+                                    {
+                                        lastError = cause;
+                                        if (
+                                            attempt + 1 < maxAttempts
+                                            && deadline - Environment.TickCount64 > 50
+                                            && !signal.IsCancellationRequested
+                                        )
+                                        {
+                                            // A cancelled wait is no failure: the next turn of the loop stops on the signal.
+                                            await LaunchOwnership
+                                                .SleepAsync(50, signal)
+                                                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                                        }
+                                    }
+                                }
+
+                                if (lastError is not null)
+                                {
+                                    _log($"held mouse buttons could not be released: {lastError.Message}");
+                                }
+                            }
+                        }
+
+                        await DrainAsync(_pendingHeldHolders, 3).ConfigureAwait(false);
+                        await DrainAsync(_pendingIdleHolders, 1).ConfigureAwait(false);
+                    },
+                    new DesktopOperation(OperationOrigin.Test, timeoutMs, signal, null, timeoutSignal),
+                    "release held mouse buttons"
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            _log($"held mouse buttons could not be released: {cause.Message}");
+        }
+    }
+
+    /// <summary>Gives up the pointer's position, and the holder whose idle state the driver keeps. Upstream's <c>invalidatePointerPosition</c>.</summary>
+    private void InvalidatePointerPosition()
+    {
+        _pointerPosition = null;
+        if (_pointerUsed && _pointerHolder is { } holder && _driver is { } driver)
+        {
+            _pendingIdleHolders.Add(holder);
+            _pointerHolder = driver.InputId();
+            _pointerUsed = false;
+        }
+    }
+
+    private void RequirePhysicalMouse(string method)
+    {
+        if (!Options.PhysicalInput)
+        {
+            throw Unsupported(
+                $"screen.mouse.{method}() requires desktop({{ physicalInput: true }}), which brings the app forward and uses the real pointer"
+            );
+        }
+    }
+
+    private void EnsureNoHeldButtons(string what)
+    {
+        if (_heldButtons.Count > 0 || _uncertainButtons.Count > 0)
+        {
+            throw NotActionable(
+                $"cannot {what} while a mouse button is held down; release it with screen.mouse.up() first"
+            );
+        }
+    }
+
+    private uint RequirePointerHolder()
+    {
+        var driver = RequireDriver();
+        return _pointerHolder ??= driver.InputId();
+    }
+
+    private bool OwnsHeldButton(ButtonOwner? owner, string? screen)
+    {
+        if (owner is null)
+        {
+            return false;
+        }
+
+        if (screen is null)
+        {
+            return true;
+        }
+
+        if (screen == OperationContext.FirstScreen)
+        {
+            var first = _openWindows.FirstId;
+            return owner.PressedFirstScreen
+                || owner.CurrentFirstScreen
+                || (first is not null && (first == owner.PressedWindowId || first == owner.CurrentWindowId));
+        }
+
+        return screen == owner.PressedWindowId || screen == owner.CurrentWindowId;
+    }
+
+    /// <summary>
+    /// The window a mouse call goes to, brought forward unless a drag is on, with the point checked against it and its sheet.
+    /// Upstream's <c>prepareMouseTarget</c>.
+    /// </summary>
+    private async Task<MouseTarget> PrepareMouseTargetAsync(
+        Func<RawWindow, MousePoint> pointIn,
+        bool dragging,
+        DesktopOperation operation,
+        string what
+    )
+    {
+        var windows = await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false);
+        var where = Named(operation.Screen, windows);
+        var observed = _points.Observed(where);
+        var measured = where is CallWindow.NamedWindow named ? named.Id : observed?.Id;
+        var target =
+            where is CallWindow.ActiveWindow && measured is null
+                ? ActiveWindow(windows)
+                : windows.FirstOrDefault(candidate => candidate.Id == measured);
+        if (target is null || target.Bounds is not { } window)
+        {
+            throw NotActionable("the window is no longer on screen; observe again");
+        }
+
+        var resolved = pointIn(target);
+        var (x, y) = (resolved.Point.X, resolved.Point.Y);
+        string Outside(Rect bounds) =>
+            $"({Number(x)}, {Number(y)}) is outside the {Number(bounds.Width)}x{Number(bounds.Height)} window; {what} there would land on another app";
+        if (x < 0 || y < 0 || x >= window.Width || y >= window.Height)
+        {
+            throw NotActionable(Outside(window));
+        }
+
+        var pid = _appProcess.Pid ?? throw InvalidState("the app is not running; open it with app.open()");
+        var bounds = window;
+        var sheetNow = SheetKey(target);
+        if (!dragging)
+        {
+            await RaiseAsync(pid, target.Id, operation).ConfigureAwait(false);
+            var forward = (
+                await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false)
+            ).FirstOrDefault(candidate => candidate.Id == target.Id);
+            if (forward?.Bounds is not { } focused)
+            {
+                throw NotActionable("the window closed as it was brought forward; observe again");
+            }
+
+            if (forward.IsFocused != true)
+            {
+                throw NotActionable("another window took focus as the window was brought forward; observe again");
+            }
+
+            var observedSheet = observed is null ? SheetKey(target) : observed.Sheet;
+            var sheetThen = resolved.ExpectsSheet ? resolved.ExpectedSheet : observedSheet;
+            sheetNow = SheetKey(forward);
+            if (SheetChange(sheetThen, sheetNow) is { } change)
+            {
+                throw NotActionable($"{change} since the point was taken; observe again");
+            }
+
+            if (x >= focused.Width || y >= focused.Height)
+            {
+                throw NotActionable(Outside(focused));
+            }
+
+            bounds = focused;
+        }
+        else if (resolved.ExpectsSheet && SheetChange(resolved.ExpectedSheet, sheetNow) is { } change)
+        {
+            throw NotActionable($"{change} since the point was taken; observe again");
+        }
+
+        var takes = new PointerTarget(
+            pid,
+            target.Id,
+            sheetNow is not null,
+            sheetNow is null || sheetNow == DesktopWindows.UnknownSheet ? null : sheetNow
+        );
+        return new MouseTarget(target.Id, resolved.Point, bounds.X + x, bounds.Y + y, sheetNow, takes);
+    }
+
+    /// <summary>One mouse input of the driver, its failure left untranslated; <paramref name="sent"/> says the driver was called.</summary>
+    private async Task MouseInputAsync(
+        string label,
+        DesktopOperation operation,
+        Action sent,
+        Func<IDesktopDriver, uint, int, Task<Envelope<Nothing>>> start
+    )
+    {
+        var inputId = RequireDriver().InputId();
+        await InputAsync(
+                (driver, timeoutMs) =>
+                {
+                    sent();
+                    return start(driver, inputId, timeoutMs);
+                },
+                new DriverCall
+                {
+                    Label = label,
+                    Input = true,
+                    Signal = operation.Signal,
+                    TimeoutSignal = operation.TimeoutSignal,
+                    TimeoutMs = operation.TimeoutMs,
+                    OnCutOff = () => _driver?.CancelInput(inputId),
+                }
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary><c>screen.mouse.move</c>. Upstream's <c>mouseMove</c>.</summary>
+    public async Task MouseMoveAsync(double x, double y, int? steps, DesktopOperation context)
+    {
+        RequirePhysicalMouse("move");
+        var operation = context.WithDeadline();
+        await RunPointerAsync(
+                async () =>
+                {
+                    ThrowIfClosingApp();
+                    RequireApp();
+                    await DrainPendingHeldAsync(operation).ConfigureAwait(false);
+                    var dragging = _heldButtons.Count > 0 || _uncertainButtons.Count > 0;
+                    var target = await PrepareMouseTargetAsync(
+                            _ => new MousePoint(new Point(x, y)),
+                            dragging,
+                            operation,
+                            "moving the pointer"
+                        )
+                        .ConfigureAwait(false);
+                    if (!dragging && _pointerPosition?.WindowId != target.WindowId)
+                    {
+                        InvalidatePointerPosition();
+                    }
+
+                    var holder = RequirePointerHolder();
+                    var sent = false;
+                    try
+                    {
+                        await MouseInputAsync(
+                                "mouse.move",
+                                operation,
+                                () => sent = true,
+                                (driver, inputId, timeoutMs) =>
+                                    driver.MouseMoveAsync(
+                                        new MouseMoveRequest
+                                        {
+                                            X = target.ScreenX,
+                                            Y = target.ScreenY,
+                                            Steps = steps,
+                                            PointerHolder = holder,
+                                            InputId = inputId,
+                                            TimeoutMs = timeoutMs,
+                                            Target = target.Takes,
+                                        }
+                                    )
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception cause) when (cause is not OperationCanceledException)
+                    {
+                        if (sent && cause is not DriverFailure { NotDelivered: true })
+                        {
+                            _pointerUsed = true;
+                            _pointerPosition = null;
+                        }
+
+                        throw DesktopDriverCalls.Translate(cause, "mouse.move", true);
+                    }
+
+                    _pointerUsed = true;
+                    _pointerPosition = new PointerPosition(
+                        target.WindowId,
+                        x,
+                        y,
+                        target.ScreenX,
+                        target.ScreenY,
+                        target.Sheet
+                    );
+                    if (dragging)
+                    {
+                        var currentFirst = operation.Screen == OperationContext.FirstScreen;
+                        foreach (var buttons in new[] { _heldButtons, _uncertainButtons })
+                        {
+                            foreach (var (button, owner) in buttons.ToList())
+                            {
+                                buttons[button] = owner with
+                                {
+                                    CurrentWindowId = target.WindowId,
+                                    CurrentFirstScreen = currentFirst,
+                                };
+                            }
+                        }
+                    }
+                },
+                operation,
+                "mouse.move"
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary><c>screen.mouse.down</c>. Upstream's <c>mouseDown</c>.</summary>
+    public async Task MouseDownAsync(DesktopMouseButton button, DesktopOperation context)
+    {
+        RequirePhysicalMouse("down");
+        var operation = context.WithDeadline();
+        await RunPointerAsync(
+                async () =>
+                {
+                    ThrowIfClosingApp();
+                    RequireApp();
+                    await DrainPendingHeldAsync(operation).ConfigureAwait(false);
+                    if (_heldButtons.ContainsKey(button))
+                    {
+                        throw NotActionable(
+                            $"the {ButtonName(button)} mouse button is already held down; release it with screen.mouse.up() first"
+                        );
+                    }
+
+                    var dragging = _heldButtons.Count > 0 || _uncertainButtons.Count > 0;
+                    var expected = _pointerPosition;
+                    const string moved =
+                        "the window moved since screen.mouse.move(); call screen.mouse.move(x, y) again before screen.mouse.down()";
+                    var target = await PrepareMouseTargetAsync(
+                            window =>
+                            {
+                                if (expected is null || expected.WindowId != window.Id)
+                                {
+                                    throw NotActionable(
+                                        "screen.mouse.down() needs a pointer position in this window first; call screen.mouse.move(x, y) before screen.mouse.down()"
+                                    );
+                                }
+
+                                if (
+                                    window.Bounds is { } bounds
+                                    && (
+                                        bounds.X + expected.X != expected.ScreenX
+                                        || bounds.Y + expected.Y != expected.ScreenY
+                                    )
+                                )
+                                {
+                                    _pointerPosition = null;
+                                    throw NotActionable(moved);
+                                }
+
+                                return new MousePoint(new Point(expected.X, expected.Y), true, expected.Sheet);
+                            },
+                            dragging,
+                            operation,
+                            "pressing the mouse button"
+                        )
+                        .ConfigureAwait(false);
+                    if (
+                        expected is not null
+                        && (target.ScreenX != expected.ScreenX || target.ScreenY != expected.ScreenY)
+                    )
+                    {
+                        _pointerPosition = null;
+                        throw NotActionable(moved);
+                    }
+
+                    var first = operation.Screen == OperationContext.FirstScreen;
+                    var owner = new ButtonOwner(target.WindowId, first, target.WindowId, first);
+                    var holder = RequirePointerHolder();
+                    var sent = false;
+                    try
+                    {
+                        await MouseInputAsync(
+                                "mouse.down",
+                                operation,
+                                () => sent = true,
+                                (driver, inputId, timeoutMs) =>
+                                    driver.MouseDownAsync(
+                                        new MouseDownRequest
+                                        {
+                                            X = target.ScreenX,
+                                            Y = target.ScreenY,
+                                            Button = ButtonName(button),
+                                            PointerHolder = holder,
+                                            InputId = inputId,
+                                            TimeoutMs = timeoutMs,
+                                            Target = target.Takes,
+                                        }
+                                    )
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception cause) when (cause is not OperationCanceledException)
+                    {
+                        if (sent && cause is not DriverFailure { NotDelivered: true })
+                        {
+                            _pointerUsed = true;
+                            _pointerPosition = null;
+                            _uncertainButtons[button] = owner;
+                        }
+
+                        throw DesktopDriverCalls.Translate(cause, "mouse.down", true);
+                    }
+
+                    _pointerUsed = true;
+                    _heldButtons[button] = owner;
+                    _uncertainButtons.Remove(button);
+                    _pointerPosition = new PointerPosition(
+                        target.WindowId,
+                        target.Point.X,
+                        target.Point.Y,
+                        target.ScreenX,
+                        target.ScreenY,
+                        target.Sheet
+                    );
+                },
+                operation,
+                "mouse.down"
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary><c>screen.mouse.up</c>. Upstream's <c>mouseUp</c>.</summary>
+    public async Task MouseUpAsync(DesktopMouseButton button, DesktopOperation context)
+    {
+        RequirePhysicalMouse("up");
+        var operation = context.WithDeadline();
+        await RunPointerAsync(
+                async () =>
+                {
+                    var recovered = _pendingHeldHolders.Count > 0;
+                    await DrainPendingHeldAsync(operation).ConfigureAwait(false);
+                    var heldOwner = _heldButtons.GetValueOrDefault(button)
+                        ?? _uncertainButtons.GetValueOrDefault(button);
+                    if (!OwnsHeldButton(heldOwner, operation.Screen))
+                    {
+                        if (recovered && _appProcess.Pid is null)
+                        {
+                            return;
+                        }
+
+                        RequireApp();
+                        var windows = await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false);
+                        _ = Named(operation.Screen, windows);
+                        return;
+                    }
+
+                    var holder = RequirePointerHolder();
+                    try
+                    {
+                        await MouseInputAsync(
+                                "mouse.up",
+                                operation,
+                                static () => { },
+                                (driver, inputId, timeoutMs) =>
+                                    driver.MouseUpAsync(
+                                        new MouseUpRequest
+                                        {
+                                            Button = ButtonName(button),
+                                            PointerHolder = holder,
+                                            InputId = inputId,
+                                            TimeoutMs = timeoutMs,
+                                        }
+                                    )
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception cause) when (cause is not OperationCanceledException)
+                    {
+                        if (cause is not DriverFailure { NotDelivered: true })
+                        {
+                            _heldButtons.Remove(button);
+                            _uncertainButtons[button] = heldOwner!;
+                        }
+
+                        throw DesktopDriverCalls.Translate(cause, "mouse.up", true);
+                    }
+
+                    _heldButtons.Remove(button);
+                    _uncertainButtons.Remove(button);
+                },
+                operation,
+                "mouse.up"
+            )
+            .ConfigureAwait(false);
+    }
+
+    private void ThrowIfClosingApp()
+    {
+        if (Volatile.Read(ref _closingApp) > 0)
+        {
+            throw InvalidState("the app is closing or restarting; wait for app.open() or app.close() to finish");
+        }
+    }
+
+    private static string ButtonName(DesktopMouseButton button) =>
+        button switch
+        {
+            DesktopMouseButton.Left => "left",
+            DesktopMouseButton.Right => "right",
+            _ => "middle",
+        };
 
     // --- pixels ---
 

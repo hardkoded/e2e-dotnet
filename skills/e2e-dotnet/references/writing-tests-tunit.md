@@ -67,7 +67,7 @@ public sealed class BillingTests : E2ETest
   is committed with that failure (the unconfirmed acts are evicted), as in the
   other adapters. The commit waits for TUnit's end-of-test event, because the
   hook's failure is in the test result only then.
-- The first attempt can replay. The attempts of `[Retry]` run live and still
+- The first attempt can replay. The attempts of `[Retry]` call the model and still
   record. `[Repeat]` runs the test again, and each run's repeat number reaches
   `report.json` and the run events.
 - The default cache title is the class and method name with every argument
@@ -148,6 +148,9 @@ public sealed class Dashboard : E2ETest
   with none, or with two, the restore fails with `SESSION_UNAVAILABLE`. A setup
   test that fails skips each of its dependents with the cause `setup-failed`. A class-level `[E2ESession]` does not
   apply to the setup tests of that class.
+  A generic setup class is built with the type arguments of its
+  `[GenerateGenericTest(typeof(...))]`; with more than one set of type arguments the restore fails
+  with `SESSION_UNAVAILABLE`.
 - TUnit runs tests in parallel, so the setup test and a test that restores its
   session can start at the same moment, and the setup then runs twice. Put
   `[NotInParallel]` on the class when it must not.

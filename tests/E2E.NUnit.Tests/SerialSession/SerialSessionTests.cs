@@ -73,6 +73,7 @@ public sealed class SerialSessionTests
         );
         Assert.That((string?)members[2]!["error"]!["message"], Does.Contain("the serial group fails here"));
         Assert.That((string?)members[3]!["skip"]!["cause"], Is.EqualTo("serial-predecessor-failed"));
+        Assert.That((string?)members[3]!["skip"]!["reason"], Does.Contain("C_fails\" failed in this group attempt"));
         Assert.That((string?)results["C_fails"]["status"], Is.EqualTo("failed"));
         Assert.That((string?)results["D_is_skipped_after_the_failure"]["status"], Is.EqualTo("skipped"));
     }

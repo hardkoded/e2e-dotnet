@@ -19,10 +19,14 @@ Public types in the `E2E.Desktop` namespace.
 | [DesktopKeys](/api/E2E.Desktop/DesktopKeys/) | The contract's press grammar spelled as a native driver key combo. .NET-only holder name: upstream's toCombo and its tables in keys.ts. |
 | [DesktopLaunchArguments](/api/E2E.Desktop/DesktopLaunchArguments/) | A desktop target's app.launchArguments: the shape check at config load, and the object form spelled as macOS user defaults (upstream's desktop/src/launch-arguments.ts: checkLaunchArguments, appleUserDefaults, launchArgumentList). .NET-only holder name: C# has no free functions. |
 | [DesktopMetadata](/api/E2E.Desktop/DesktopMetadata/) | What context.Metadata names about a desktop target. Upstream's DesktopMetadata (desktop/fixtures.ts). Each read asks the running driver, and fails with INVALID_STATE once the context has closed. |
+| [DesktopMouse](/api/E2E.Desktop/DesktopMouse/) | Physical pointer input to one window, in window points (from its top-left corner). Requires PhysicalInput. Each call is a screen.mouse.&lt;method&gt; step. Upstream's DesktopMouse (fixtures.ts), built by createDesktopMouse of mouse.ts. |
+| [DesktopMouseButtonOptions](/api/E2E.Desktop/DesktopMouseButtonOptions/) | Options for DownAsync and UpAsync. Upstream's DesktopMouseButtonOptions. |
+| [DesktopMouseMoveOptions](/api/E2E.Desktop/DesktopMouseMoveOptions/) | Options for MoveAsync. Upstream's DesktopMouseMoveOptions. |
 | [DesktopNodes](/api/E2E.Desktop/DesktopNodes/) | The native driver's snapshot tree projected onto the contract's semantic nodes. The driver speaks one closed role and state vocabulary (the one agent-desktop defined, which the engine was first built on); this maps it onto the ARIA names screen.getByRole and the agent use on every other engine, so getByRole('textbox') means the same field in a browser, on a phone, and in a desktop app. .NET-only holder name (C# has no free functions): upstream's projectSnapshot and its tables in nodes.ts. |
 | [DesktopOperation](/api/E2E.Desktop/DesktopOperation/) | The operation with one deadline: TimeoutMs reads what is left of the budget the call started with, so every call an action makes (a press that focuses first, a type that clears first) shares one budget instead of each getting the whole of it. .NET-only: upstream passes an OperationContext whose signal and timeoutMs this carries, and withDeadline in surface.ts makes the getter; the port's OperationContext holds a TimeSpan and the token comes as an argument. |
 | [DesktopOptions](/api/E2E.Desktop/DesktopOptions/) | Options of the desktop engine: what the engine is given beside the app under test. The app is the target's app (bundleId, appPath, launchArguments); these options only say how the engine drives it. Port of upstream's DesktopOptions in options.ts. |
 | [DesktopOptionsResolver](/api/E2E.Desktop/DesktopOptionsResolver/) | .NET-only holder name (C# has no free functions): upstream's resolveOptions, hostPlatform, unsupportedPlatform and requireSupportedOS in options.ts. Upstream's DesktopPlatform union is the strings macos and windows. |
+| [DesktopScreenMembers](/api/E2E.Desktop/DesktopScreenMembers/) | What this engine adds to each screen of a context: its mouse. Upstream's DesktopScreen adds mouse to the core screen; C# objects take no members at run time, so a test reads it as screen.Members&lt;DesktopScreenMembers&gt;().Mouse (Members&lt;T&gt;). |
 | [DesktopTargetEngine](/api/E2E.Desktop/DesktopTargetEngine/) | Builds the Engine&lt;T&gt; of a macos config target, for e2e explore and e2e mcp. There is no upstream counterpart: upstream's config holds a live engine handle (desktop()), and the port's e2e.config.json names a platform. The target's app.bundleId and app.appPath reach the engine when a session starts, as for any pinned-app target. |
 | [DesktopWorkerData](/api/E2E.Desktop/DesktopWorkerData/) | What Prepare hands the one worker: nothing, since it drives this machine's own screen. .NET-only: upstream's engine has no worker data. |
 | [Disposition](/api/E2E.Desktop/Disposition/) | How the driver says whether a call reached the app. Upstream's Disposition. |
@@ -35,6 +39,9 @@ Public types in the `E2E.Desktop` namespace.
 | [MacOsDriver](/api/E2E.Desktop/MacOsDriver/) | The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through P/Invoke into the system frameworks. Port of the e2e-desktop-napi crate (lib.rs), which upstream loads into Node through NAPI-RS. Every call that talks to another process runs on a pool thread, in an autorelease pool, and answers an Envelope&lt;T&gt; ({ ok, data } or { ok, error }), never an exception, so the engine maps each failure onto its error contract. Constructing it on any other operating system throws PlatformNotSupportedException. |
 | [MenuClickRequest](/api/E2E.Desktop/MenuClickRequest/) | The options of MenuClickAsync(MenuClickRequest). |
 | [MenuLevelRequest](/api/E2E.Desktop/MenuLevelRequest/) | The options of MenuLevelAsync(MenuLevelRequest). |
+| [MouseDownRequest](/api/E2E.Desktop/MouseDownRequest/) | The options of MouseDownAsync(MouseDownRequest). Upstream's MouseDownOptions. |
+| [MouseMoveRequest](/api/E2E.Desktop/MouseMoveRequest/) | The options of MouseMoveAsync(MouseMoveRequest). Upstream's MouseMoveOptions. |
+| [MouseUpRequest](/api/E2E.Desktop/MouseUpRequest/) | The options of MouseUpAsync(MouseUpRequest). Upstream's MouseUpOptions. |
 | [NativeId](/api/E2E.Desktop/NativeId/) | A native name and value pair a node carries, upstream's native_id. |
 | [NodeBinding](/api/E2E.Desktop/NodeBinding/) | What an action needs to know about a node, kept beside the node the harness sees. Upstream's NodeBinding. |
 | [Nothing](/api/E2E.Desktop/Nothing/) | An empty answer, upstream's Record&lt;string, never&gt;. |
@@ -50,6 +57,7 @@ Public types in the `E2E.Desktop` namespace.
 | [RawSnapshot](/api/E2E.Desktop/RawSnapshot/) | The data of a driver snapshot. Port of upstream's RawSnapshot. |
 | [RawWindow](/api/E2E.Desktop/RawWindow/) | One window of a process, as listWindows answers. Port of upstream's RawWindow. |
 | [ReleasedClipboard](/api/E2E.Desktop/ReleasedClipboard/) | What ReleaseClipboardAsync(uint) answers: whether the clipboard went back. Never what it holds. |
+| [ReleasedPointer](/api/E2E.Desktop/ReleasedPointer/) | What ReleasePointerAsync(uint) answers: how many buttons were released. |
 | [Reopened](/api/E2E.Desktop/Reopened/) | What ReopenAsync came to. Upstream's Reopened. |
 | [ResolvedDesktopOptions](/api/E2E.Desktop/ResolvedDesktopOptions/) | The options with defaults applied, checked once at config load. Port of upstream's ResolvedDesktopOptions. |
 | [ResolvedLaunchArguments](/api/E2E.Desktop/ResolvedLaunchArguments/) | Launch arguments after the checks: a list of strings, or an object of argument name to value (upstream's ResolvedLaunchArguments, readonly string[] \| LaunchArgumentValues). Exactly one of List and Values is set. .NET-only holder: C# has no union type. |
@@ -77,4 +85,5 @@ Public types in the `E2E.Desktop` namespace.
 
 | Type | Summary |
 | --- | --- |
+| [DesktopMouseButton](/api/E2E.Desktop/DesktopMouseButton/) | A mouse button for DownAsync and UpAsync. Upstream's DesktopMouseButton. |
 | [DesktopSnapshotMode](/api/E2E.Desktop/DesktopSnapshotMode/) | What an observation captures. .NET-only enum for upstream's 'full' \| 'interactive' string union. |

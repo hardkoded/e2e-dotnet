@@ -19,10 +19,10 @@ public sealed class ContextSetCookiesTests
     [Fact]
     public Task Sets_every_shape_the_Cookie_type_allows_as_written() =>
         WithBrowserAsync(
-            async (browser, origin) =>
+            async (context, origin) =>
             {
                 var tomorrow = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 86_400;
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "session",
@@ -55,7 +55,7 @@ public sealed class ContextSetCookiesTests
                     },
                 ]);
 
-                var cookies = (await browser.CookiesAsync())
+                var cookies = (await context.CookiesAsync())
                     .Select(cookie =>
                         (cookie.Name, cookie.Value, cookie.Path, cookie.HttpOnly, cookie.SameSite, cookie.Expires)
                     )
@@ -75,9 +75,9 @@ public sealed class ContextSetCookiesTests
     [Fact]
     public Task Scopes_a_URL_form_cookie_to_the_RFC_6265_default_path_of_its_URL() =>
         WithBrowserAsync(
-            async (browser, origin) =>
+            async (context, origin) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "nested",
@@ -98,7 +98,7 @@ public sealed class ContextSetCookiesTests
                     },
                 ]);
 
-                var paths = (await browser.CookiesAsync()).ToDictionary(cookie => cookie.Name, cookie => cookie.Path);
+                var paths = (await context.CookiesAsync()).ToDictionary(cookie => cookie.Name, cookie => cookie.Path);
                 Assert.Equal(
                     new Dictionary<string, string?>
                     {
@@ -114,9 +114,9 @@ public sealed class ContextSetCookiesTests
     [Fact]
     public Task Takes_a_domain_with_a_leading_dot() =>
         WithBrowserAsync(
-            async (browser, _) =>
+            async (context, _) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "session",
@@ -126,7 +126,7 @@ public sealed class ContextSetCookiesTests
                 ]);
                 Assert.Equal(
                     [("session", "127.0.0.1")],
-                    (await browser.CookiesAsync()).Select(cookie => (cookie.Name, cookie.Domain!))
+                    (await context.CookiesAsync()).Select(cookie => (cookie.Name, cookie.Domain!))
                 );
             }
         );
@@ -134,9 +134,9 @@ public sealed class ContextSetCookiesTests
     [Fact]
     public Task Preserves_an_explicit_secure_flag_on_URL_form_cookies() =>
         WithBrowserAsync(
-            async (browser, origin) =>
+            async (context, origin) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "secure-http",
@@ -166,7 +166,7 @@ public sealed class ContextSetCookiesTests
                     },
                 ]);
 
-                var byName = (await browser.CookiesAsync()).ToDictionary(
+                var byName = (await context.CookiesAsync()).ToDictionary(
                     cookie => cookie.Name,
                     cookie => cookie.Secure
                 );
@@ -187,9 +187,9 @@ public sealed class ContextSetCookiesTests
     {
         _ = name;
         return WithBrowserAsync(
-            async (browser, _) =>
+            async (context, _) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "session",
@@ -197,7 +197,7 @@ public sealed class ContextSetCookiesTests
                         Domain = domain,
                     },
                 ]);
-                Assert.Equal([stored], (await browser.CookiesAsync()).Select(cookie => cookie.Domain));
+                Assert.Equal([stored], (await context.CookiesAsync()).Select(cookie => cookie.Domain));
             }
         );
     }
@@ -205,9 +205,9 @@ public sealed class ContextSetCookiesTests
     [Fact]
     public Task Takes_minus_1_as_a_session_cookie_and_the_end_of_the_year_9999_as_the_latest_expiry() =>
         WithBrowserAsync(
-            async (browser, _) =>
+            async (context, _) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "session",
@@ -224,7 +224,7 @@ public sealed class ContextSetCookiesTests
                     },
                 ]);
 
-                var cookies = (await browser.CookiesAsync())
+                var cookies = (await context.CookiesAsync())
                     .Select(cookie => (cookie.Name, Persistent: cookie.Expires is not null))
                     .OrderBy(cookie => cookie.Name, StringComparer.Ordinal);
                 Assert.Equal([("session", false), ("theme", true)], cookies);
@@ -234,9 +234,9 @@ public sealed class ContextSetCookiesTests
     [Fact]
     public Task Takes_back_the_cookies_browser_cookies_returns() =>
         WithBrowserAsync(
-            async (browser, _) =>
+            async (context, _) =>
             {
-                await browser.SetCookiesAsync([
+                await context.SetCookiesAsync([
                     new BrowserCookie
                     {
                         Name = "session",
@@ -254,10 +254,10 @@ public sealed class ContextSetCookiesTests
                     },
                 ]);
 
-                var saved = await browser.CookiesAsync();
-                await browser.ClearCookiesAsync();
-                await browser.SetCookiesAsync(saved);
-                Assert.Equal(saved, await browser.CookiesAsync());
+                var saved = await context.CookiesAsync();
+                await context.ClearCookiesAsync();
+                await context.SetCookiesAsync(saved);
+                Assert.Equal(saved, await context.CookiesAsync());
             }
         );
 
@@ -321,12 +321,12 @@ public sealed class ContextSetCookiesTests
     [InlineData("a bad second cookie", "context.setCookies cookies[1] sameSite")]
     public Task Partial_Refuses_s_with_INVALID_ARGUMENT_setting_nothing(string name, string message) =>
         WithBrowserAsync(
-            async (browser, _) =>
+            async (context, _) =>
             {
-                var error = await Assert.ThrowsAsync<TestException>(() => browser.SetCookiesAsync(Refused(name)));
+                var error = await Assert.ThrowsAsync<TestException>(() => context.SetCookiesAsync(Refused(name)));
                 Assert.Equal("INVALID_ARGUMENT", error.Code);
                 Assert.Contains(message, error.Message, StringComparison.Ordinal);
-                Assert.Empty(await browser.CookiesAsync());
+                Assert.Empty(await context.CookiesAsync());
             }
         );
 
@@ -384,7 +384,7 @@ public sealed class ContextSetCookiesTests
 
     /// <summary>Opens an empty page on a local site, whose origin is the base URL.</summary>
     internal static async Task WithBrowserAsync(
-        Func<Browser, string, Task> body,
+        Func<WebContext, string, Task> body,
         BrowserName name = BrowserName.Chromium
     )
     {
@@ -395,9 +395,10 @@ public sealed class ContextSetCookiesTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true })
+                    Definition = EngineDefinitions.Of(
+                        WebEngine.Create(new WebEngineOptions { BrowserName = name, Headless = true })
                     ),
+                    HookApp = HookApps.At(site.Url),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
                     TestTitle = "context.setCookies",
@@ -408,7 +409,7 @@ public sealed class ContextSetCookiesTests
             await WebEngineTests.RunAsync(session, async () =>
             {
                 await session.Screen.NavigateAsync("/");
-                await body(session.BrowserCore, new Uri(site.Url).GetLeftPart(UriPartial.Authority));
+                await body(session.Web(), new Uri(site.Url).GetLeftPart(UriPartial.Authority));
             });
         }
         finally

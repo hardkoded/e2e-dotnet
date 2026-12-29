@@ -237,7 +237,7 @@ the `ActAsync` calls that finished before the check started when a later
 step fails, across all clients in the test (await concurrent actions before
 the final check). `Expect.Poll` and a plain-value check confirm nothing, so
 end with a locator check too. When the test fails, every goal after the last
-passing confirmation runs live again on the next run: the arrange block's
+passing confirmation calls the model again on the next run: the arrange block's
 closing wait keeps the setup goals cached while you fix the act or the
 assertions.
 
@@ -521,6 +521,8 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `TextContentAsync`, `InputValueAsync`, `GetAttributeAsync`, `IsEnabledAsync`,
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
+On web, an `<input>` of type `submit`, `button`, or `reset` reads its `value`,
+the caption it shows, as its text.
 On web, as in Playwright, the box of a stroked SVG shape includes its stroke, so
 a horizontal `<line>` with `stroke-width="12"` is 12 pixels tall.
 An attribute name matches in any letter case, as in a page:
@@ -769,8 +771,11 @@ sources, or the type a generic class was closed with). The built instance's
 class once per target; a run fixture (`E2ERunFixture`) builds it with each set
 of arguments to read the plan. Each attempt's result row and artifact directory
 name its target, so one test on two targets keeps two rows and two artifact
-directories; a test left out on every target keeps one skipped row per target,
-with no attempts or artifacts.
+directories; each target a test is left out on (a filter, `--last-failed`,
+`[Fixme]`) keeps its own skipped row, with no attempts or artifacts, and only
+that target's instance skips. A test that `--last-failed` passed on `web` and
+failed on `other` runs on `other` alone. A class whose target the plan cannot
+read (below) is skipped only when the test is left out on every target.
 
 An xUnit class, collection, or assembly fixture is not built a second time, and
 a TUnit data source's objects are not passed again: the constructor gets null

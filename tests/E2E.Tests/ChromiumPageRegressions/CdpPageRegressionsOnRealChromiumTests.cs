@@ -1633,6 +1633,22 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Taps_a_button_below_the_fold_in_a_rotateY_card_that_skips_its_content_with_contentVisibility_auto()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = '<div id="pane" style="overflow:auto;width:420px;height:360px;perspective:900px"></div><p id="out"></p>';
+              for (let i = 1; i < 7; i++) pane.innerHTML += '<article style="height:220px;margin:16px;padding:12px;transform:rotateY(50deg);content-visibility:auto"><h3>Deal ' + i + '</h3><button onclick="out.textContent = this.textContent">Order ' + i + '</button></article>';
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync(ByRole("button", "Order 3")), new LocatorAction.Tap(), 3_000);
+        Assert.Equal("Order 3", await own.Page.InnerTextAsync("#out"));
+    }
+
+    [Fact]
     public async Task Taps_a_custom_element_below_the_fold_whose_own_scrollIntoView_scrolls_only_its_list()
     {
         await using var own = await TabAsync("/own-scroll-into-view");

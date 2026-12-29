@@ -43,6 +43,20 @@ public sealed class LeftOutFixture : E2ETest
     public void RecordDerivedSetUp() => DerivedSetUpRan = true;
 }
 
+/// <summary>A generic fixture: discovery finds it open, and NUnit runs it closed.</summary>
+[Explicit("Run by RunSelectionTests")]
+[TestFixture(typeof(int))]
+public sealed class LeftOutGenericFixture<T> : E2ETest
+{
+    public static string? ReportedFile;
+
+    [Test]
+    public void Is_left_out_of_a_generic_class() => Assert.Fail("A test the filters left out must not run.");
+
+    [Test]
+    public void Is_reported_by_its_generic_class() => ReportedFile = TestFile;
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out.
@@ -121,8 +135,8 @@ public sealed class RunSelectionTests
                 new Dictionary<string, string> { [$"{typeof(LeftOutFixture).FullName}.B"] = "two" }
             );
 
-            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "A"), Is.EqualTo("one"));
-            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "B"), Is.EqualTo("two"));
+            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "A", () => "web"), Is.EqualTo("one"));
+            Assert.That(E2E.NUnit.RunSelection.ReasonFor(typeof(LeftOutFixture), "B", () => "web"), Is.EqualTo("two"));
         }
         finally
         {
@@ -151,6 +165,63 @@ public sealed class RunSelectionTests
         {
             E2E.NUnit.RunSelection.Set(new Dictionary<string, string>());
         }
+    }
+
+    [Test]
+    public void Keys_a_test_of_a_generic_class_as_discovery_finds_it()
+    {
+        var found = E2E.NUnit.RunSelection.Discover(
+            [typeof(LeftOutGenericFixture<>)],
+            typeof(RunSelectionTests).Assembly,
+            includeExplicit: true
+        );
+        var leftOut = found.Single(test =>
+            test.Title == nameof(LeftOutGenericFixture<>.Is_left_out_of_a_generic_class)
+        );
+        E2E.NUnit.RunSelection.Set(new Dictionary<string, string> { [leftOut.Key] = "login.cs did not change" });
+        try
+        {
+            var skipped = NestedRun.Run(nameof(LeftOutGenericFixture<>.Is_left_out_of_a_generic_class));
+            var reported = NestedRun.Run(nameof(LeftOutGenericFixture<>.Is_reported_by_its_generic_class));
+
+            Assert.That(skipped.ResultState.Status, Is.EqualTo(TestStatus.Skipped), skipped.Message);
+            Assert.That(reported.ResultState.Status, Is.EqualTo(TestStatus.Passed), reported.Message);
+            Assert.That(
+                LeftOutGenericFixture<int>.ReportedFile,
+                Is.EqualTo(leftOut.Namespace + "." + leftOut.TypeName)
+            );
+        }
+        finally
+        {
+            E2E.NUnit.RunSelection.Set(new Dictionary<string, string>());
+        }
+    }
+
+    [Test]
+    public void Titles_the_setup_test_of_a_generic_class_as_NUnit_does()
+    {
+        var reported = NestedRun.Run(nameof(LeftOutGenericFixture<>.Is_reported_by_its_generic_class));
+
+        Assert.That(
+            E2E.NUnit.RunSelection.FixtureNameOf(typeof(LeftOutGenericFixture<int>))
+                + "."
+                + nameof(LeftOutGenericFixture<>.Is_reported_by_its_generic_class),
+            Is.EqualTo(reported.FullName)
+        );
+    }
+
+    [Test]
+    public void Keeps_apart_the_serial_groups_of_the_types_a_generic_class_is_closed_with()
+    {
+        var file = E2EFixture.TestFileOf(typeof(LeftOutGenericFixture<int>))!;
+
+        Assert.That(E2EFixture.TestFileOf(typeof(LeftOutGenericFixture<string>)), Is.EqualTo(file));
+        Assert.That(
+            AttemptReport.SerialIdOf(file, E2EFixture.TypeArgumentsOf(typeof(LeftOutGenericFixture<int>))),
+            Is.Not.EqualTo(
+                AttemptReport.SerialIdOf(file, E2EFixture.TypeArgumentsOf(typeof(LeftOutGenericFixture<string>)))
+            )
+        );
     }
 
     private sealed class LeaveEverythingOut(string root) : E2ERunFixture
@@ -194,7 +265,8 @@ public sealed class RunSelectionTests
                             .Agent
                             .ControlInventoryTests
                             .Check_picks_a_radio_the_pick_replaces_with_its_summary
-                    )
+                    ),
+                    () => "web"
                 ),
                 Is.EqualTo("left out")
             );
@@ -213,7 +285,8 @@ public sealed class RunSelectionTests
                             .Agent
                             .ControlInventoryTests
                             .Check_picks_a_radio_the_pick_replaces_with_its_summary
-                    )
+                    ),
+                    () => "web"
                 ),
                 Is.Null
             );

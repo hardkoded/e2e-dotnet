@@ -589,7 +589,7 @@ internal static class ReadSemantics
             if (style.backgroundImage !== "none" && style.backgroundImage !== "") return true;
             // A fully transparent color serializes with a zero alpha component.
             const background = style.backgroundColor;
-            if (background !== "" && background !== "transparent" && !/,\s*0\)$/.test(background)) return true;
+            if (background !== "" && background !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(background)) return true;
             if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none") return true;
             const sides = ["borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth"];
             const styles = ["borderTopStyle", "borderRightStyle", "borderBottomStyle", "borderLeftStyle"];
@@ -1227,8 +1227,10 @@ internal static class ReadSemantics
           // shadow root. Where no open root adds text, this is innerText exactly. A closed root stays unread, as Playwright leaves it.
           const shadowTextOf = (el) => walkedTextOf(el).text;
           // Upstream's projectedText: the text a locator reads of an element. A visibility: hidden one reads what a visible descendant
-          // shows, and its DOM text when nothing in it shows or it is not rendered.
-          const projectedText = (el, style) => {
+          // shows, and its DOM text when nothing in it shows or it is not rendered. A locator read of a button input is its value, the
+          // caption it shows; the tree names it by that value already.
+          const projectedText = (el, style, forLocator) => {
+            if (forLocator && isButtonInput(el)) return valueOf(el);
             if (style?.visibility === "visible") return shadowTextOf(el);
             if (style === undefined || !isHtml(el)) return paintableTextOf(el);
             const shown = shadowTextOf(el);
@@ -2414,7 +2416,7 @@ internal static class ReadSemantics
               text: secure ? ""
                 : skipText
                   ? clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : el.innerText, textLimit)
-                  : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : projectedText(el, styleOf(el)), textLimit),
+                  : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : projectedText(el, styleOf(el), forLocator), textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
               value: secure || (target !== el && isSecureField(target)) ? null : value,

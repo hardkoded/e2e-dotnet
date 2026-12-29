@@ -65,7 +65,10 @@ judgments), `features/project-tools`, `features/custom-executors`,
 Writing your own engine (`reference/engine`): a session is built over the
 `EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes
 that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
-with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
+with `EngineHandleBridge.ToSessionHandle`. A target or a launch refuses an
+engine whose `Name`, `Version`, or `Platform` is blank, or whose `AppIdentity` is
+null (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch).
+`EngineArtifacts.Screenshot` returns
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
@@ -161,9 +164,9 @@ of either cancels the other, is a run error, and no test runs.
   once per target. A setup test and the tests that restore its session run on
   the same target, or a selecting run fails with `COLLECTION_ERROR`. Each
   attempt's result row and artifact directory name its target, so a test on two
-  targets keeps two rows and two directories; a test left out on every target
-  has one skipped row per target (topic `writing-tests`, "Scope a test to
-  targets").
+  targets keeps two rows and two directories; each target a test is left out on
+  (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, and only that
+  target's instance skips (topic `writing-tests`, "Scope a test to targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
@@ -328,7 +331,8 @@ of either cancels the other, is a run error, and no test runs.
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
-  its todo in its arrange block.
+  its todo in its arrange block. The exception is a state held between a
+  desktop `Mouse.DownAsync()` and `Mouse.UpAsync()`, such as a drag preview.
 - **Test isolation:** each test owns its starting state. Clean up shared
   server data in the framework's teardown, never at the end of a test body,
   and never chain tests across shared state.

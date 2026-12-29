@@ -41,7 +41,7 @@ public sealed class AFileAppUrlTests
             "site/index.html",
             TargetApps.ResolveTargetIdentity(
                 "web",
-                new WebEngineAdapter(),
+                WebEngine.Create(),
                 Path.GetDirectoryName(Path.GetDirectoryName(new Uri(Url).LocalPath))!,
                 null,
                 new AppConfig { Url = Url }
@@ -123,7 +123,7 @@ public sealed class AFileAppUrlTests
     [Fact]
     public void Keeps_a_host_named_file_an_https_app_with_the_web_engines_headers()
     {
-        var web = new WebEngineAdapter(
+        var web = WebEngine.Create(
             new WebEngineOptions { Headers = new Dictionary<string, string> { ["x-preview"] = "synthetic" } }
         );
         var declared = new AppConfig { Url = "file:8443/report" };

@@ -49,53 +49,16 @@ public interface ITransport
 }
 
 /// <summary>
-/// The transports of <c>cdp/connection.ts</c> (<c>pipeTransport</c>, <c>webSocketTransport</c>). .NET-only holder name: C# has no
-/// free functions. Commands and events are untyped JSON, since there is no <c>devtools-protocol</c> typing package.
+/// The transports: <c>pipeTransport</c> of upstream's <c>dom/src/cdp/connection.ts</c> here, <c>webSocketTransport</c> of
+/// <c>electron/src/cdp/websocket.ts</c> in <c>WebSocket.cs</c>. .NET-only holder name: C# has no free functions. Commands and events are untyped JSON, since there is no <c>devtools-protocol</c> typing package.
 /// </summary>
-public static class Transports
+public static partial class Transports
 {
     /// <summary>
     /// The pipe a browser started with <c>--remote-debugging-pipe</c> reads commands from (its fd 3) and writes to (its fd 4): JSON
     /// messages, each ended by a NUL byte. No port is opened, so no other process can connect. Upstream's <c>pipeTransport</c>.
     /// </summary>
     public static ITransport PipeTransport(Stream write, Stream read) => new PipeTransportImpl(write, read);
-
-    /// <summary>
-    /// A WebSocket endpoint, such as the one a Node inspector listens on; throws when it cannot be reached within
-    /// <paramref name="timeout"/>. Upstream's <c>webSocketTransport</c>.
-    /// </summary>
-    public static async Task<ITransport> WebSocketTransportAsync(
-        Uri url,
-        TimeSpan timeout,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var socket = new ClientWebSocket();
-        try
-        {
-            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timer.CancelAfter(timeout);
-            try
-            {
-                await socket.ConnectAsync(url, timer.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                throw new TimeoutException($"no answer from {url} within {(int)timeout.TotalMilliseconds}ms");
-            }
-            catch (WebSocketException error)
-            {
-                throw new InvalidOperationException($"cannot connect to {url}", error);
-            }
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-
-        return new WebSocketTransportImpl(socket);
-    }
 
     private sealed class PipeTransportImpl : ITransport
     {
@@ -115,6 +78,11 @@ public static class Transports
 
         public void Send(string message)
         {
+            if (Volatile.Read(ref _closedOnce) == 1)
+            {
+                throw new InvalidOperationException("connection closed");
+            }
+
             try
             {
                 var bytes = Encoding.UTF8.GetBytes(message + "\0");
@@ -244,7 +212,8 @@ public static class Transports
             }
             finally
             {
-                Closed();
+                // The end of the input closes both halves, as upstream's `end`, `close` and `error` listeners do.
+                Close();
             }
         }
 
@@ -267,181 +236,6 @@ public static class Transports
             }
         }
     }
-
-    private sealed class WebSocketTransportImpl : ITransport
-    {
-        private readonly ClientWebSocket _socket;
-        private readonly List<Action<string>> _messageHandlers = [];
-        private readonly List<Action> _closeHandlers = [];
-        private readonly SemaphoreSlim _sendLock = new(1, 1);
-        private readonly CancellationTokenSource _lifetime = new();
-        private int _started;
-        private bool _closedRaised;
-
-        public WebSocketTransportImpl(ClientWebSocket socket)
-        {
-            _socket = socket;
-        }
-
-        public void Send(string message)
-        {
-            var bytes = Encoding.UTF8.GetBytes(message);
-            _ = SendAsync(bytes);
-        }
-
-        public void OnMessage(Action<string> handler)
-        {
-            lock (_messageHandlers)
-            {
-                _messageHandlers.Add(handler);
-            }
-
-            // Reading starts with the first listener, so no message or close is lost before one is there to hear it.
-            if (Interlocked.Exchange(ref _started, 1) == 0)
-            {
-                _ = Task.Run(ReceiveLoopAsync);
-            }
-        }
-
-        public void OnClose(Action handler)
-        {
-            var already = false;
-            lock (_closeHandlers)
-            {
-                if (_closedRaised)
-                {
-                    already = true;
-                }
-                else
-                {
-                    _closeHandlers.Add(handler);
-                }
-            }
-
-            if (already)
-            {
-                handler();
-            }
-        }
-
-        public void Close()
-        {
-            try
-            {
-                _lifetime.Cancel();
-                _socket.Abort();
-            }
-            finally
-            {
-                _socket.Dispose();
-                RaiseClosed();
-            }
-        }
-
-        private async Task SendAsync(byte[] bytes)
-        {
-            try
-            {
-                await _sendLock.WaitAsync(_lifetime.Token).ConfigureAwait(false);
-                try
-                {
-                    await _socket
-                        .SendAsync(bytes, WebSocketMessageType.Text, true, _lifetime.Token)
-                        .ConfigureAwait(false);
-                }
-                finally
-                {
-                    _sendLock.Release();
-                }
-            }
-            catch (Exception error)
-                when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
-            {
-                // A command that cannot be written has no answer coming: the connection ends.
-                System.Diagnostics.Trace.TraceWarning($"websocket send failed: {error.Message}");
-                Close();
-            }
-        }
-
-        private async Task ReceiveLoopAsync()
-        {
-            var buffer = new byte[16 * 1024];
-            var message = new MemoryStream();
-            try
-            {
-                while (true)
-                {
-                    var result = await _socket.ReceiveAsync(buffer.AsMemory(), _lifetime.Token).ConfigureAwait(false);
-                    if (result.MessageType == WebSocketMessageType.Close)
-                    {
-                        // The peer closed first: answer its close frame, within a bound, so it does not wait on a socket we dropped.
-                        using var reply = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                        try
-                        {
-                            await _socket
-                                .CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, reply.Token)
-                                .ConfigureAwait(false);
-                        }
-                        catch (Exception error)
-                            when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
-                        {
-                            System.Diagnostics.Trace.TraceInformation($"websocket close reply failed: {error.Message}");
-                        }
-
-                        break;
-                    }
-
-                    message.Write(buffer, 0, result.Count);
-                    if (!result.EndOfMessage)
-                    {
-                        continue;
-                    }
-
-                    var text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
-                    message.SetLength(0);
-                    Action<string>[] handlers;
-                    lock (_messageHandlers)
-                    {
-                        handlers = [.. _messageHandlers];
-                    }
-
-                    foreach (var handler in handlers)
-                    {
-                        handler(text);
-                    }
-                }
-            }
-            catch (Exception error)
-                when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
-            {
-                System.Diagnostics.Trace.TraceInformation($"websocket receive ended: {error.Message}");
-            }
-            finally
-            {
-                Close();
-            }
-        }
-
-        private void RaiseClosed()
-        {
-            Action[] closers;
-            lock (_closeHandlers)
-            {
-                if (_closedRaised)
-                {
-                    return;
-                }
-
-                _closedRaised = true;
-                closers = [.. _closeHandlers];
-            }
-
-            foreach (var closer in closers)
-            {
-                closer();
-            }
-        }
-    }
 }
 
 /// <summary>
@@ -460,10 +254,11 @@ public sealed class Connection
     private readonly ITransport _transport;
     private readonly Dictionary<long, Pending> _pending = [];
     private readonly Dictionary<string, Session> _sessions = [];
+    private readonly Dictionary<string, string> _parents = [];
     private readonly List<Action> _closeHandlers = [];
     private readonly object _gate = new();
     private long _nextId = 1;
-    private bool _closed;
+    private volatile bool _closed;
 
     /// <summary>Creates a connection over <paramref name="transport"/>.</summary>
     public Connection(ITransport transport)
@@ -498,6 +293,11 @@ public sealed class Connection
     /// <summary>The session of an attached target, by the id <c>Target.attachToTarget</c> answered with.</summary>
     public Session Session(string sessionId)
     {
+        if (sessionId.Length == 0)
+        {
+            return Root;
+        }
+
         lock (_gate)
         {
             if (!_sessions.TryGetValue(sessionId, out var session))
@@ -551,18 +351,24 @@ public sealed class Connection
         {
             _transport.Send(payload);
         }
-        catch
+        catch (Exception cause)
         {
             lock (_gate)
             {
                 _pending.Remove(id);
             }
 
-            throw;
+            // .NET-only: the pipe can end on its reading thread before the close handler has run; the caller gets the same failure.
+            source.TrySetException(
+                cause is InvalidOperationException ? new ProtocolError(method, "connection closed") : cause
+            );
         }
 
         return source.Task;
     }
+
+    /// <summary>Whether the connection has closed. Upstream's <c>isClosed</c>.</summary>
+    internal bool IsClosed => _closed;
 
     /// <summary>Runs <paramref name="handler"/> when the connection closes, once. Upstream's <c>onClose</c>.</summary>
     /// <param name="handler">What to run on the close.</param>
@@ -599,6 +405,11 @@ public sealed class Connection
     /// <summary>Closes the transport; every pending command fails.</summary>
     public void Close()
     {
+        if (_closed)
+        {
+            return;
+        }
+
         try
         {
             _transport.Close();
@@ -645,6 +456,16 @@ public sealed class Connection
                     result = property.Value.Clone();
                     break;
                 case "error" when property.Value.ValueKind == JsonValueKind.Object:
+                    // Upstream's `String(message)` throws on an object with its own `toString`, which closes the connection.
+                    if (
+                        property.Value.TryGetProperty("message", out var shadowing)
+                        && shadowing.ValueKind == JsonValueKind.Object
+                        && shadowing.TryGetProperty("toString", out _)
+                    )
+                    {
+                        throw new JsonException("the error's message cannot become a string");
+                    }
+
                     var text = property.Value.TryGetProperty("message", out var m) ? m.ToString() : "undefined";
                     int? code =
                         property.Value.TryGetProperty("code", out var c)
@@ -662,6 +483,11 @@ public sealed class Connection
 
     private void Dispatch(Message message)
     {
+        if (_closed)
+        {
+            return;
+        }
+
         if (message.Id is { } id)
         {
             Pending? pending;
@@ -697,13 +523,23 @@ public sealed class Connection
         }
 
         var parameters = message.Params ?? EmptyObject();
-        if (
-            message.Method == "Target.detachedFromTarget"
-            && parameters.TryGetProperty("sessionId", out var detached)
-            && detached.ValueKind == JsonValueKind.String
-        )
+        var target =
+            parameters.ValueKind == JsonValueKind.Object
+            && parameters.TryGetProperty("sessionId", out var named)
+            && named.ValueKind == JsonValueKind.String
+                ? named.GetString()
+                : null;
+        if (message.Method == "Target.attachedToTarget" && message.SessionId is { } parent && target is not null)
         {
-            Forget(detached.GetString()!);
+            lock (_gate)
+            {
+                _parents[target] = parent;
+            }
+        }
+
+        if (message.Method == "Target.detachedFromTarget" && target is not null)
+        {
+            DetachSession(target);
         }
 
         session?.Emit(message.Method, parameters);
@@ -713,11 +549,31 @@ public sealed class Connection
 
     private static JsonElement EmptyObject() => s_emptyObject;
 
-    /// <summary>Drops a detached session. The browser never answers its pending commands, so they fail here rather than hang.</summary>
-    private void Forget(string sessionId)
+    /// <summary>
+    /// Drops a detached session, and every session attached through it. The browser never answers their pending commands, so they fail
+    /// here rather than hang. Upstream's <c>detachSession</c>.
+    /// </summary>
+    private void DetachSession(string sessionId)
     {
+        if (sessionId.Length == 0)
+        {
+            return;
+        }
+
         Session? session;
+        List<string> children;
         List<Pending> failed = [];
+        lock (_gate)
+        {
+            _parents.Remove(sessionId);
+            children = [.. _parents.Where(entry => entry.Value == sessionId).Select(entry => entry.Key)];
+        }
+
+        foreach (var child in children)
+        {
+            DetachSession(child);
+        }
+
         lock (_gate)
         {
             _sessions.Remove(sessionId, out session);
@@ -758,11 +614,13 @@ public sealed class Connection
             _pending.Clear();
             sessions = [.. _sessions.Values];
             _sessions.Clear();
-            Root.MarkDetached();
+            _parents.Clear();
             foreach (var session in sessions)
             {
                 session.MarkDetached();
             }
+
+            Root.MarkDetached();
         }
 
         foreach (var pending in failed)
@@ -802,6 +660,7 @@ public sealed class Session
 {
     private readonly Connection _connection;
     private readonly Dictionary<string, List<Action<JsonElement>>> _listeners = [];
+    private readonly HashSet<Action<ProtocolError>> _waiters = [];
     private readonly object _gate = new();
     private volatile bool _detached;
 
@@ -849,6 +708,11 @@ public sealed class Session
     {
         lock (_gate)
         {
+            if (_detached || _connection.IsClosed)
+            {
+                return new Subscription(static () => { });
+            }
+
             if (!_listeners.TryGetValue(eventName, out var handlers))
             {
                 handlers = [];
@@ -874,6 +738,65 @@ public sealed class Session
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// The next <paramref name="eventName"/> of this session that <paramref name="predicate"/> accepts. Fails with a
+    /// <see cref="ProtocolError"/> when the session detaches or the connection closes first. Upstream's <c>once</c>.
+    /// </summary>
+    internal Task<JsonElement> OnceAsync(
+        string eventName,
+        Func<JsonElement, bool>? predicate = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        IDisposable? subscription = null;
+        CancellationTokenRegistration registration = default;
+
+        void Fail(ProtocolError error) => source.TrySetException(error);
+
+        lock (_gate)
+        {
+            if (_detached || _connection.IsClosed)
+            {
+                var reason = _connection.IsClosed ? "connection closed" : "session detached";
+                return Task.FromException<JsonElement>(new ProtocolError(eventName, reason));
+            }
+
+            _waiters.Add(Fail);
+            subscription = On(eventName, parameters =>
+            {
+                try
+                {
+                    if (predicate is null || predicate(parameters))
+                    {
+                        source.TrySetResult(parameters);
+                    }
+                }
+                catch (Exception error)
+                {
+                    source.TrySetException(error);
+                }
+            });
+        }
+
+        registration = cancellationToken.Register(() => source.TrySetCanceled(cancellationToken));
+        _ = source.Task.ContinueWith(
+            _ =>
+            {
+                registration.Unregister();
+                subscription.Dispose();
+                lock (_gate)
+                {
+                    _waiters.Remove(Fail);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return source.Task;
     }
 
     internal void Emit(string eventName, JsonElement parameters)
@@ -902,6 +825,12 @@ public sealed class Session
     {
         lock (_gate)
         {
+            foreach (var reject in _waiters)
+            {
+                reject(new ProtocolError("event", _connection.IsClosed ? "connection closed" : "session detached"));
+            }
+
+            _waiters.Clear();
             _detached = true;
             _listeners.Clear();
         }
