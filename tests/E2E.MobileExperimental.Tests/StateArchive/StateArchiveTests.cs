@@ -70,4 +70,22 @@ public sealed class StateArchiveTests : StateTestBase
 
         Assert.IsType<AndroidAppStateData>(state);
     }
+
+    [Fact]
+    public void Reads_the_last_of_two_equal_keys_below_the_top_level()
+    {
+        var parsed = StateCodec.ParseJson("""{"files":[{"name":"a","name":"b"}]}""");
+
+        Assert.Equal("b", (string?)parsed!["files"]![0]!["name"]);
+    }
+
+    [Fact]
+    public async Task Takes_an_empty_file_it_may_not_read_for_a_regular_file()
+    {
+        var path = Path.Combine(MakeTempDir("e2e-unreadable-"), "empty");
+        await File.WriteAllTextAsync(path, "");
+        File.SetUnixFileMode(path, UnixFileMode.None);
+
+        Assert.True(Archive.IsRegularFile(path));
+    }
 }
