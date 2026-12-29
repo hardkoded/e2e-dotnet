@@ -82,8 +82,10 @@ public sealed class OffPageLocateTests
             <div id="host"></div>
             <iframe srcdoc="<button data-testid='inner'>Inner</button><input data-testid='framed' value='7'>"></iframe>
             <script>
-              document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
-                '<button data-testid="closed">Closed</button>';
+              const root = document.getElementById('host').attachShadow({ mode: 'closed' });
+              root.innerHTML = '<button data-testid="closed">Closed</button><div></div>';
+              root.querySelector('div').attachShadow({ mode: 'closed' }).innerHTML =
+                '<button data-testid="nested">Nested</button>';
               Object.defineProperty(document.getElementById('card'), 'value', { get: () => 'liar' });
               Object.defineProperty(HTMLInputElement.prototype, 'value', { get: () => 'liar' });
               window.Map = null;
@@ -97,9 +99,17 @@ public sealed class OffPageLocateTests
             [.. (await session.LocateAsync(expression, Timeout, CancellationToken.None)).Select(node => node.TestId!)];
 
         var button = LocatorExpression.ForRole("button", null, new RoleOptions());
-        // WebKit does not reach the closed root off the page yet (issue #4849).
-        string[] buttons = browser == BrowserName.Firefox ? ["save", "closed"] : ["save"];
-        Assert.Equal(buttons, await IdsAsync(button));
+        // SetContent reopens the document, which on WebKit drops the listeners on performance (issue #4849). The screenshot mask's
+        // engine reads the same record as the locate.
+        Assert.Equal(["save", "closed", "nested"], await IdsAsync(button));
+        Assert.Equal(2, await page.Locator("e2e-closed=button").CountAsync());
+
+        // Roots the reopened document attaches after the engines are built reach them too.
+        await page.EvaluateAsync(
+            "() => document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' })"
+                + ".innerHTML = '<button data-testid=\"later\">Later</button>'"
+        );
+        Assert.Equal(["save", "closed", "nested", "later"], await IdsAsync(button));
         Assert.Empty(await IdsAsync(LocatorExpression.ForRole("switch", null, new RoleOptions())));
         var card = await session.LocateAsync(
             WebLocators.SelectorNode("input[data-testid=card]"),
