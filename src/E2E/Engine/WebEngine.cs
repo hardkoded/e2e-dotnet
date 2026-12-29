@@ -4733,7 +4733,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary><see cref="CancelPressAsync"/> where no drag is watched, best effort: the action's own failure stays the error.</summary>
+        /// <summary>
+        /// Releases a held press whose action failed, best effort: the action's own failure stays the error. Chromium takes
+        /// <see cref="CancelPressAsync"/>'s release off the page. Firefox and WebKit have none, and a pointer moved there with the button
+        /// down is a drag to the page, so the button comes up where it is, on a layer that takes the click (.NET-only).
+        /// </summary>
         [SlopwatchSuppress(
             "SW003",
             "A release after a failed press is best effort: the press's own failure stays the error"
@@ -4742,16 +4746,60 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                await CancelPressAsync(page, []).ConfigureAwait(false);
+                if (PageWorld.IsChromium(page))
+                {
+                    await CancelPressAsync(page, []).ConfigureAwait(false);
+                    return;
+                }
+
+                try
+                {
+                    // A page that cannot be covered (a dialog holds it, or it is busy) is released off the page instead.
+                    if (!await CoverForReleaseAsync(page, "cover").ConfigureAwait(false))
+                    {
+                        await CancelPressAsync(page, []).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await CoverForReleaseAsync(page, "uncover").ConfigureAwait(false);
+                }
             }
             catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }
+        }
+
+        /// <summary>
+        /// Runs <see cref="PageScript.ReleaseCover"/> in every frame, each within a bound: the release has no time of the call's left.
+        /// Returns whether every frame still there ran it: the press may be in any of them.
+        /// </summary>
+        [SlopwatchSuppress("SW003", "A frame that went away, or does not answer, needs no cover")]
+        private static async Task<bool> CoverForReleaseAsync(IPage page, string op)
+        {
+            var runs = page.Frames.Select(async frame =>
+            {
+                try
+                {
+                    return await PageWorld
+                        .FrameEvaluateAsync<bool>(frame, PageScript.ReleaseCover, new { op })
+                        .WaitAsync(ReleaseCoverBound)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is TimeoutException or EngineException || WebErrors.IsPlaywright(ex))
+                {
+                    return frame.IsDetached;
+                }
+            });
+            return (await Task.WhenAll(runs.ToArray()).ConfigureAwait(false)).All(static ran => ran);
         }
 
         /// <summary>
         /// Releases a press whose action failed after it, as upstream's <c>holding</c> calls <c>mouse.up({ cancel: true })</c>:
         /// an active HTML5 drag is cancelled (Playwright cancels it on Escape and keeps a page without one from seeing the key), and
         /// otherwise the button is released off the page so the pressed source is not clicked. Firefox and WebKit have no CDP release
-        /// there, so the pointer moves off the page before the button comes up.
+        /// there, so the pointer of a failed drag moves off the page before the button comes up.
         /// </summary>
         private static async Task CancelPressAsync(IPage page, IReadOnlyList<IFrame> frames)
         {
@@ -13769,6 +13817,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         // How long a long press holds the button when the action names no duration, as upstream's DEFAULT_LONG_PRESS_MS.
         private static readonly TimeSpan DefaultLongPress = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>How long <see cref="CoverForReleaseAsync"/> waits for one frame.</summary>
+        private static readonly TimeSpan ReleaseCoverBound = TimeSpan.FromSeconds(1);
 
         // The keys Playwright holds for a click. Null holds none.
         private static IEnumerable<KeyboardModifier>? Held(IReadOnlyList<KeyModifier>? modifiers) =>

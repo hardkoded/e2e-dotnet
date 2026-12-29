@@ -1694,6 +1694,60 @@ internal static class PageScript
         """;
 
     /// <summary>
+    /// Puts (<c>op: "cover"</c>) or removes an invisible layer over the whole frame, so a button released there clicks no element of the
+    /// app. .NET-only, for Firefox and WebKit, which have no CDP release off the page (<c>WebEngine.ReleaseGivenUpPressAsync</c>). The
+    /// layer is a manual popover, above the page's own layers, and a child of the modal dialog that holds the press, when one does: a
+    /// layer outside it would be inert.
+    /// </summary>
+    public const string ReleaseCover = """
+        (args) => {
+          const name = "e2e-release-cover";
+          const key = Symbol.for("e2e.releaseCover");
+          Reflect.get(globalThis, key)?.();
+          Reflect.set(globalThis, key, undefined);
+          if (args.op !== "cover") return true;
+          let pressed = null;
+          for (let root = document; root !== null && root !== undefined; root = pressed.shadowRoot) {
+            const active = root.querySelectorAll(":active");
+            if (active.length === 0) break;
+            pressed = active[active.length - 1];
+          }
+          let host = pressed;
+          while (host !== null && !host.matches(":modal")) host = host.parentElement ?? host.getRootNode().host ?? null;
+          const modals = document.querySelectorAll(":modal");
+          const cover = document.createElement(name);
+          // `all` first: a page rule that clips, moves or shrinks popovers or unknown elements must not leave a part uncovered.
+          const style = {
+            all: "initial",
+            position: "fixed", left: "0", top: "0", width: "100vw", height: "100vh", "max-width": "none", "max-height": "none",
+            margin: "0", padding: "0", border: "0", opacity: "0", display: "block", visibility: "visible",
+            "pointer-events": "auto", "z-index": "2147483647",
+          };
+          for (const [property, value] of Object.entries(style)) cover.style.setProperty(property, value, "important");
+          const parent = host ?? modals[modals.length - 1] ?? document.documentElement;
+          // A click on a modal dialog itself is how a page hears its backdrop: the release must not close it.
+          const swallow = (event) => {
+            if (parent === document.documentElement || event.composedPath()[0] !== parent) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          };
+          EventTarget.prototype.addEventListener.call(window, "click", swallow, true);
+          Reflect.set(globalThis, key, () => {
+            EventTarget.prototype.removeEventListener.call(window, "click", swallow, true);
+            cover.remove();
+          });
+          parent.appendChild(cover);
+          if (typeof cover.showPopover === "function") {
+            cover.popover = "manual";
+            cover.showPopover();
+          }
+          // A frame with no viewport takes no release. Elsewhere the layer must be what the pointer hits: a modal it is outside of leaves it inert.
+          return window.innerWidth <= 0 || window.innerHeight <= 0
+            || cover.getRootNode().elementFromPoint(window.innerWidth / 2, window.innerHeight / 2) === cover;
+        }
+        """;
+
+    /// <summary>
     /// The box of a drag's source or drop target in its own frame, and how much of it is in view, upstream's <c>dragTargetPreview</c> in
     /// <c>web/src/chromium/in-page/node-ops.ts</c>. A <c>display: contents</c> element has no box of its own: its contents' box stands
     /// for it, and its first rendered element, or else its parent, is what the viewport is measured on.
