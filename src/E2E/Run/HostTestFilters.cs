@@ -612,6 +612,7 @@ internal static class HostTestFilters
             IgnoreSnapshots = config.IgnoreSnapshots,
             Ci = config.Ci,
             ToPass = config.ToPass,
+            PollIntervals = config.PollIntervals,
             ToHaveScreenshot = config.ToHaveScreenshot,
             Targets = resolved,
             Filters = ResolvedConfig.ResolveTestFilters(filters),

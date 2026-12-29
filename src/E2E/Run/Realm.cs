@@ -57,6 +57,7 @@ internal sealed class RealmManager(
     List<ReportError>? runErrors = null,
     TimeSpan? assertionTimeout = null,
     PassOptions? toPass = null,
+    IReadOnlyList<TimeSpan>? pollIntervals = null,
     Func<FileRef, Task<ModuleRegistration>>? load = null
 )
 {
@@ -64,7 +65,8 @@ internal sealed class RealmManager(
         host ?? new InMemorySuiteAttemptHost(target, workers),
         cleanupTimeout ?? E2EDefaults.CleanupTimeout,
         assertionTimeout ?? E2EDefaults.AssertionTimeout,
-        toPass ?? new PassOptions { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals }
+        toPass ?? new PassOptions { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals },
+        pollIntervals ?? ExpectRetry.DefaultIntervals
     );
 
     private readonly TimeSpan _timeout = timeout ?? E2EDefaults.TestTimeout;

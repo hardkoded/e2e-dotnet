@@ -119,7 +119,13 @@ internal static class ExpectRetry
         Func<CancellationToken, Task<T>> work
     )
     {
-        var scope = PollScopes.CurrentPollScope() ?? Attempts.CurrentAttempt()?.Polls;
+        // Outside any poll scope the body's own scope still owns the work, as long as the body has not ended and closed it; a teardown
+        // that starts a poll after the body ended runs untracked, as upstream's track does outside a poll scope.
+        var scope = PollScopes.CurrentPollScope();
+        if (scope is null && Attempts.CurrentAttempt()?.Polls is { Over: false } attemptPolls)
+        {
+            scope = attemptPolls;
+        }
         // Work started inside a poll read ends with that read: a read the poll gave up on must leave nothing running in the phase.
         var readSignal = PollScopes.PollReadSignal();
         if (scope is null)

@@ -96,6 +96,9 @@ internal sealed record ResolvedConfig
     public PassOptions ToPass { get; init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
 
+    /// <summary>The pauses an <c>expect.poll</c> call starts from: the config's <c>expect.poll.intervals</c> over the defaults (upstream's <c>pollIntervals</c>).</summary>
+    public IReadOnlyList<TimeSpan> PollIntervals { get; init; } = ExpectRetry.DefaultIntervals;
+
     /// <summary>The tolerance a <c>ToHaveScreenshotAsync</c> call starts from: the config's <c>expect.toHaveScreenshot</c> over the defaults (upstream's <c>toHaveScreenshot</c>).</summary>
     internal ScreenshotDefaults ToHaveScreenshot { get; init; } = ScreenshotTolerance.Default;
 
@@ -227,9 +230,9 @@ internal sealed record ResolvedConfig
             sanitized["cache"] = DigestCache(cache, config.Cache);
         }
 
-        // A default digests as its top-level spelling, so moving it under `expect` keeps the recordings. How two images
-        // compare never changes what a step records, so `expect.toHaveScreenshot` stays out (a config that names it is
-        // refused at load today, #2920).
+        // A default digests as its top-level spelling, so moving it under `expect` keeps the recordings; `expect.poll` digests
+        // as `poll`. How two images compare never changes what a step records, so `expect.toHaveScreenshot` stays out (a config
+        // that names it is refused at load today, #2920).
         if (expect.ValueKind == JsonValueKind.Object)
         {
             if (expect.TryGetProperty("timeout", out var timeout))
@@ -240,6 +243,11 @@ internal sealed record ResolvedConfig
             if (expect.TryGetProperty("toPass", out var toPass))
             {
                 sanitized["toPass"] = JsonNode.Parse(toPass.GetRawText());
+            }
+
+            if (expect.TryGetProperty("poll", out var poll))
+            {
+                sanitized["poll"] = JsonNode.Parse(poll.GetRawText());
             }
         }
 
@@ -557,6 +565,7 @@ internal sealed record ResolvedConfig
             Cache = config.Cache,
             IgnoreSnapshots = config.IgnoreSnapshots,
             ToPass = config.ToPass,
+            PollIntervals = config.PollIntervals,
             ToHaveScreenshot = config.ToHaveScreenshot,
             Targets = targets,
             ConfigDigest = ComputeConfigDigest(config),

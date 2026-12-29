@@ -782,7 +782,8 @@ internal static partial class Runner
             }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, reservations, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout,
             config.AssertionTimeout,
-            config.ToPass
+            config.ToPass,
+            config.PollIntervals
         );
         ModuleRegistration? built = null;
         var realms = new RealmManager(
@@ -795,6 +796,7 @@ internal static partial class Runner
             suiteRunErrors,
             config.AssertionTimeout,
             config.ToPass,
+            config.PollIntervals,
             // A serial group attempt makes a realm of its own over the registration, as upstream's creates one from the file.
             _ => Task.FromResult(built!)
         );

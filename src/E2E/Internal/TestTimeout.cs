@@ -27,6 +27,7 @@ internal enum TimeoutChange
 /// <param name="Budget">The signal and deadline the hook's polls and engine calls run under.</param>
 /// <param name="AssertionTimeout">The config default for a poll's <c>Timeout</c>.</param>
 /// <param name="ToPass">The config's <c>toPass</c> defaults.</param>
+/// <param name="PollIntervals">The config default for a poll's <c>Intervals</c>.</param>
 /// <param name="RecordSecondaryError">Receives the last failed assertion of a retry the hook's timeout cut, to tell beside the timeout error; null where nothing collects them.</param>
 /// <param name="SetTimeout">Moves the hook's timeout to what the update makes of it, and says what it did; null where the hook's timeout cannot change.</param>
 internal sealed record RunningSuiteHook(
@@ -34,6 +35,7 @@ internal sealed record RunningSuiteHook(
     AttemptBudget Budget,
     TimeSpan AssertionTimeout,
     PassOptions ToPass,
+    IReadOnlyList<TimeSpan> PollIntervals,
     Action<Exception>? RecordSecondaryError = null,
     Func<Func<TimeSpan, TimeSpan>, TimeoutChange>? SetTimeout = null
 );

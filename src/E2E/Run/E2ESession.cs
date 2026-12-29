@@ -1366,6 +1366,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Step = options.OffersGuests ? session.AttemptStep : null,
                         ToPass = options.Config?.ToPass,
                         AssertionTimeout = options.AssertionTimeout,
+                        PollIntervals = options.Config?.PollIntervals,
                         RecordSecondaryError = session.RecordSecondaryError,
                         IsRuntimeSkip = session.IsSkipOfTest,
                         Budget = budget,
