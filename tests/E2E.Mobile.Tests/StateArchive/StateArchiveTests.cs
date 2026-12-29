@@ -100,4 +100,14 @@ public sealed class StateArchiveTests : StateTestBase
 
         Assert.Empty(exported);
     }
+
+    [Fact]
+    public async Task Takes_an_empty_file_it_may_not_read_for_a_regular_file()
+    {
+        var path = Path.Combine(MakeTempDir("e2e-unreadable-"), "empty");
+        await File.WriteAllTextAsync(path, "");
+        File.SetUnixFileMode(path, UnixFileMode.None);
+
+        Assert.True(Archive.IsRegularFile(path));
+    }
 }
