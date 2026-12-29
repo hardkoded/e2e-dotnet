@@ -1,7 +1,9 @@
 name: mobile-experimental
 
-# The iOS simulator backend of E2E.MobileExperimental talks to CoreSimulator, which only a Mac has: ci.yml runs on Linux
-# and Windows, where its tests are skipped. This runs them, and boots a simulator of the runner's.
+# Parts of E2E.MobileExperimental need a Mac, and ci.yml runs on Linux and Windows, where their tests are skipped: the iOS
+# simulator backend talks to CoreSimulator, and the iOS devices backend builds its XCTest runner with Xcode. This runs the
+# whole test project, boots a simulator of the runner's, and builds the XCTest runner. It has no iPhone or iPad and no
+# signing certificate, so it opens no session on a device and signs no build.
 
 on:
   push:
@@ -24,8 +26,8 @@ env:
   DOTNET_NOLOGO: "1"
 
 jobs:
-  ios-sim:
-    name: mobile-experimental-ios-sim
+  macos:
+    name: mobile-experimental-macos
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -38,8 +40,29 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Test the iOS simulator backend
+      - name: Test on macOS
         env:
           # Also the test that boots a simulator, which a developer's own Mac is spared.
           E2E_IOS_SIMULATOR_TESTS: "1"
-        run: dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName~Core.IosSim" --blame-hang-timeout 10m --logger "console;verbosity=normal"
+        run: dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --blame-hang-timeout 10m --logger "console;verbosity=normal"
+
+      # The arguments of `Build.Arguments` in Core/IosXctest/Build.cs.
+      - name: Build the XCTest runner for a simulator
+        if: ${{ !cancelled() }}
+        run: >-
+          xcodebuild build-for-testing -quiet -scheme E2EMobileRunner
+          -project src/E2E.MobileExperimental/IosRunner/E2EMobileRunner.xcodeproj
+          -derivedDataPath "$RUNNER_TEMP/ios-runner-simulator" -IDEBuildLocationStyle=Unique
+          -destination "generic/platform=iOS Simulator"
+          COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf ARCHS=arm64 ONLY_ACTIVE_ARCH=NO
+
+      # A phone's build without its signature, which needs a developer's certificate.
+      - name: Build the XCTest runner for a device, unsigned
+        if: ${{ !cancelled() }}
+        run: >-
+          xcodebuild build-for-testing -quiet -scheme E2EMobileRunner
+          -project src/E2E.MobileExperimental/IosRunner/E2EMobileRunner.xcodeproj
+          -derivedDataPath "$RUNNER_TEMP/ios-runner-device" -IDEBuildLocationStyle=Unique
+          -destination "generic/platform=iOS"
+          COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf ARCHS=arm64 ONLY_ACTIVE_ARCH=NO
+          CODE_SIGNING_ALLOWED=NO E2E_BUNDLE_PREFIX=dev.e2e.mobile
