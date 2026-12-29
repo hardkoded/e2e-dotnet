@@ -783,6 +783,12 @@ else the first target), selected on every target, and still runs on its own. A
 setup test and the tests that restore its session must run on the same target
 (`COLLECTION_ERROR` otherwise).
 
+When only a fixture object knows a class's target, name it with `[Targets]` on the
+class. If the attribute leaves out the target the plan would use (a stand-in's
+answer, else the default), the plan uses the first of the config's targets that it
+names. The attribute also skips the test on every other target, so list each
+target the object can give.
+
 ```csharp
 [Targets("chromium")]
 public async Task TwoUsers() { /* ... */ }

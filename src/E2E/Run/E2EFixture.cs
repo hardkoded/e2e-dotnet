@@ -420,7 +420,8 @@ public abstract class E2EFixture
     /// the framework builds (<see cref="DiscoveredTest.Constructions"/>), and a test comes once for each target those name. With no
     /// arguments, a class whose constructor takes anything but interfaces (which get null) cannot be built. When any instance cannot be
     /// listed, built or asked, its test stays unplaced, since the others name only some of its targets: on an unknown target, planned on the
-    /// default one, selected on every one, and judged again as it starts. .NET-only.
+    /// default one, selected on every one, and judged again as it starts. Such a test, or one read with stand-in arguments, is planned on a target
+    /// its <c>[Targets]</c> names when the one it would be planned on is not among them. .NET-only.
     /// </summary>
     internal static async Task<IReadOnlyList<DiscoveredTest>> PlaceAsync(
         IReadOnlyList<DiscoveredTest> discovered,
@@ -500,11 +501,37 @@ public abstract class E2EFixture
         [
             .. discovered.SelectMany(
                 (test, index) =>
-                    unknown.Contains(index) || !placed.TryGetValue(index, out var answers) ? [test]
-                    : estimated.Contains(index) ? answers.Select(answer => answer with { Estimated = true })
+                    unknown.Contains(index) || !placed.TryGetValue(index, out var answers)
+                        ? [OnDeclaredTarget(test, config)]
+                    : estimated.Contains(index)
+                        ? answers
+                            .Select(answer => OnDeclaredTarget(answer with { Estimated = true }, config))
+                            .DistinctBy(answer => answer.Target!.Name)
                     : answers
             ),
         ];
+    }
+
+    // A test the plan has no sure target for, whose [Targets] leave out the one it would be planned on, is planned on the first config target they name:
+    // the only place it can run. An estimate still, so selection reads nothing from it.
+    private static DiscoveredTest OnDeclaredTarget(DiscoveredTest test, E2EConfig config)
+    {
+        if (
+            test.Scope is not { Error: null, Targets: { } names }
+            || names.Contains((test.Target ?? HostTestFilters.DefaultTarget(config)).Name, StringComparer.Ordinal)
+            || config.Targets.FirstOrDefault(each => names.Contains(each.Name, StringComparer.Ordinal))
+                is not { } target
+        )
+        {
+            return test;
+        }
+
+        return test with
+        {
+            Target = target,
+            OffTarget = Selector.OffTarget(test.Scope.Platforms, names, target.Platform, target.Name),
+            Estimated = true,
+        };
     }
 
     // Each instance to build, with no arguments where the framework passes none; null when the adapter cannot list them all.
