@@ -478,9 +478,7 @@ public sealed class ConfigTests
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new E2E.Tests.EngineContract.RunnerEngineContractTests.HangingEngine()
-                    ),
+                    Definition = new E2E.Tests.EngineContract.RunnerEngineContractTests.HangingEngine().Engine,
                     TestTitle = "base url",
                     BaseUrl = "http://example.test",
                 }

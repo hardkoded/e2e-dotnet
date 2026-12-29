@@ -17,15 +17,15 @@ public sealed class RetrySessionsTests : BrowserTest
     private static readonly List<StateSpyEngine> Spies = [];
     private static int _attempts;
 
-    protected override IEngine CreateEngine()
+    protected override IEngineDefinition CreateEngineDefinition()
     {
-        var spy = new StateSpyEngine(new E2E.Engine.WebEngineAdapter());
+        var spy = new StateSpyEngine();
         lock (Spies)
         {
             Spies.Add(spy);
         }
 
-        return spy;
+        return spy.Engine;
     }
 
     [Test]

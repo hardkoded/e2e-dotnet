@@ -30,7 +30,7 @@ public sealed class EngineResourcesProvisionTests : IDisposable
             ResultsDirectory = _report.Results,
             ProjectRoot = _report.Output,
             TargetName = "kiosk",
-            EngineHandle = EngineHandleAdapter.ToHandle(engine),
+            Definition = engine.Engine,
             CacheEnabled = false,
             TestTitle = "standalone",
         };

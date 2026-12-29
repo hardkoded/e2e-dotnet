@@ -95,7 +95,7 @@ public abstract class SessionFixtureBase : E2ETest
 
     internal abstract StateSpyEngine Spy { get; }
 
-    protected override IEngine CreateEngine() => Spy;
+    protected override IEngineDefinition? CreateEngineDefinition() => Spy.Engine;
 
     protected async Task SignInAsync(string value)
     {
@@ -120,7 +120,7 @@ public abstract class SessionFixtureBase : E2ETest
 /// <summary>The setup and the consumer of upstream's engine-contract tests, on an engine with no state capability.</summary>
 public sealed class NoStateCapabilityFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()), state: false);
+    private static readonly StateSpyEngine Engine = new(state: false);
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -139,7 +139,7 @@ public sealed class NoStateCapabilityFixture : SessionFixtureBase
 /// <summary>The setup and the consumer of upstream's round trip: the consumer checks what the engine saw and what the page holds.</summary>
 public sealed class RoundTripFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new();
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -184,7 +184,7 @@ public sealed class FailingRestoreFixture : SessionFixtureBase
 
     private static StateSpyEngine Create()
     {
-        var engine = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()), failRestore: true);
+        var engine = new StateSpyEngine(failRestore: true);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             Console.Out.WriteLine($"engine-sessions started={engine.Started} ended={engine.Ended}");
         return engine;
@@ -194,7 +194,7 @@ public sealed class FailingRestoreFixture : SessionFixtureBase
 /// <summary>A setup that breaks the contract in each way upstream's runner checks.</summary>
 public sealed class SessionContractBreaksFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new();
 
     internal override StateSpyEngine Spy => Engine;
 
