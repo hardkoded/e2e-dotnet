@@ -22,6 +22,22 @@ public sealed class JavaScriptPatternTests
     [InlineData("label~=/a.b/", "a\rb", false)]
     [InlineData("label~=/a.b/s", "a\rb", true)]
     [InlineData(@"label~=/^\$[.$]$/", "$.", true)]
+    [InlineData(@"label~=/\bcaf\b/", "café", true)]
+    [InlineData(@"label~=/caf\B/", "café", false)]
+    [InlineData(@"label~=/^[\D]$/", "١", true)]
+    [InlineData(@"label~=/^[\W\d]+$/", "é1", true)]
+    [InlineData(@"label~=/^[^\Wk]+$/", "a_", true)]
+    [InlineData(@"label~=/^[^\Wk]+$/", "é", false)]
+    [InlineData(@"label~=/\W/i", "k", false)]
+    [InlineData(@"label~=/[\Wx]/i", "K", false)]
+    [InlineData(@"label~=/\w/iu", "\u212A", true)]
+    [InlineData(@"label~=/^[\d-z]+$/", "1-z", true)]
+    [InlineData(@"label~=/^[\d-z]+$/", "y", false)]
+    [InlineData(@"label~=/a\sb/", "a\uFEFFb", true)]
+    [InlineData(@"label~=/a\sb/", "a\u0085b", false)]
+    [InlineData("label~=/a[]/", "a", false)]
+    [InlineData("label~=/a[^]b/", "a\nb", true)]
+    [InlineData(@"label~=/\Atotal\z/", "Atotalz", true)]
     public void Reads_a_pattern_as_JavaScript_does(string selector, string label, bool matches) =>
         Assert.Equal(matches, Found(selector, label).Any());
 
