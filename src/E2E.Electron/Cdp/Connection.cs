@@ -358,7 +358,10 @@ public sealed class Connection
                 _pending.Remove(id);
             }
 
-            source.TrySetException(cause);
+            // .NET-only: the pipe can end on its reading thread before the close handler has run; the caller gets the same failure.
+            source.TrySetException(
+                cause is InvalidOperationException ? new ProtocolError(method, "connection closed") : cause
+            );
         }
 
         return source.Task;
