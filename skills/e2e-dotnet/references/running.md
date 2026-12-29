@@ -37,8 +37,8 @@ e2e cache ls|clear|stats                             # inspect or empty the repl
   NUnit `[Retry]`, `[Category]`, `[Parallelizable(ParallelScope.Fixtures)]`, or
   xUnit v3 traits. There is no `e2e run`, `e2e list`, or `e2e feedback`;
   `e2e init` only scaffolds (topic `setup`). The first attempt replays the
-  cache; a retry replays only under `cache.strict` and otherwise runs every
-  agent step live (SKILL.md, "Rerunning a test while you fix it").
+  cache; a retry replays only under `cache.strict` and otherwise calls the model
+  for every agent step (SKILL.md, "Rerunning a test while you fix it").
 - NUnit shares one fixture instance among its tests, so a class with
   `ParallelScope.Children` or `All` fails at setup unless it also has
   `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`.
@@ -70,7 +70,7 @@ key changed, or it is invalid or unreadable) fails (`REPLAY_STALE`), and a
 step with no complete replayable recording (none, a `gap` or `truncated` one,
 or no complete accessibility tree) fails (`REPLAY_MISSING`). A step that was
 never saved because it had no valid checks also fails with `REPLAY_MISSING`;
-if a live run saved nothing, check its cache
+if a read-write run saved nothing, check its cache
 detail for an incomplete accessibility tree or missing checks. `AssertAsync`,
 `WaitForAsync`, and `ExtractAsync` still call the model. `cache.strict` with
 the cache `off` is `INVALID_CONFIG`. Secret values never enter entries. The

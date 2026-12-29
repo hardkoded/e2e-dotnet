@@ -256,7 +256,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `[Parallelizable(ParallelScope.Self)]` | a test class with `ParallelScope.Children` or `All` fails at setup unless it also has `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`; xUnit runs classes in parallel |
 | `test.describe.configure({ mode: 'serial' })` (members share a page) | `[Serial]` on an NUnit test class: its members share one session, in the order of `[DependsOnTest]`, and a failure skips the rest. `[Serial]` on an xUnit v3 or TUnit `E2ETest` class does the same (xUnit: order with a `[TestMethodOrderer]`; TUnit: `[NotInParallel]` and `[DependsOn]`) |
 | `test.describe.only()`, `test.only()` | `[Only]` on a fixture class or a test method (NUnit, xUnit v3 and TUnit). The run executes the focused tests and reports every other test as `filtered`; a CI run refuses it with `ONLY_IN_CI` |
-| `[Retry(n)]` | the same on NUnit: the first attempt can replay the cache, and a retry runs every agent step live. xUnit has no retry attribute |
+| `[Retry(n)]` | the same on NUnit: the first attempt can replay the cache, and a retry calls the model for every agent step. xUnit has no retry attribute |
 | `ContextOptions()` override | per target in the config, or `CreateEngineDefinition()` on the test class; `WebContext.SetViewportAsync` at runtime |
 | a base class with fixtures | the same: a class that derives from `E2ETest` and adds protected members or helper methods |
 | `[SetUpFixture]` | the framework's own, with no session |

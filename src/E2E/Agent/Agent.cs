@@ -90,7 +90,7 @@ public sealed partial class Agent
             return;
         }
 
-        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a live model");
+        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a model");
         throw UnservedModel.MarkUnservedModel(error, error.Message);
     }
 
@@ -2018,7 +2018,7 @@ public sealed class ActResult
 
     /// <summary>
     /// Null when caching is off. <c>self-finalized</c> finished with no model call,
-    /// <c>agent-concluded</c> replayed then handed off, <c>missed</c> ran live from the start.
+    /// <c>agent-concluded</c> replayed then handed off, <c>missed</c> called the model from the start.
     /// </summary>
     public CacheInfo? Cache { get; init; }
 

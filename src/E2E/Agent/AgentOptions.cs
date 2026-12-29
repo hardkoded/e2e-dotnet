@@ -121,7 +121,7 @@ internal sealed class ResolvedAgent
 
     public required string Name { get; init; }
 
-    /// <summary>The built-in agent needs an explicit model for live calls.</summary>
+    /// <summary>The built-in agent needs an explicit model when not replaying from cache.</summary>
     public IAgentModel? Model { get; init; }
 
     public IAgentModel? Judge { get; init; }

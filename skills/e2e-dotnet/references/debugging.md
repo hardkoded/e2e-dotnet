@@ -82,7 +82,7 @@ screen the agent reads, call `await screen.DebugAsync()` in the test, or
 - Take `[Retry]` off while you iterate: outside `cache.strict`, a retry never
   replays.
 - Once the test passes, put `actionTimeout` back and run it once with
-  `E2E_NO_CACHE=1` to confirm the agent still reaches it live.
+  `E2E_NO_CACHE=1` to confirm the agent still reaches it without a recording.
 
 Full reference: docs/features/caching.md.
 
@@ -162,14 +162,14 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
   that threw or returned different or uncacheable output), the store can't be
   read, the screen gave no complete accessibility tree, or the executor sets
   `ExecutorCache.Off`. Do what the message says: record it in a `read-write`
-  run without `cache.strict` and commit the new entry; if a live run saved
+  run without `cache.strict` and commit the new entry; if a read-write run saved
   nothing, check its cache detail for an incomplete accessibility tree or
   missing checks; rerun or re-record read-write when a read-only tool threw or
   changed output for good; rewrite a step with a `gap` or `truncated`
   recording; restore access to the store; run an `ExecutorCache.Off` executor
   without strict. If a step only checks the screen, use `Agent.AssertAsync` or
   a locator assertion instead.
-- A replay miss outside `cache.strict` is not a failure: the step runs live
+- A replay miss outside `cache.strict` is not a failure: the step calls the model
   and records again; `ActResult.Cache.Reason` says why.
 
 Full reference: docs/reference/errors.mdx.

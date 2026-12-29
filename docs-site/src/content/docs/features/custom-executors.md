@@ -99,7 +99,7 @@ public sealed class TapOnlyTests : E2ETest
   from `context.Step.InputParams` to
   `context.Actions.TypeParamAsync(new ExecutorTarget(id), "/owner/name")`. It
   uses the same `Type` verb as a literal fill and returns
-  `TypeParamResult.Filled`, or `TypeParamResult.Keyboard` when the live step
+  `TypeParamResult.Filled`, or `TypeParamResult.Keyboard` when the step
   needed keyboard input. The keyboard fallback, and copying the string into
   `TypeAsync`, both keep the step from replaying.
 - `context.Actions` checks, counts, and records each action, so the steps

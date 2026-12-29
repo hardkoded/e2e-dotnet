@@ -67,7 +67,7 @@ public sealed class BillingTests : E2ETest
   is committed with that failure (the unconfirmed acts are evicted), as in the
   other adapters. The commit waits for TUnit's end-of-test event, because the
   hook's failure is in the test result only then.
-- The first attempt can replay. The attempts of `[Retry]` run live and still
+- The first attempt can replay. The attempts of `[Retry]` call the model and still
   record. `[Repeat]` runs the test again, and each run's repeat number reaches
   `report.json` and the run events.
 - The default cache title is the class and method name with every argument
