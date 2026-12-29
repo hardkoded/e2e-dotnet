@@ -22,49 +22,49 @@ public sealed class BrowserClearCookiesTests
 {
     [Fact]
     public Task Combines_filters() =>
-        WithCookiesAsync(async browser =>
+        WithCookiesAsync(async context =>
         {
-            await browser.ClearCookiesAsync(new CookieFilter { Name = "session", Path = "/admin" });
-            Assert.Equal(["language=en", "session-id=x", "session=root"], await RemainingAsync(browser));
+            await context.ClearCookiesAsync(new CookieFilter { Name = "session", Path = "/admin" });
+            Assert.Equal(["language=en", "session-id=x", "session=root"], await RemainingAsync(context));
         });
 
     [Fact]
     public Task Matches_a_string_exactly() =>
-        WithCookiesAsync(async browser =>
+        WithCookiesAsync(async context =>
         {
-            await browser.ClearCookiesAsync(new CookieFilter { Name = "session" });
-            Assert.Equal(["language=en", "session-id=x"], await RemainingAsync(browser));
+            await context.ClearCookiesAsync(new CookieFilter { Name = "session" });
+            Assert.Equal(["language=en", "session-id=x"], await RemainingAsync(context));
         });
 
     [Fact]
     public Task Matches_a_RegExp() =>
-        WithCookiesAsync(async browser =>
+        WithCookiesAsync(async context =>
         {
-            await browser.ClearCookiesAsync(new CookieFilter { Name = new Regex("^session") });
-            Assert.Equal(["language=en"], await RemainingAsync(browser));
+            await context.ClearCookiesAsync(new CookieFilter { Name = new Regex("^session") });
+            Assert.Equal(["language=en"], await RemainingAsync(context));
         });
 
     [Fact]
     public Task Clears_HttpOnly_cookies_by_domain() =>
-        WithCookiesAsync(async browser =>
+        WithCookiesAsync(async context =>
         {
             // Playwright hands the pattern's source to the browser, which reads it as JavaScript: no \z there.
-            await browser.ClearCookiesAsync(new CookieFilter { Domain = "127.0.0.1", Path = new Regex(@"^/admin$") });
-            Assert.Equal(["language=en", "session-id=x", "session=root"], await RemainingAsync(browser));
+            await context.ClearCookiesAsync(new CookieFilter { Domain = "127.0.0.1", Path = new Regex(@"^/admin$") });
+            Assert.Equal(["language=en", "session-id=x", "session=root"], await RemainingAsync(context));
         });
 
     [Fact]
     public Task Clears_every_cookie_without_options_and_keeps_page_storage() =>
-        WithCookiesAsync(async browser =>
+        WithCookiesAsync(async context =>
         {
-            await browser.EvaluateAsync<object?>(
+            await context.EvaluateAsync<object?>(
                 "() => { localStorage.setItem('preference', 'kept'); sessionStorage.setItem('tab', 'kept'); }"
             );
-            await browser.ClearCookiesAsync();
-            Assert.Empty(await RemainingAsync(browser));
+            await context.ClearCookiesAsync();
+            Assert.Empty(await RemainingAsync(context));
             Assert.Equal(
                 new[] { "kept", "kept" },
-                await browser.EvaluateAsync<string[]>(
+                await context.EvaluateAsync<string[]>(
                     "() => [localStorage.getItem('preference'), sessionStorage.getItem('tab')]"
                 )
             );
@@ -72,9 +72,9 @@ public sealed class BrowserClearCookiesTests
 
     [Fact]
     public Task Clears_a_nameless_cookie_a_filter_matches_along_with_the_named_ones() =>
-        WithCookiesAsync(async browser =>
+        WithCookiesAsync(async context =>
         {
-            await browser.SetCookiesAsync([
+            await context.SetCookiesAsync([
                 new BrowserCookie
                 {
                     Name = "",
@@ -84,20 +84,20 @@ public sealed class BrowserClearCookiesTests
                     HttpOnly = true,
                 },
             ]);
-            Assert.Contains("=legacy-session", await RemainingAsync(browser));
-            await browser.ClearCookiesAsync(new CookieFilter { Name = new Regex("^(?:|session)$") });
-            Assert.Equal(["language=en", "session-id=x"], await RemainingAsync(browser));
+            Assert.Contains("=legacy-session", await RemainingAsync(context));
+            await context.ClearCookiesAsync(new CookieFilter { Name = new Regex("^(?:|session)$") });
+            Assert.Equal(["language=en", "session-id=x"], await RemainingAsync(context));
         });
 
     /// <summary>The remaining cookies as sorted <c>name=value</c> pairs.</summary>
-    private static async Task<string[]> RemainingAsync(Browser browser) =>
-        (await browser.CookiesAsync())
+    private static async Task<string[]> RemainingAsync(WebContext context) =>
+        (await context.CookiesAsync())
             .Select(cookie => cookie.Name + "=" + cookie.Value)
             .Order(StringComparer.Ordinal)
             .ToArray();
 
     /// <summary>Opens an empty page on a local site and sets the four cookies every test starts from.</summary>
-    private static async Task WithCookiesAsync(Func<Browser, Task> body)
+    private static async Task WithCookiesAsync(Func<WebContext, Task> body)
     {
         using var site = await TinySite.StartAsync("<!doctype html><title>Cookies</title>");
         var projectRoot = Directory.CreateTempSubdirectory("e2e-clear-cookies-").FullName;
@@ -153,7 +153,7 @@ public sealed class BrowserClearCookiesTests
                             Path = "/",
                         },
                     ]);
-                await body(session.BrowserCore);
+                await body(session.Web());
             });
         }
         finally

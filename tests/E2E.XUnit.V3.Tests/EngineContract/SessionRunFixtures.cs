@@ -100,12 +100,12 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task SignInAsync(string value)
     {
         await Screen.NavigateAsync("/browser");
-        await BrowserCore.SetCookiesAsync([
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "account",
                 Value = value,
-                Url = await BrowserCore.UrlAsync(),
+                Url = await WebContext.UrlAsync(),
             },
         ]);
     }
@@ -113,7 +113,7 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task<string?> SignedInAsync()
     {
         await Screen.NavigateAsync("/browser");
-        return (await BrowserCore.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
+        return (await WebContext.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
     }
 }
 
