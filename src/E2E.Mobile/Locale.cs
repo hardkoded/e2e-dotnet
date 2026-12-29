@@ -17,9 +17,9 @@ internal static partial class Locale
     /// <summary>
     /// A language, an optional script, and an optional region: the parts both platforms keep. iOS turns the tag into <c>AppleLocale</c> by
     /// its last subtag, so a variant or an extension would be read as the region, and Android's system locale list drops neither
-    /// consistently. Upstream's <c>LOCALE_SHAPE</c>, read before the canonical case is applied.
+    /// consistently. Upstream's <c>LOCALE_SHAPE</c>.
     /// </summary>
-    [GeneratedRegex(@"^([A-Za-z]{2,3})(?:-([A-Za-z]{4}))?(?:-([A-Za-z]{2}|[0-9]{3}))?\z", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\z", RegexOptions.None, 1000)]
     private static partial Regex LocaleShape();
 
     /// <summary>
@@ -28,17 +28,13 @@ internal static partial class Locale
     /// </summary>
     public static string RequireLocale(string? locale)
     {
-        if (locale is not null && LocaleShape().Match(locale) is { Success: true } shape)
+        if (
+            locale is not null
+            && CanonicalLocales.Canonicalize(locale) is { } canonical
+            && LocaleShape().IsMatch(canonical)
+        )
         {
-            var script = shape.Groups[2];
-            var region = shape.Groups[3];
-            return string.Concat(
-                shape.Groups[1].Value.ToLowerInvariant(),
-                script.Success
-                    ? "-" + char.ToUpperInvariant(script.Value[0]) + script.Value[1..].ToLowerInvariant()
-                    : "",
-                region.Success ? "-" + region.Value.ToUpperInvariant() : ""
-            );
+            return canonical;
         }
 
         var shown = locale is null ? "undefined" : JsonText.Quote(locale);
