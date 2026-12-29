@@ -331,13 +331,28 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
     // The secrets the step's params declare are the only ones typeSecret may fill (upstream's options.secrets.get(name) in typeSecret);
     // live and replay share this lookup, so both give the same code and message.
-    internal Secret DeclaredSecret(string secretName) =>
-        _secrets().FirstOrDefault(item => string.Equals(item.Name, secretName, StringComparison.Ordinal))
-        ?? throw new AgentException(
+    internal Secret DeclaredSecret(string secretName)
+    {
+        var secrets = _secrets();
+        if (
+            secrets.FirstOrDefault(item => string.Equals(item.Name, secretName, StringComparison.Ordinal)) is { } secret
+        )
+        {
+            return secret;
+        }
+
+        var names = secrets.Select(known => known.Name).Distinct(StringComparer.Ordinal);
+        var declared = string.Join(", ", names.Select(name => "\"" + name + "\""));
+        throw new AgentException(
             "POLICY_DENIED",
-            "secret \"" + secretName + "\" was not declared in this step's params; only declared secrets can be filled",
+            "secret \""
+                + secretName
+                + "\" was not declared in this step's params, which declare "
+                + (declared.Length == 0 ? "no secrets" : declared)
+                + "; type a value the step gives in plain text as ordinary text",
             blocked: true
         );
+    }
 
     public async Task TypeSecretAsync(
         ExecutorTarget target,

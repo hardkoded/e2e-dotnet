@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Tests.AgentAct;
 using E2E.Tests.AgentFallbackHandoff;
 using E2E.Tests.EngineContract;
 using static E2E.Tests.CoreTests;
@@ -428,6 +430,58 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         Assert.Null(attempt.Error);
         // The step read its row: the summarized calls did not force a verdict before its first turn.
         Assert.Equal(6, rows);
+    }
+
+    [Fact]
+    public async Task Tells_the_model_which_calls_of_a_batched_turn_the_limit_skipped_in_words_the_tools_own_renderer_never_sees()
+    {
+        var reads = 0;
+        var executor = ToolLoop.CreateToolLoopExecutor(
+            new ToolLoopExecutorOptions
+            {
+                Name = "custom",
+                System = _ => "Read the rows.",
+                BuildPrompt = _ => Task.FromResult("go"),
+                Tools = (_, _) =>
+                    [
+                        ToolLoopTool.FromResult(
+                            Definition("read_rows"),
+                            (_, _) =>
+                            {
+                                reads++;
+                                return Task.FromResult<JsonNode?>(
+                                    new JsonObject { ["rows"] = new JsonArray("Ada", "Grace", "Linus") }
+                                );
+                            },
+                            (_, output) => new AgentToolModelOutput.Text($"{output!["rows"]!.AsArray().Count} rows")
+                        ),
+                    ],
+            }
+        );
+        var turn = 0;
+        List<string> results = [];
+        var model = new ScriptedModel(request =>
+        {
+            if (turn++ == 0)
+            {
+                return CounterPage.Batch([
+                    .. Enumerable.Range(0, 13).Select(_ => ModelResponses.Call("read_rows", new { })),
+                ]);
+            }
+
+            results =
+            [
+                .. request.Messages.Where(message => message.Role == "tool").Select(message => message.Content ?? ""),
+            ];
+            return ModelResponses.Done("failed", "kept reading the same rows");
+        });
+
+        var attempt = await StepAsync(model, executor: executor);
+
+        Assert.Contains("kept reading the same rows", attempt.Error!.Message, StringComparison.Ordinal);
+        Assert.Equal(12, reads);
+        Assert.Equal(Enumerable.Repeat("3 rows", 12), results.Take(12));
+        Assert.Contains("read_rows did not run", results[12], StringComparison.Ordinal);
     }
 
     [Fact]

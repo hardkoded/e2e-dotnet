@@ -48,6 +48,7 @@ public sealed class ToolOutputSentToTheModelTests
                     Call("serialized", new { }),
                     Call("customOutput", new { }),
                     Call("boom", new { }),
+                    Call("customBoom", new { }),
                     Call("tap", new { role = "button", name = "Go" }),
                 ],
             };
@@ -81,6 +82,13 @@ public sealed class ToolOutputSentToTheModelTests
             ),
             ["boom"] = new AgentTool("boom", EmptySchema, false, (_, _) =>
                 throw new InvalidOperationException($"tool rejected {Token}")
+            ),
+            ["customBoom"] = new AgentTool(
+                "custom boom",
+                EmptySchema,
+                false,
+                (_, _, _) => throw new InvalidOperationException($"rendered tool rejected {Token}"),
+                toModelOutput: (_, output) => new AgentToolModelOutput.Text("custom " + output!.GetValue<string>())
             ),
         };
 
@@ -118,6 +126,7 @@ public sealed class ToolOutputSentToTheModelTests
         var results = string.Join('\n', outputs);
         Assert.Contains("row <secret:key>", results, StringComparison.Ordinal);
         Assert.Contains("tool rejected <secret:key>", results, StringComparison.Ordinal);
+        Assert.Contains("rendered tool rejected <secret:key>", results, StringComparison.Ordinal);
         Assert.Contains("https://example.test/?key=<secret:key>", results, StringComparison.Ordinal);
         Assert.Contains("custom <secret:key>", results, StringComparison.Ordinal);
         Assert.Contains("engine rejected <secret:key>", results, StringComparison.Ordinal);

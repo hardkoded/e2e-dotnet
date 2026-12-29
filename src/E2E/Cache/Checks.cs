@@ -966,7 +966,8 @@ internal static partial class Checks
     private static IEnumerable<SemanticNode> Alerts(IReadOnlyList<SemanticNode> nodes) =>
         nodes.Where(node => node.States?.Hidden != true && node.Role is "alert" or "alertdialog");
 
-    private static string MaskVolatile(string text)
+    /// <summary>Upstream's <c>maskVolatile</c>: timestamps, durations, dates, and clock times become <c>#</c>.</summary>
+    internal static string MaskVolatile(string text)
     {
         var masked = VolatileTimestamp.Replace(text, "#");
         masked = VolatileDuration.Replace(masked, "#");

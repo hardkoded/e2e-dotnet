@@ -174,6 +174,9 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
         };
     }
 
+    /// <summary>Upstream's <c>withoutRefs</c>: a result's text without the revisions and node ids it names.</summary>
+    public static string WithoutRefs(string text) => Refs().Replace(text, "");
+
     /// <summary>
     /// True when a tool result's first line, which this class writes, reports a change to the listing or to the open tabs (upstream's
     /// <c>reportsScreenChange</c>). Only that line is read: node text comes after it, so app content can never pass for a change. A truncated
@@ -708,6 +711,13 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
 
         return lines;
     }
+
+    // ECMAScript, so \w and \D mean what they do upstream.
+    [GeneratedRegex(
+        @"\b(?:revision|observation) [\w-]+|#(?=\D)[\w-]+",
+        RegexOptions.ECMAScript | RegexOptions.CultureInvariant
+    )]
+    private static partial Regex Refs();
 
     [GeneratedRegex(@"[\r\n]+", RegexOptions.CultureInvariant)]
     private static partial Regex NewlineRun();
