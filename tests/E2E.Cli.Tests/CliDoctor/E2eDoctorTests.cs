@@ -59,15 +59,16 @@ public sealed class E2eDoctorTests : IDisposable
         );
     }
 
-    /// <summary>The v2 engine of the targets that are not the <c>checked</c> one.</summary>
-    private static Func<TargetConfig, bool, IEngineDefinition?> Definitions() =>
-        (target, _) => target.Name == "checked" ? null : new FakeEngine().Engine;
-
-    /// <summary>The engine handle of the <c>checked</c> target: its doctor reports <c>toolchain</c> as <paramref name="mode"/> says.</summary>
-    private static Func<TargetConfig, bool, EngineHandle?> Checks(
+    /// <summary>
+    /// The v2 engine of each target: the <c>checked</c> one's doctor reports <c>toolchain</c> as <paramref name="mode"/> says, and the others
+    /// declare no doctor.
+    /// </summary>
+    private static Func<TargetConfig, bool, IEngineDefinition?> Engines(
         string mode,
         CancellationTokenSource? interrupt = null
-    ) => (target, _) => target.Name != "checked" ? null : new DoctorEngine("checked", async (info, token) =>
+    ) =>
+        (target, _) =>
+            target.Name != "checked" ? new FakeEngine().Engine : new DoctorEngine("checked", async (info, token) =>
                 {
                     switch (mode)
                     {
@@ -101,7 +102,7 @@ public sealed class E2eDoctorTests : IDisposable
                                 ),
                             ];
                     }
-                }).Handle;
+                }).Engine;
 
     /// <summary>How many calls each scripted model got.</summary>
     private readonly Dictionary<string, int> _calls = [];
@@ -159,8 +160,7 @@ public sealed class E2eDoctorTests : IDisposable
             interactive: false,
             cancellationToken,
             _dir,
-            createEngineHandle: Checks(mode, interrupt),
-            createEngineDefinition: Definitions(),
+            createEngineDefinition: Engines(mode, interrupt),
             env: env ?? new Dictionary<string, string?>(),
             createModel: Models
         );
@@ -471,8 +471,7 @@ public sealed class E2eDoctorTests : IDisposable
                 interactive: false,
                 CancellationToken.None,
                 _dir,
-                createEngineHandle: Checks("ok"),
-                createEngineDefinition: Definitions(),
+                createEngineDefinition: Engines("ok"),
                 env: new Dictionary<string, string?>()
             );
             var last = JsonNode.Parse(stdout.ToString())!["checks"]!.AsArray()[^1]!;

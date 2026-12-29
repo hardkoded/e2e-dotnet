@@ -65,7 +65,10 @@ judgments), `features/project-tools`, `features/custom-executors`,
 Writing your own engine (`reference/engine`): a session is built over the
 `EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes
 that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
-with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
+with `EngineHandleBridge.ToSessionHandle`. A target or a launch refuses an
+engine whose `Name`, `Version`, or `Platform` is blank, or whose `AppIdentity` is
+null (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch).
+`EngineArtifacts.Screenshot` returns
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and

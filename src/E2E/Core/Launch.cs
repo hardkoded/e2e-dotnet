@@ -295,6 +295,7 @@ public static class Launch
             );
         }
 
+        CheckEngine(definition, "prepare");
         return new PreparedEngine(engine, handle, definition, options ?? new PrepareOptions(), fixtures);
     }
 
@@ -316,6 +317,7 @@ public static class Launch
             );
         }
 
+        CheckEngine(definition, "launch");
         options ??= new LaunchOptions();
         CheckTimeout(options);
         options = options with { Overrides = ContextOptionChecks.CheckOverrides("launch", options.Overrides) };
@@ -351,6 +353,15 @@ public static class Launch
         }
 
         return await family.OpenFirstAsync(options.Storage, options.Overrides).ConfigureAwait(false);
+    }
+
+    /// <summary>A v2 engine with an <see cref="EngineResults.EngineProblem"/> is refused. Upstream's <c>checkEngine</c>.</summary>
+    private static void CheckEngine(Engine<object>? definition, string api)
+    {
+        if (definition is not null && EngineResults.EngineProblem(definition) is { } problem)
+        {
+            throw new TestException("INVALID_ARGUMENT", $"{api} takes an engine as its first argument ({problem})");
+        }
     }
 
     private static void CheckTimeout(PrepareOptions options)

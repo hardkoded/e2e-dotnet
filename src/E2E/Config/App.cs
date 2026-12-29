@@ -260,6 +260,12 @@ internal static class TargetApps
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
+        // Upstream's resolveTargets asks engineProblem first; this is the one check every engine target of the port goes through.
+        if (EngineResults.EngineProblem(engine) is { } problem)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"target \"{target.Name}\" {problem}");
+        }
+
         var where = $"target \"{target.Name}\" app";
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);

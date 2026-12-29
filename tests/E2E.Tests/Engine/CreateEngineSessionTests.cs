@@ -8,8 +8,7 @@ using E2E.Tests.Helpers;
 namespace E2E.Tests.Engine;
 
 /// <summary>
-/// Upstream's <c>describe('createEngineSession')</c> (<c>engine.test.ts</c>): the engine-to-session adapter over the engine-SPI <see cref="EngineManifest"/>
-/// handle. The port's own verb logic (<c>ActContext</c>, for the IEngine path the agent runs on) is covered by the partial test at the top.
+/// Upstream's <c>describe('createEngineSession')</c> (<c>engine.test.ts</c>): the engine-to-session adapter over the engine-SPI handle. The port's own verb logic (<c>ActContext</c>, for the IEngine path the agent runs on) is covered by the partial test at the top.
 /// </summary>
 public sealed class CreateEngineSessionTests
 {
@@ -97,23 +96,24 @@ public sealed class CreateEngineSessionTests
         Assert.Equal(With(node, "Resize"), Verbs(EngineCapabilities.Resize));
     }
 
-    private static EngineSpec Toy() =>
+    private static EngineActions Kinds(params string[] kinds) => new() { Kinds = kinds };
+
+    private static EnginePointerActions Pointers(params string[] kinds) => new() { Kinds = kinds };
+
+    private static EngineSessionHandle Toy() =>
         new()
         {
-            AppIdentity = (_, _) => "test-app",
-            Name = "toy",
-            Version = "1.0.0",
-            Platform = "toy",
             Observe = (_, _) =>
                 Task.FromResult(Snapshot.Of([Snapshot.Node("n1", "Save"), Snapshot.Node("n2", "Cancel")])),
+            Dispose = _ => Task.CompletedTask,
         };
 
-    private static ITargetSession Session(EngineSpec spec) =>
+    private static ITargetSession Session(EngineSessionHandle handle) =>
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineHandleBridge.ToSessionHandle(EngineManifest.DefineEngine(spec)),
-                EngineName = spec.Name ?? "",
+                Engine = handle,
+                EngineName = "toy",
                 TargetName = "toy-target",
             }
         );
@@ -139,7 +139,7 @@ public sealed class CreateEngineSessionTests
         var session = Session(
             Toy() with
             {
-                Actions = EngineActionKinds.Locator,
+                Actions = new() { Kinds = EngineActionKinds.Locator },
                 Perform = (reference, action, _) =>
                 {
                     calls.Add($"{EngineActionKinds.Of(action)}:{reference.Id}");
@@ -189,7 +189,7 @@ public sealed class CreateEngineSessionTests
         var session = Session(
             Toy() with
             {
-                Actions = ["tap"],
+                Actions = Kinds("tap"),
                 Perform = (reference, action, _) =>
                 {
                     calls.Add($"{EngineActionKinds.Of(action)}:{reference.Id}");
@@ -230,7 +230,7 @@ public sealed class CreateEngineSessionTests
                     performed.Add($"{action.GetType().Name}@{point.X},{point.Y}");
                     return Task.CompletedTask;
                 },
-                PointerActions = ["tap", "longPress"],
+                PointerActions = Pointers("tap", "longPress"),
             }
         );
 
@@ -275,7 +275,7 @@ public sealed class CreateEngineSessionTests
                         )
                     );
                 },
-                Actions = ["swipe"],
+                Actions = Kinds("swipe"),
                 Perform = (reference, action, _) =>
                 {
                     performed.Add((reference, action));
@@ -324,29 +324,25 @@ public sealed class CreateEngineSessionTests
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineHandleBridge.ToSessionHandle(
-                    EngineManifest.DefineEngine(
-                        Toy() with
-                        {
-                            Observe = (_, _) =>
-                            {
-                                clock.Advance(observe);
-                                return Task.FromResult(
-                                    new EngineSnapshot(
-                                        new SemanticNode(new NodeRef("screen", ""), Role: "root", Children: []),
-                                        Snapshot.Viewport
-                                    )
-                                );
-                            },
-                            Actions = ["swipe"],
-                            Perform = (_, _, operation) =>
-                            {
-                                budgets.Add(operation.Timeout);
-                                return Task.CompletedTask;
-                            },
-                        }
-                    )
-                ),
+                Engine = Toy() with
+                {
+                    Observe = (_, _) =>
+                    {
+                        clock.Advance(observe);
+                        return Task.FromResult(
+                            new EngineSnapshot(
+                                new SemanticNode(new NodeRef("screen", ""), Role: "root", Children: []),
+                                Snapshot.Viewport
+                            )
+                        );
+                    },
+                    Actions = Kinds("swipe"),
+                    Perform = (_, _, call) =>
+                    {
+                        budgets.Add(call.Timeout);
+                        return Task.CompletedTask;
+                    },
+                },
                 TargetName = "toy-target",
             },
             clock
@@ -437,9 +433,9 @@ public sealed class CreateEngineSessionTests
     [Fact]
     public void Derives_the_grammar_verbs_from_the_declared_action_kinds_and_hooks()
     {
-        string[] VerbsOf(EngineSpec spec) => [.. Session(spec).Verbs.Order(StringComparer.Ordinal)];
+        string[] VerbsOf(EngineSessionHandle handle) => [.. Session(handle).Verbs.Order(StringComparer.Ordinal)];
         Task Done() => Task.CompletedTask;
-        var keyboard = new EngineKeyboardSpec { Type = (_, _, _) => Done(), Press = (_, _) => Done() };
+        var keyboard = new EngineKeyboard { Type = (_, _) => Done(), Press = (_, _) => Done() };
 
         Assert.Empty(VerbsOf(Toy()));
         Assert.Equal(
@@ -460,74 +456,93 @@ public sealed class CreateEngineSessionTests
                 "typeSecret",
                 "upload",
             ],
-            VerbsOf(Toy() with { Actions = EngineActionKinds.Locator, Perform = (_, _, _) => Done() })
+            VerbsOf(
+                Toy() with
+                {
+                    Actions = new() { Kinds = EngineActionKinds.Locator },
+                    Perform = (_, _, _) => Done(),
+                }
+            )
         );
-        Assert.Equal(["tap"], VerbsOf(Toy() with { Actions = ["tap"], Perform = (_, _, _) => Done() }));
+        Assert.Equal(["tap"], VerbsOf(Toy() with { Actions = Kinds("tap"), Perform = (_, _, _) => Done() }));
         Assert.Equal(
             ["doubleTap", "longPress", "secondaryTap"],
-            VerbsOf(Toy() with { Actions = ["doubleTap", "longPress", "secondaryTap"], Perform = (_, _, _) => Done() })
+            VerbsOf(
+                Toy() with
+                {
+                    Actions = Kinds("doubleTap", "longPress", "secondaryTap"),
+                    Perform = (_, _, _) => Done(),
+                }
+            )
         );
-        Assert.Equal(["type", "typeSecret"], VerbsOf(Toy() with { Actions = ["fill"], Perform = (_, _, _) => Done() }));
-        Assert.Equal(["press"], VerbsOf(Toy() with { Actions = ["press"], Perform = (_, _, _) => Done() }));
-        Assert.Equal(["select"], VerbsOf(Toy() with { Actions = ["selectOption"], Perform = (_, _, _) => Done() }));
+        Assert.Equal(
+            ["type", "typeSecret"],
+            VerbsOf(Toy() with { Actions = Kinds("fill"), Perform = (_, _, _) => Done() })
+        );
+        Assert.Equal(["press"], VerbsOf(Toy() with { Actions = Kinds("press"), Perform = (_, _, _) => Done() }));
+        Assert.Equal(
+            ["select"],
+            VerbsOf(Toy() with { Actions = Kinds("selectOption"), Perform = (_, _, _) => Done() })
+        );
         Assert.Equal(
             ["scroll", "scrollUntil"],
-            VerbsOf(Toy() with { Actions = ["swipe"], Perform = (_, _, _) => Done() })
+            VerbsOf(Toy() with { Actions = Kinds("swipe"), Perform = (_, _, _) => Done() })
         );
         Assert.Equal(
             ["drag", "hover", "scrollTo", "upload"],
             VerbsOf(
                 Toy() with
                 {
-                    Actions = ["hover", "dragTo", "scrollIntoView", "setInputFiles"],
+                    Actions = Kinds("hover", "dragTo", "scrollIntoView", "setInputFiles"),
                     Perform = (_, _, _) => Done(),
                 }
             )
         );
         // `check` sets a state, so it needs both directions; `clear` and `focus` unlock nothing for the agent.
-        Assert.Equal(["check"], VerbsOf(Toy() with { Actions = ["check", "uncheck"], Perform = (_, _, _) => Done() }));
-        Assert.Empty(VerbsOf(Toy() with { Actions = ["check", "clear", "focus"], Perform = (_, _, _) => Done() }));
+        Assert.Equal(
+            ["check"],
+            VerbsOf(Toy() with { Actions = Kinds("check", "uncheck"), Perform = (_, _, _) => Done() })
+        );
+        Assert.Empty(VerbsOf(Toy() with { Actions = Kinds("check", "clear", "focus"), Perform = (_, _, _) => Done() }));
         // The point verbs need their own pointer kind; other pointer kinds alone offer nothing.
         Assert.Equal(
             ["hoverAt", "tapAt"],
-            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["tap", "hover"] })
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = Pointers("tap", "hover") })
         );
-        Assert.Equal(["hoverAt"], VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["hover"] }));
-        Assert.Equal(["dragAt"], VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["dragTo"] }));
+        Assert.Equal(
+            ["hoverAt"],
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = Pointers("hover") })
+        );
+        Assert.Equal(
+            ["dragAt"],
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = Pointers("dragTo") })
+        );
         Assert.Equal(
             ["swipeAt"],
-            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["swipeTo"] })
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = Pointers("swipeTo") })
         );
         Assert.Empty(
-            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["longPress", "doubleTap"] })
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = Pointers("longPress", "doubleTap") })
         );
         Assert.Equal(["pressKey", "typeText"], VerbsOf(Toy() with { Keyboard = keyboard }));
         Assert.Equal(
             ["dismissKeyboard", "pressKey", "typeText"],
             VerbsOf(Toy() with { Keyboard = keyboard with { Dismiss = _ => Done() } })
         );
-        Assert.Equal(["navigate"], VerbsOf(Toy() with { Session = new EngineSessionSpec { Open = (_, _) => Done() } }));
-        Assert.Equal(
-            ["back"],
-            VerbsOf(
-                Toy() with
-                {
-                    Session = new EngineSessionSpec { Back = _ => Done(), Restart = _ => Done() },
-                }
-            )
-        );
-        Assert.Empty(VerbsOf(Toy() with { Session = new EngineSessionSpec { Restart = _ => Done() } }));
-        Assert.Equal(["resize"], VerbsOf(Toy() with { Session = new EngineSessionSpec { Resize = (_, _) => Done() } }));
+        Assert.Equal(["navigate"], VerbsOf(Toy() with { Navigate = (_, _) => Done() }));
+        Assert.Equal(["back"], VerbsOf(Toy() with { Back = _ => Done(), Restart = _ => Done() }));
+        Assert.Empty(VerbsOf(Toy() with { Restart = _ => Done() }));
+        Assert.Equal(["resize"], VerbsOf(Toy() with { Resize = (_, _) => Done() }));
         // Upstream's declaredVerbs derives both tab verbs from the handle's screens.
         Assert.Equal(
             ["closeTab", "switchTab"],
             VerbsOf(
                 Toy() with
                 {
-                    Screens = new EngineScreensSpec
+                    Screens = new EngineScreens
                     {
                         List = _ => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
-                        Activate = (_, _) => Done(),
+                        Focus = (_, _) => Done(),
                         Close = (_, _) => Done(),
                     },
                 }
@@ -543,7 +558,7 @@ public sealed class CreateEngineSessionTests
             Toy() with
             {
                 Locate = (_, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([Snapshot.Node("n1", "Save")]),
-                Actions = ["tap"],
+                Actions = Kinds("tap"),
                 Perform = (reference, _, _) =>
                 {
                     performed.Add(reference.Revision);
@@ -568,13 +583,13 @@ public sealed class CreateEngineSessionTests
     [Fact]
     public async Task Ends_the_attempt_exactly_once_handing_endAttempt_the_cleanup_budget()
     {
-        var contexts = new List<EngineCleanupContext>();
+        var contexts = new List<EngineDisposeOptions>();
         var session = Session(
             Toy() with
             {
-                EndAttempt = context =>
+                Dispose = options =>
                 {
-                    contexts.Add(context);
+                    contexts.Add(options);
                     return Task.CompletedTask;
                 },
             }
