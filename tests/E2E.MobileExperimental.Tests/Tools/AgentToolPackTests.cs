@@ -232,7 +232,7 @@ public sealed class AgentToolPackTests : HarnessTestBase
         {
             var failure = await Assert.ThrowsAnyAsync<E2EException>(() => Open(link));
             Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Contains("screen.navigate", failure.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("screen.navigate", failure.Message, StringComparison.Ordinal);
         }
 
         Assert.Equal(before, fake.Calls.Count);
