@@ -152,6 +152,9 @@ public sealed class ReportedModelUsageTests
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
         var step = session.StepRecords.Single(item => item.Api == "agent.assert");
+        var failed = Assert.Single(step.Events, item => item.Kind == StepEventKind.Model);
+        Assert.Equal(StepEventStatus.Failed, failed.Status);
+        Assert.Equal("MODEL_PROVIDER_FAILED", failed.Code);
         var recorded = step.Model!;
         Assert.Equal(1, recorded.Calls);
         Assert.Equal(0, recorded.InputTokens);

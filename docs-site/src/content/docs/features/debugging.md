@@ -58,6 +58,14 @@ events; `observationTruncated: true` means a semantic observation was
 incomplete), `appLog` (each line's `step` is the step's `index`), and
 `artifacts` (size and `sha256`).
 
+An agent step that called a model has a `model` block: `provider`, `model`,
+`endpoint`, `adapterVersion`, `policyVersion`, `calls`, and token usage. A
+judgment (`AssertAsync`, `WaitForAsync`, `ExtractAsync`) has `policyVersion`
+`policy-0.3` and `adapterVersion` `e2e-dotnet/<version>`. A step an executor ran
+(`ActAsync`) has `policyVersion` `<executor>/<version>` and `adapterVersion`
+`executor/<executor>@<version>`. A judgment answered by a custom executor's own
+model has `endpoint` `local` and `adapterVersion` `executor/<version>`.
+
 Not in the port's report: serial groups (`run.serialGroups` is always empty),
 `carried`, a step's `visionInput`, `visionDegraded`, and `visionOnly`, and the
 model fields upstream measures (`peakTokensPerCall` reads 0). A judgment step

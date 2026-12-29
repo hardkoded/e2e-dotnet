@@ -1472,26 +1472,43 @@ public sealed partial class Agent
         var started = DateTimeOffset.UtcNow;
         try
         {
-            var request = new ModelRequest
+            try
             {
-                System = redactedSystem,
-                Messages = messages,
-                Tools = tools,
-                ProviderOptions = agent.ProviderOptions,
-                MarkLatest = markLatest,
-                Schema = schema,
-                SchemaName = schema is null ? null : schemaName,
-                MaxInputTokens = agent.MaxInputTokens,
-                Redactor = _scope.Redactor,
-            };
-            response = await _scope
-                .Debug.Time(Phases.Model, () => AiTraceModel.CompleteAsync(_scope.AiTrace, model, request, token))
-                .ConfigureAwait(false);
+                var request = new ModelRequest
+                {
+                    System = redactedSystem,
+                    Messages = messages,
+                    Tools = tools,
+                    ProviderOptions = agent.ProviderOptions,
+                    MarkLatest = markLatest,
+                    Schema = schema,
+                    SchemaName = schema is null ? null : schemaName,
+                    MaxInputTokens = agent.MaxInputTokens,
+                    Redactor = _scope.Redactor,
+                };
+                response = await _scope
+                    .Debug.Time(Phases.Model, () => AiTraceModel.CompleteAsync(_scope.AiTrace, model, request, token))
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+                when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+            {
+                throw new AgentException("STEP_TIMEOUT", "Agent step timed out.");
+            }
         }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+        catch (Exception cause)
         {
-            throw new AgentException("STEP_TIMEOUT", "Agent step timed out.");
+            // Upstream's instrumentPhase records the model event of a call that failed too, so the step counts it where it lists it.
+            _scope.Steps.RecordEvent(
+                Phases.FailureEvent(
+                    new PhaseSpec(StepEventKind.Model, Phases.Model, schema is null ? null : schemaName),
+                    started,
+                    DateTimeOffset.UtcNow - started,
+                    cause,
+                    _scope.Redactor.Redact
+                )
+            );
+            throw;
         }
 
         _scope.Steps.AddModelCall(

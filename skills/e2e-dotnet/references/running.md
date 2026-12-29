@@ -96,6 +96,9 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
   test process, passing ones included, written again after each attempt, so a
   run that stops early leaves the attempts so far. Processes that share an
   output directory overwrite one another's report.
+- A step's `model` block says what answered it: a judgment has `policyVersion`
+  `policy-0.3` and `adapterVersion` `e2e-dotnet/<version>`; an `ActAsync` step
+  has `<executor>/<version>` and `executor/<executor>@<version>`.
 - `run.git` holds the checkout's `commit`, and its `branch` and `dirty` when
   git says. `run.ci` is present in CI mode: `provider` (`github-actions`,
   `gitlab`, `circleci`, `buildkite`; an open set), `runId` (the jobs of one CI

@@ -2226,25 +2226,16 @@ internal sealed partial class StepRecorder : IStepReport
         );
     }
 
-    // Merges a model call's provenance into the step's record and reports its usage with that call count. IAgentModel.Name spells
-    // provider and model id together, so a name with a slash splits at its first slash when no provider is named; a step's own
-    // provenance and model label are redacted like any other text the report holds.
+    // Merges a model call's provenance into the step's record and reports its usage with that call count. A later call's provider and
+    // model win, and one it leaves out stands, as upstream's recordModelCall keeps them. All of it is redacted like any other text the
+    // report holds. A name that spells provider and model together stays whole here: the report splits it when no provider is named.
     private void MergeModel(StepRecord current, StepModelInfo provenance, int calls)
     {
         var before = current.Model;
-        var provider = provenance.Provider is { } named ? RedactText(named) : null;
-        // Redacted whole, before the split: a secret that holds a slash would match neither half.
-        var model = provenance.Model is { } label ? RedactText(label) : null;
-        if (provider is null && model is not null && model.IndexOf('/') is var slash and > 0)
-        {
-            provider = model[..slash];
-            model = model[(slash + 1)..];
-        }
-
         var merged = new StepModelInfo
         {
-            Provider = provider ?? before?.Provider,
-            Model = model ?? before?.Model,
+            Provider = provenance.Provider is { } provider ? RedactText(provider) : before?.Provider,
+            Model = provenance.Model is { } model ? RedactText(model) : before?.Model,
             Endpoint = provenance.Endpoint ?? before?.Endpoint,
             AdapterVersion = provenance.AdapterVersion is not null
                 ? RedactText(provenance.AdapterVersion)
