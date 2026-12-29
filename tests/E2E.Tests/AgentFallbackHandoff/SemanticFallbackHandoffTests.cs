@@ -366,9 +366,10 @@ public sealed class SemanticFallbackHandoffTests
                 {
                     await context.Actions.ScrollAsync(null, ScrollDirection.Down, cancellationToken: token);
                 }
-                catch (E2EException)
+                catch (E2EException error)
                 {
                     // Upstream's `.catch(() => undefined)`: a failed scroll leaves the screen as it was.
+                    _ = error;
                 }
             }
 
