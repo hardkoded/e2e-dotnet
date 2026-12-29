@@ -40,11 +40,38 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Diagnose the hang (temporary)
-        run: |
-          dotnet tool install --global dotnet-dump
-          dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName~Apksim.ApksimTests" --blame-hang-timeout 90s --blame-hang-dump-type mini --logger "console;verbosity=normal" || true
-          for dump in $(find tests/E2E.MobileExperimental.Tests/TestResults -name '*.dmp'); do
-            echo "== $dump"
-            "$HOME/.dotnet/tools/dotnet-dump" analyze "$dump" -c "clrstack -all" -c exit | grep -v "^ *[0-9A-F]* [0-9A-F]* \[" || true
-          done
+      - name: Test on macOS
+        run: >-
+          dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName!~Core.IosSim"
+          --blame-hang-timeout 10m --logger "console;verbosity=normal"
+
+      # Apart from the others: the boot of a simulator takes several times as long beside them.
+      - name: Test the iOS simulator backend
+        if: ${{ !cancelled() }}
+        env:
+          # Also the test that boots a simulator, which a developer's own Mac is spared.
+          E2E_IOS_SIMULATOR_TESTS: "1"
+        run: >-
+          dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName~Core.IosSim"
+          --blame-hang-timeout 10m --logger "console;verbosity=normal"
+
+      # The arguments of `Build.Arguments` in Core/IosXctest/Build.cs.
+      - name: Build the XCTest runner for a simulator
+        if: ${{ !cancelled() }}
+        run: >-
+          xcodebuild build-for-testing -quiet -scheme E2EMobileRunner
+          -project src/E2E.MobileExperimental/IosRunner/E2EMobileRunner.xcodeproj
+          -derivedDataPath "$RUNNER_TEMP/ios-runner-simulator" -IDEBuildLocationStyle=Unique
+          -destination "generic/platform=iOS Simulator"
+          COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf ARCHS=arm64 ONLY_ACTIVE_ARCH=NO
+
+      # A phone's build without its signature, which needs a developer's certificate.
+      - name: Build the XCTest runner for a device, unsigned
+        if: ${{ !cancelled() }}
+        run: >-
+          xcodebuild build-for-testing -quiet -scheme E2EMobileRunner
+          -project src/E2E.MobileExperimental/IosRunner/E2EMobileRunner.xcodeproj
+          -derivedDataPath "$RUNNER_TEMP/ios-runner-device" -IDEBuildLocationStyle=Unique
+          -destination "generic/platform=iOS"
+          COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf ARCHS=arm64 ONLY_ACTIVE_ARCH=NO
+          CODE_SIGNING_ALLOWED=NO E2E_BUNDLE_PREFIX=dev.e2e.mobile
