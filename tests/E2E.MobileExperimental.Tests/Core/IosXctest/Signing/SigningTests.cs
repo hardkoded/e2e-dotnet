@@ -130,12 +130,18 @@ public sealed class SigningTests
         // One that distributes signs no test, and D is not valid.
         var listed = Valid(('A', "Apple Development"), ('B', "iPhone Developer"), ('C', "Apple Distribution"));
         Assert.Equal(
-            [new Identity("TEAMAAAAAA", "20250102030405Z"), new Identity("TEAMBBBBBB", "19991231000000Z")],
-            Identity.IdentitiesIn(listed, certificates)
+            [
+                new E2E.MobileExperimental.Core.IosXctest.Identity("TEAMAAAAAA", "20250102030405Z"),
+                new E2E.MobileExperimental.Core.IosXctest.Identity("TEAMBBBBBB", "19991231000000Z"),
+            ],
+            E2E.MobileExperimental.Core.IosXctest.Identity.IdentitiesIn(listed, certificates)
         );
-        Assert.Empty(Identity.IdentitiesIn(Valid(), certificates));
+        Assert.Empty(E2E.MobileExperimental.Core.IosXctest.Identity.IdentitiesIn(Valid(), certificates));
         Assert.Empty(
-            Identity.IdentitiesIn(listed, "SHA-1 hash: AAAA\n-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----")
+            E2E.MobileExperimental.Core.IosXctest.Identity.IdentitiesIn(
+                listed,
+                "SHA-1 hash: AAAA\n-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----"
+            )
         );
         byte[][] cuts =
         [
@@ -146,7 +152,7 @@ public sealed class SigningTests
         ];
         foreach (var cut in cuts)
         {
-            Assert.Null(Identity.Parse(cut));
+            Assert.Null(E2E.MobileExperimental.Core.IosXctest.Identity.Parse(cut));
         }
     }
 
@@ -162,8 +168,8 @@ public sealed class SigningTests
         public string? Variable(string name) =>
             Variables.Where(known => known.Name == name).Select(known => known.Value).FirstOrDefault();
 
-        public IReadOnlyList<Identity> Identities() =>
-            Teams.Select(team => new Identity(team.Team, team.Issued)).ToList();
+        public IReadOnlyList<E2E.MobileExperimental.Core.IosXctest.Identity> Identities() =>
+            Teams.Select(team => new E2E.MobileExperimental.Core.IosXctest.Identity(team.Team, team.Issued)).ToList();
 
         public IReadOnlyList<Profile> Profiles() => Known;
     }

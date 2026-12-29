@@ -1,0 +1,264 @@
+---
+title: Mobile experimental
+description: "Test an iOS or Android app with the experimental E2E.MobileExperimental engine: a managed driver for iOS simulators, iPhones and iPads, Android emulators and apksim."
+---
+
+> [!WARNING]
+> **This package is experimental.** Its API and behavior can change in any
+> release, including a patch. Use [E2E.Mobile](/get-started/mobile/) for production
+> suites, and pin this package to an exact version.
+
+`E2E.MobileExperimental` is a managed mobile engine for e2e. It drives iOS
+simulators, iPhones and iPads, Android emulators and phones, and apksim through
+managed code loaded into the test process, with no daemon and no Rust toolchain.
+It has the same API as `E2E.Mobile`, so a test written against `screen`,
+`expect`, `app`, `agent` and `context` runs on either one.
+
+This port is a work in progress: the engine, worker, device handle, pool, iOS
+simulator session, and the `MobileAppTest` framework base classes are ported,
+while the device agent tools (`tools.ts`) follow in a later slice (#4831). See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
+for the exact parity list.
+
+## Set up
+
+Add the engine package and the base class for your test framework to the test
+project:
+
+```bash
+dotnet add package --prerelease E2E.MobileExperimental
+dotnet add package --prerelease E2E.MobileExperimental.NUnit
+# or E2E.MobileExperimental.XUnit.V3 / E2E.MobileExperimental.TUnit
+```
+
+Prerequisites:
+
+- **iOS**: macOS with Xcode, and a simulator runtime or a paired iPhone/iPad.
+- **Android**: the Android SDK, on macOS, Linux or Windows, and a device on
+  Android 9 (API 28) or newer. [apksim](#android-apps-without-an-emulator-apksim)
+  needs the Android CLI instead.
+
+Point `e2e.config.json` at the app and platform:
+
+```json
+{
+  "targets": [
+    {
+      "name": "iphone",
+      "platform": "ios",
+      "app": { "bundleId": "com.apple.Preferences" }
+    },
+    {
+      "name": "pixel",
+      "platform": "android",
+      "app": { "bundleId": "com.android.settings" }
+    }
+  ]
+}
+```
+
+Derive a test from `MobileAppTest` (in `E2E.MobileExperimental.NUnit`,
+`E2E.MobileExperimental.XUnit.V3` or `E2E.MobileExperimental.TUnit`). It builds
+the experimental engine from `targets[0]` and exposes the device members on
+`MobileContext`. A test launches the pinned app with `App.OpenAsync()`:
+
+```csharp
+using E2E.MobileExperimental.NUnit;
+
+public sealed class GreetingTests : MobileAppTest
+{
+    [Test]
+    public async Task Greets_the_name_you_type()
+    {
+        await App.OpenAsync();
+        await Screen.GetByTestId("name").FillAsync("Ada");
+        await Screen.GetByTestId("greet").TapAsync();
+
+        await Expect.That(Screen.GetByTestId("greeting")).ToHaveTextAsync("Hello, Ada!");
+    }
+}
+```
+
+### iPhones and iPads
+
+A physical iPhone or iPad runs signed code only, so the engine signs its runner
+with your Apple Development certificate. There is nothing to add to the
+config: the engine finds the team in your keychain. If you have certificates of
+several teams, it takes the one whose provisioning profile fits the phone best,
+and otherwise the one with the newest certificate.
+
+Without a certificate, sign in under Accounts in Xcode's settings and create one
+under Manage Certificates.
+
+These environment variables override what the engine finds. Simulators ignore
+them.
+
+| Variable | What it does |
+| --- | --- |
+| `E2E_IOS_TEAM_ID` | The team that signs: 10 capital letters and digits, under Membership details at developer.apple.com/account |
+| `E2E_IOS_BUNDLE_PREFIX` | Start of the runner's bundle ids. Default: `dev.e2e.` and the team id in lowercase |
+| `E2E_IOS_ALLOW_PROVISIONING_UPDATES` | `1` or `true` lets Xcode register the phone and create provisioning profiles in the team's account. Off by default |
+
+### iOS locators
+
+A SwiftUI `Menu` is a `button` in locators. Tapping a menu in a `List` presses
+its trigger inside the row.
+
+### Typing on a simulator during a run
+
+A session disconnects the simulator's hardware keyboard. To type in that
+simulator yourself afterwards, turn on I/O > Keyboard > Connect Hardware
+Keyboard in the Simulator menu.
+
+iOS 26 and earlier ignore Shift without that keyboard. A fill needs Shift for
+capitals, for symbols such as `@`, and to replace what a field holds. The engine
+attaches the keyboard for such a fill, so the software keyboard leaves and comes
+back, which takes about a second. If the app moves the focus meanwhile, the fill
+fails and types nothing.
+
+### Settings a session leaves on a simulator
+
+A session turns on two accessibility settings, `ApplicationAccessibilityEnabled`
+and `AutomationEnabled` in `com.apple.Accessibility`, and leaves them on. Xcode's
+own UI tests set the second one too. Without it, the switches in Apple's Settings
+have no name and no state. An app that was open before picks it up when it starts
+again.
+
+### Keyboards on a simulator
+
+Text is typed with the keys of a US keyboard. During a session, each keyboard
+under Settings > General > Keyboard gets the US hardware layout, also after
+`SetLocaleAsync`. The keyboard on the screen stays the one of the language.
+Japanese, Chinese, Korean, Vietnamese, and Thai keyboards change what is typed
+whatever the layout, so a session shows the English one instead.
+
+Closing the session puts the keyboards back. A run that was killed leaves the US
+layout on.
+
+On iOS, a coordinate tap, double tap, or long press is refused if the software
+keyboard or its dock covers the point, or if the engine cannot place the
+keyboard. Call `screen.Keyboard.DismissAsync()`, then read the screen again
+before tapping the underlying control.
+
+### Android app launch
+
+Unlock the Android device before opening an app or deep link. The engine reports
+a locked screen before launching or restarting the app.
+
+### Swipes on a simulator and on Android
+
+A swipe of 800 ms, the default for scrolling, takes 400 ms there. It ends just
+as slowly, so the content stops where it would have. This is timing only and
+changes no setting.
+
+### Android apps without an emulator (apksim)
+
+`apksim`, part of Google's [Android CLI](https://developer.android.com/tools/agents/android-cli),
+runs an APK as a process on macOS or Linux. Name an instance to use it, with
+`Device = ["apksim:demo"]` on `MobileOptions` (or `E2E_DEVICE=apksim:demo`):
+
+```csharp
+using E2E.MobileExperimental;
+using E2E.MobileExperimental.Core;
+
+protected override MobileOptions CreateMobileOptions() =>
+    new()
+    {
+        Platform = Platform.Android,
+        Device = ["apksim:demo"],
+        App = new MobileAppOptions { BundleId = "com.example.app", AppPath = "./app-debug.apk" },
+    };
+```
+
+Download it once with `ANDROID_CLI_APKSIM=1 android apksim -- instances`. The
+first install creates the instance, and each instance has its own apps and runs
+one at a time.
+
+> [!WARNING]
+> The app runs as you, with no sandbox: it can read and write your files. Run
+> only APKs you trust. The engine never picks an instance by itself, so set
+> `device`, `E2E_DEVICE`, or `--device`.
+
+The app does not inherit the runner's environment, so API keys and CI tokens
+there are not passed to it. It gets `HOME`, `PATH`, the user, temp, and locale
+variables, `JAVA_HOME`, the Android SDK paths, and names that start with `XDG_`
+or `DROIDSIM_`.
+
+What to expect:
+
+- Jetpack Compose and classic views work, with test tags and resource ids.
+  React Native has no `testID` here. A WebView shows up as one element with
+  nothing in it.
+- An app whose activity extends `AppCompatActivity`, as a React Native one does,
+  often crashes as it starts. Start it again, or use an Android emulator. An
+  activity that extends `ComponentActivity` starts every time.
+- apksim says less of a screen than Android does. It leaves out headings, the
+  `tab` role, hints, and the value of a slider. For classic views it also leaves
+  out what is checked or selected, so `CheckAsync()` is refused and
+  `ToBeCheckedAsync()` fails. **`IsCheckedAsync()` is `false` and
+  `ToBeCheckedAsync(isChecked: false)` passes even when the box is checked.**
+  Tap the control, and assert on what the app shows after it.
+- A field's text is held back, as a password's is, until the field had the
+  focus. apksim does not say which fields are passwords before that.
+- `sensitive` input is refused with `UNSUPPORTED_CAPABILITY`. If an app crashes,
+  apksim writes the text that was typed to
+  `~/.apksim/run/<instance>/last_crash.txt`, and
+  [SECURITY.md](https://github.com/e2e-inc/e2e/blob/main/SECURITY.md) keeps
+  secrets out of logs. Use an Android emulator for passwords and other secrets.
+- A fill into a password field counts as sensitive too, and so does one into a
+  field whose text is still held back. If that field is no password, tap it,
+  then retry until the driver knows its type:
+  `await Expect.That(() => field.FillAsync("Ada")).ToPassAsync()`.
+- An instance directory that other users can write in is refused. Run
+  `chmod go-w` on it.
+- The session ends the app it started when it closes.
+- There is no home screen, lock, biometrics, clipboard, Wi-Fi or airplane mode,
+  locale, video, or saved app state. Every permission is granted, and none can
+  be denied.
+
+## Move from `E2E.Mobile`
+
+Change the package and namespace: `E2E.Mobile` becomes `E2E.MobileExperimental`,
+and its `MobileAppTest` namespace becomes `E2E.MobileExperimental.NUnit` (or
+`.XUnit.V3` / `.TUnit`). The local-device configuration changes too:
+`MobileOptions.Platform` becomes `Core.Platform` (`Platform.Ios` /
+`Platform.Android`), `Device` is always a list (`["iPhone 17"]`) instead of a
+string, and the app is a `MobileAppOptions` instead of a
+`MobileAppDeclaration`. The [mobile reference](/get-started/mobile/) covers the
+shared options. These parts differ:
+
+- **Hosted devices:** `Device` names local devices only. Device providers and the
+  `/lease` entry stay in `E2E.Mobile`.
+- **Open sessions:** a run always opens a session of its own.
+  `AGENT_DEVICE_SESSION`, a `session` that names an open one, and the other
+  `AGENT_DEVICE_*` variables do nothing. For a physical iPhone, use the
+  [`E2E_IOS_*` variables](#iphones-and-ipads).
+- **Devices of a run:** a run holds its devices until it ends, also between
+  tests. A second run by the same user takes other devices, or fails when none is
+  free. Runs of `E2E.Mobile` do not see this, so give the two engines different
+  devices.
+- **Raw driver:** `Device.UnstableRaw` holds a `Driver` in place of `Client`. Its
+  operations answer `{ ok: true, value }` or `{ ok: false, error }`. There is no
+  `Selection`, and the driver has no command for the system text size or
+  animations.
+- **Keyboard on Android:** the device's own keyboard stays in use and covers the
+  lower part of the screen after a fill. `E2E.Mobile` types with one that shows
+  nothing. Call `screen.Keyboard.DismissAsync()` before you tap something under
+  the keyboard.
+- **Off-screen elements on Android:** the tree also lists elements that are
+  scrolled out of view, as hidden ones. An action on a locator that matches one
+  of them and one on the screen fails with `LOCATOR_AMBIGUOUS`. Add
+  `visible: true` to the locator to take the one on the screen.
+- **Replay cache:** recordings carry over. Re-record an Android step that taps
+  something the keyboard now covers.
+- **`context.ForegroundAppAsync()` on iOS** reads the device, so after
+  `context.HomeAsync()` it fails with `APP_NOT_OPEN` instead of naming the app the
+  test opened.
+- **Biometrics:** `context.SetBiometricsAsync()` and `context.EnrollBiometricsAsync()`
+  fail with `UNSUPPORTED_CAPABILITY` for a sensor the simulator doesn't have,
+  such as `touchid` on a Face ID iPhone. `fingerprint` works on an Android
+  emulator only, because Android 14 and later have no
+  `cmd fingerprint touch` for a phone.
+- **Error codes:** some failures that were `ENGINE_FAILURE` have a code of their
+  own. `context.AlertAsync()` with no alert and a link no app opens are
+  `ACTION_FAILED`, opening an app that isn't installed is `TEST_SETUP_FAILED`,
+  and a `device` that doesn't exist is `INVALID_CONFIG`.

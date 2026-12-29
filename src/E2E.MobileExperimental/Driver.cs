@@ -12,7 +12,7 @@ namespace E2E.MobileExperimental;
 /// <summary>What every driver call carries: when to give up, and the signal that stops it.</summary>
 /// <param name="TimeoutMs">The call answers <c>TIMEOUT</c> after this long.</param>
 /// <param name="Signal">Stops the call: it sends no input from then on, though what it sent stays sent.</param>
-internal record DriverCall(double TimeoutMs, CancellationToken Signal)
+public record DriverCall(double TimeoutMs, CancellationToken Signal)
 {
     /// <summary>The time the call has when it is read, so a call that bounds several operations gives each what is left.</summary>
     public virtual double TimeoutMs { get; init; } = TimeoutMs;
@@ -22,7 +22,7 @@ internal record DriverCall(double TimeoutMs, CancellationToken Signal)
 /// Every operation on an open device. A call never rejects: it answers <c>{ ok: true, value }</c>, or <c>{ ok: false, error }</c>,
 /// where <c>error.delivered</c> says that input may have reached the device. The engine never sends such a call again.
 /// </summary>
-internal interface IMobileDriverOperations
+public interface IMobileDriverOperations
 {
     Task<Envelope<ForegroundAppInfo>> OpenApp(AppOpenParams parameters, DriverCall call);
 
@@ -116,7 +116,7 @@ internal interface IMobileDriverOperations
 }
 
 /// <summary>The device a driver has open, and the unit it measures in.</summary>
-internal sealed record DriverSessionInfo
+public sealed record DriverSessionInfo
 {
     public required string SessionId { get; init; }
 
@@ -130,7 +130,7 @@ internal sealed record DriverSessionInfo
 }
 
 /// <summary>One open device. <see cref="Close"/> ends this connection alone: the device and its app stay as they are.</summary>
-internal interface IOpenMobileDriver : IMobileDriverOperations
+public interface IOpenMobileDriver : IMobileDriverOperations
 {
     DriverSessionInfo Session { get; }
 
