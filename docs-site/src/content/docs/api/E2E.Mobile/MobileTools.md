@@ -42,8 +42,8 @@ public static IReadOnlyDictionary<string, AgentTool> Create(params IEngineDefini
 
 Builds the tool pack for one or more device engines, keyed by tool name, for `AgentOptions.Tools`. Pass every device
 engine a config declares: tool names are fixed, so two packs cannot be merged, and each tool is offered only on the
-platforms those engines drive. A worker runs one attempt at a time, so at execution the pack dispatches to the session whose attempt
-is running. Mutating tools are recorded as replay gaps by the trace cache. A step that stays within the grammar verbs
+platforms those engines drive. At execution the pack dispatches to the session of the calling attempt, so tests that run in parallel in
+one process each drive their own. Mutating tools are recorded as replay gaps by the trace cache. A step that stays within the grammar verbs
 replays with no model turn, so prefer the target's `app.bundleId` over `open_app` when a test always starts
 in the same app.
 

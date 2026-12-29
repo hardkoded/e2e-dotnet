@@ -124,6 +124,9 @@ internal sealed partial class MobileSurface
 
     private readonly (string Target, string? HostId, int Slot) _slot;
 
+    /// <summary>The id of the attempt this surface runs, the id a call made inside that attempt's flow names.</summary>
+    private readonly string _attemptId;
+
     private MobileSurface(
         MobileRuntime runtime,
         MobileStartInfo info,
@@ -147,6 +150,7 @@ internal sealed partial class MobileSurface
         _worker.ActiveSurface = this;
         _inflight = runtime.InflightOf(info.TargetName, info.WorkerSlot, binding);
         _slot = (info.TargetName, info.HostId, info.WorkerSlot);
+        _attemptId = info.AttemptId;
         _runId = info.RunId;
         _targetName = info.TargetName;
         _receiptDir = info.ReceiptDir ?? runtime.ReceiptDirOf(info.TargetName, info.HostId);
@@ -158,6 +162,9 @@ internal sealed partial class MobileSurface
     }
 
     public string Route { get; private set; } = "";
+
+    /// <summary>The id of the attempt this surface runs; the one the attempt's flow names.</summary>
+    internal string AttemptId => _attemptId;
 
     /// <summary>Whether the session is one the user opened and this run attached to: nothing boots under it and nothing closes it. Upstream's <c>device.attached</c>.</summary>
     internal bool IsAttached => _binding?.Attached == true;
