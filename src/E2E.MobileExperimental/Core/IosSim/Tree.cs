@@ -231,6 +231,12 @@ internal sealed record Tree(
     /// </summary>
     private const double SearchBarReach = 30.0;
 
+    /// <summary>The tabs at the top of an iPad. They float over the navigation bar of a pushed screen, which the system lists after them.</summary>
+    private const string FloatingTabBar = "_UIFloatingTabBar";
+
+    /// <summary>A column of a split view on iOS 26 and later. The last one fills the screen, and the columns before it float over it.</summary>
+    private const string SplitColumn = "_UISplitViewControllerAdaptiveColumnView";
+
     /// <summary>
     /// The least width and height of a clear part of an element that a tap aims for. Upstream's <c>CLEAR_PART</c>, which
     /// would share its name with <c>ClearPart</c>.
@@ -371,7 +377,9 @@ internal sealed record Tree(
         var onKeyboard = KeyboardParts(elements, ends, screen);
         var keyboard = KeyboardBand(elements, onKeyboard, screen);
         var (onScreen, controls) = OnScreen(elements, screen);
-        var front = new Front(elements, ends, Covers(elements, ends, viewport, keyboard), controls);
+        var presentationEnds = PresentationEnds(elements, ends);
+        var covers = Covers(elements, ends, presentationEnds, viewport, keyboard);
+        var front = new Front(elements, ends, covers, presentationEnds, controls);
 
         var taps = new List<Point>(elements.Count);
         var nodes = new List<RawNode>(elements.Count);
@@ -818,7 +826,7 @@ internal sealed record Tree(
         return new KeyboardInfo.Visible(band.Clip(screen));
     }
 
-    /// <summary>For each element, where the presentation it is in ends. The ones after it in the same window are in front of it.</summary>
+    /// <summary>For each element, where the presentation it is in ends, or its window. The ones after that are in front of it.</summary>
     private static int[] PresentationEnds(IReadOnlyList<Element> elements, int[] ends)
     {
         var within = new int[elements.Count];
@@ -830,6 +838,7 @@ internal sealed record Tree(
             if (element.Kind == Kinds.Window)
             {
                 window = at;
+                Array.Fill(within, ends[at], at, ends[at] - at);
             }
             else if (window is { } start && element.Class == Presentation && elements[start].Depth + 1 == element.Depth)
             {
@@ -848,11 +857,11 @@ internal sealed record Tree(
     private static List<Cover> Covers(
         IReadOnlyList<Element> elements,
         int[] ends,
+        int[] presentationEnds,
         ViewportSize viewport,
         KeyboardInfo keyboard
     )
     {
-        var presentationEnds = PresentationEnds(elements, ends);
         var screen = viewport.Rect();
         var covers = new List<Cover>();
         // The position of each open ancestor, the nearest last.
@@ -895,7 +904,8 @@ internal sealed record Tree(
                     or Kinds.TabBar
                     or Kinds.Toolbar when rect.Height <= viewport.Height * TallestBar:
                         var above = parent is { } holds && element.Kind == Kinds.NavigationBar ? ends[holds] : end;
-                        return Make(CoverKind.Bar, 0, presentationEnds[at], above);
+                        var column = Holder(holder => holder.Class == SplitColumn);
+                        return Make(CoverKind.Bar, column ?? 0, presentationEnds[at], above);
                 }
 
                 if (element.Class == Presented && parent is { } under && elements[under].Class == Presentation)
@@ -1196,6 +1206,7 @@ internal sealed record Tree(
         IReadOnlyList<Element> elements,
         int[] ends,
         List<Cover> covers,
+        int[] presentationEnds,
         List<(int At, Rect Seen)> controls
     )
     {
@@ -1259,6 +1270,17 @@ internal sealed record Tree(
                 )
                 .Any(cover => IsInFront(cover, at, onKeyboard));
 
+        private bool IsFloatingTab(int at)
+        {
+            var bar = at;
+            while (bar >= 0 && elements[bar].Class != FloatingTabBar)
+            {
+                bar--;
+            }
+
+            return bar >= 0 && at < ends[bar];
+        }
+
         private bool IsInFront(Cover cover, int at, bool onKeyboard)
         {
             var barOf = covers.Find(bar => bar.Kind == CoverKind.Bar && at >= bar.At && at < bar.End);
@@ -1268,6 +1290,7 @@ internal sealed record Tree(
             {
                 CoverKind.Keyboard => onKeyboard,
                 CoverKind.Bar when barOf is not null => cover.At >= barOf.End && cover.At < barOf.Above,
+                CoverKind.Bar => cover.At < presentationEnds[at] && IsFloatingTab(at),
                 _ => false,
             };
             if (inside || isAncestor || isBehind || at < cover.OverFrom || at >= cover.OverTo)
