@@ -216,9 +216,10 @@ public sealed class StorageReceiptsTests : StateTestBase
             }
         );
         var pending = slot.Handle.Storage!.Set!(Snapshot, Call());
-        await started.Promise;
         try
         {
+            // Bounded, and a restore that fails before it reaches the backend fails the test with its own error.
+            await await Task.WhenAny(started.Promise, pending).WaitAsync(TimeSpan.FromSeconds(10));
             var replaced = await RejectsAsync(slot.Replace, EngineErrorCodes.EngineFailure);
             Assert.Contains("undrained", replaced.Message, StringComparison.Ordinal);
             var stateless = await RejectsAsync(
