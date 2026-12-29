@@ -88,7 +88,7 @@ internal static partial class IosPrefs
             return false;
         }
 
-        return info.Exists || !Directory.Exists(plistPath);
+        return info.Exists ? info.Length > 0 || StateArchive.IsRegularFile(plistPath) : !Directory.Exists(plistPath);
     }
 
     private static HashSet<string> ListContainerPlists(string containerDir, string primaryPlistName)

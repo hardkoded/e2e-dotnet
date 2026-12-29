@@ -38,6 +38,16 @@ internal static partial class StateCodec
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]*\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SafeIdentifier();
 
+    /// <summary>
+    /// .NET-only: upstream's <c>JSON.parse</c>, where the last of two equal keys wins at any depth; a <see cref="JsonObject"/> from
+    /// <see cref="JsonNode.Parse(string, JsonNodeOptions?, JsonDocumentOptions)"/> throws on them when first read.
+    /// </summary>
+    public static JsonNode? ParseJson(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        return ToNode(document.RootElement);
+    }
+
     /// <summary>Throws <c>INVALID_STATE</c> when the bytes start a compressed archive: a tar inside the blob must be raw.</summary>
     public static void AssertRawTar(byte[] bytes)
     {
@@ -83,6 +93,25 @@ internal static partial class StateCodec
         }
 
         return path[start..].TrimEnd('/');
+    }
+
+    private static JsonNode? ToNode(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var result = new JsonObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    result[property.Name] = ToNode(property.Value);
+                }
+
+                return result;
+            case JsonValueKind.Array:
+                return new JsonArray([.. element.EnumerateArray().Select(ToNode)]);
+            default:
+                return JsonNode.Parse(element.GetRawText());
+        }
     }
 
     private static EngineException Failure(string message) =>
@@ -266,7 +295,7 @@ internal static partial class StateCodec
         JsonNode? manifest;
         try
         {
-            manifest = JsonNode.Parse(new UTF8Encoding(false, true).GetString(manifestBuf));
+            manifest = ParseJson(new UTF8Encoding(false, true).GetString(manifestBuf));
         }
         catch (Exception cause) when (cause is JsonException or ArgumentException)
         {

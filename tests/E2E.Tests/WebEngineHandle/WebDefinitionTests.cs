@@ -316,6 +316,41 @@ public sealed class WebDefinitionTests
     }
 
     [Fact]
+    public async Task Prepare_handing_leases_to_each_attempt_marks_the_target_for_the_runs_sweep_and_carries_the_runs_reservations()
+    {
+        var cloud = new ToyCloud(sweep: ToySweep.Open);
+        var engine = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var prepared = await engine.Prepare!(
+            PrepareOptions() with
+            {
+                LeasesPerAttempt = true,
+                ReservedResources = ["reserved-by-the-run"],
+            }
+        );
+        try
+        {
+            var worker = Assert.Single(prepared.Workers!);
+            Assert.Equal(
+                ("run", "web", 0, 1, true),
+                (worker.RunId, worker.TargetName, worker.Slot, worker.Slots, worker.LeasesPerAttempt)
+            );
+            Assert.Equal(["reserved-by-the-run"], worker.ReservedResources);
+            Assert.Empty(cloud.Acquired);
+            Assert.NotNull(prepared.Dispose);
+        }
+        finally
+        {
+            if (prepared.Dispose is { } dispose)
+            {
+                await dispose(new EngineDisposeOptions());
+            }
+        }
+
+        var swept = Assert.Single(cloud.Swept);
+        Assert.Equal(("run", "web"), (swept.RunId, swept.TargetName));
+    }
+
+    [Fact]
     public async Task Start_refuses_a_worker_whose_resource_prepare_did_not_make_or_has_no_lease()
     {
         var cloud = new ToyCloud();

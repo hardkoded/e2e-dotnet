@@ -441,7 +441,7 @@ internal abstract class Keyboard
         });
 
     /// <summary>Runs <paramref name="work"/>, whose keys need Shift if <paramref name="shifts"/> says so, with what the system takes for Shift to count.</summary>
-    private T WithShift<T>(bool shifts, Target? target, Call call, Func<T> work)
+    protected T WithShift<T>(bool shifts, Target? target, Call call, Func<T> work)
     {
         if (!shifts || !DropsShift())
         {

@@ -161,7 +161,8 @@ internal sealed class FakeEngine : IDisposable
             Socket stream;
             try
             {
-                stream = _listener.Accept();
+                // Not `Accept()`: on macOS, `Dispose` of a Unix socket never returns while a thread is blocked in it.
+                stream = _listener.AcceptAsync().GetAwaiter().GetResult();
             }
             catch (Exception error) when (error is SocketException or ObjectDisposedException)
             {

@@ -43,24 +43,13 @@ internal static partial class StateCodec
     public static string WireName(this Platform platform) => platform == Platform.Ios ? "ios" : "android";
 
     /// <summary>
-    /// .NET-only: upstream's <c>JSON.parse</c>, where the last of two equal keys wins; a <see cref="JsonObject"/> from
+    /// .NET-only: upstream's <c>JSON.parse</c>, where the last of two equal keys wins at any depth; a <see cref="JsonObject"/> from
     /// <see cref="JsonNode.Parse(string, JsonNodeOptions?, JsonDocumentOptions)"/> throws on them when first read.
     /// </summary>
     public static JsonNode? ParseJson(string text)
     {
         using var document = JsonDocument.Parse(text);
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
-        {
-            return JsonNode.Parse(text);
-        }
-
-        var result = new JsonObject();
-        foreach (var property in document.RootElement.EnumerateObject())
-        {
-            result[property.Name] = JsonNode.Parse(property.Value.GetRawText());
-        }
-
-        return result;
+        return ToNode(document.RootElement);
     }
 
     /// <summary>Throws <c>INVALID_STATE</c> when the bytes start a compressed archive: a tar inside the blob must be raw.</summary>
@@ -108,6 +97,25 @@ internal static partial class StateCodec
         }
 
         return path[start..].TrimEnd('/');
+    }
+
+    private static JsonNode? ToNode(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var result = new JsonObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    result[property.Name] = ToNode(property.Value);
+                }
+
+                return result;
+            case JsonValueKind.Array:
+                return new JsonArray([.. element.EnumerateArray().Select(ToNode)]);
+            default:
+                return JsonNode.Parse(element.GetRawText());
+        }
     }
 
     private static EngineException Failure(string message) =>
