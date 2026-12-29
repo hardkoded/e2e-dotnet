@@ -126,13 +126,13 @@ internal static class RunSelection
         }
     }
 
-    /// <summary>Why the filters left the test out; null when it runs.</summary>
-    public static string? ReasonFor(Type fixture, string? method) =>
-        method is not null && Volatile.Read(ref _excluded).TryGetValue(KeyOf(fixture, method), out var reason)
-            ? reason
+    /// <summary>Why the filters left the test out on <paramref name="target"/>; null when it runs.</summary>
+    public static string? ReasonFor(Type fixture, string? method, Func<string> target) =>
+        method is not null
+            ? HostTestFilters.ReasonFor(Volatile.Read(ref _excluded), KeyOf(fixture, method), target)
             : null;
 
-    private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
+    private static string KeyOf(Type fixture, string method) => E2EFixture.TestFileOf(fixture) + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that NUnit runs, a parameterized one once.</summary>
     public static IReadOnlyList<DiscoveredTest> Discover(Assembly assembly) =>
@@ -199,17 +199,29 @@ internal static class RunSelection
         return found;
     }
 
+    /// <summary>The types NUnit closes the generic class <paramref name="definition"/> with.</summary>
+    public static IReadOnlyList<Type> CloseGeneric(Type definition) =>
+        [.. ConstructionsOf(definition).Select(each => each.Fixture).Distinct()];
+
+    /// <summary>The full name NUnit gives the fixture it builds of <paramref name="fixture"/>, a closed generic class, with no arguments.</summary>
+    public static string? FixtureNameOf(Type fixture) =>
+        SuitesOf(fixture.GetGenericTypeDefinition())
+            .FirstOrDefault(suite => suite.TypeInfo!.Type == fixture && suite.Arguments.Length == 0)
+            ?.FullName;
+
     // Each fixture NUnit builds of the class, from [TestFixture(...)] and [TestFixtureSource], which NUnit's own builders read, so a
     // generic class comes closed; an ignored or explicit one runs no test here. No test case is built, so no [TestCaseSource] runs again.
     private static IEnumerable<FixtureConstruction> ConstructionsOf(Type type) =>
+        SuitesOf(type).Select(suite => new FixtureConstruction(suite.TypeInfo!.Type, suite.Arguments));
+
+    private static IEnumerable<TestSuite> SuitesOf(Type type) =>
         FixtureBuildersOf(type)
             .SelectMany(builder => builder.BuildFrom(new TypeWrapper(type), NoTestCases.Instance))
             // A source's fixtures come inside one suite for them all.
             .SelectMany(suite => suite is ParameterizedFixtureSuite source ? source.Tests.Cast<TestSuite>() : [suite])
             .Where(suite =>
                 suite.RunState == RunState.Runnable || (suite.RunState == RunState.Explicit && IsExplicit(type))
-            )
-            .Select(suite => new FixtureConstruction(suite.TypeInfo!.Type, suite.Arguments));
+            );
 
     // As NUnit's DefaultSuiteBuilder: the attributes of the nearest class that has any, so a base class's do not add to a derived one's.
     private static IEnumerable<IFixtureBuilder2> FixtureBuildersOf(Type type)

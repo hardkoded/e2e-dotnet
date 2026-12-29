@@ -2412,6 +2412,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>The full name of the test's class, upstream's test file; see <see cref="E2ESessionOptions.TestFile"/>.</summary>
     public string? TestFile { get; init; }
 
+    /// <summary>See <see cref="E2EFixture.TypeArgumentsOf"/>.</summary>
+    public string? SerialTypeArguments { get; init; }
+
     /// <summary>The name of the test's method; see <see cref="E2ESessionOptions.TestMethod"/>.</summary>
     public string? TestMethod { get; init; }
 

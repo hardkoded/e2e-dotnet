@@ -71,3 +71,32 @@ public sealed class BrokenConsumerFixture : SessionFixtureBase
     [E2ESession("broken")]
     public Task Consumes_the_broken_session_again() => Task.CompletedTask;
 }
+
+/// <summary>A setup test in a generic class, which discovery by reflection finds open.</summary>
+[GenerateGenericTest(typeof(int))]
+public sealed class GenericSetupFixture<T> : SessionFixtureBase
+{
+    private static readonly StateSpyEngine Engine = new();
+
+    internal override StateSpyEngine Spy => Engine;
+
+    [Test, Explicit, E2ESetup("save the generic session", Saves = ["generic"])]
+    public async Task SaveGenericSession()
+    {
+        await SignInAsync(typeof(T).Name);
+        await SaveSessionAsync("generic");
+    }
+}
+
+/// <summary>The consumer of <see cref="GenericSetupFixture{T}"/>.</summary>
+public sealed class GenericConsumerFixture : SessionFixtureBase
+{
+    private static readonly StateSpyEngine Engine = new();
+
+    internal override StateSpyEngine Spy => Engine;
+
+    [Test, Explicit]
+    [E2ESession("generic")]
+    public async Task Consumes_the_generic_session() =>
+        await Assert.That(await SignedInAsync()).IsEqualTo(nameof(Int32));
+}

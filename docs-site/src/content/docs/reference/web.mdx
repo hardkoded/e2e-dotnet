@@ -84,6 +84,31 @@ var buyer = await Launch.LaunchAsync(
 | `INVALID_CONFIG` | `WebEngineOptions.DedicatedProcess` is enabled with `Connect` or a `Browser` provider. |
 | `INVALID_ARGUMENT` | A launch override breaks the same rule. |
 
+#### Attach to a running Chromium
+
+Use `WebEngineOptions.Connect` when another process or service already owns the Chromium browser. For a WebSocket connection, use the complete browser-level CDP endpoint, including its path and any query parameters. The [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) shows one way to obtain an authenticated browser-level endpoint. Keep it in a secret environment variable.
+
+```csharp
+var endpoint = Environment.GetEnvironmentVariable("BROWSER_CDP_URL")
+    ?? throw new InvalidOperationException("Set BROWSER_CDP_URL to the browser's CDP endpoint.");
+
+await using var engine = new WebEngine(new WebEngineOptions
+{
+    Connect = new WebConnectOptions
+    {
+        CdpEndpoint = _ => Task.FromResult<CdpTarget>(endpoint),
+    },
+});
+
+await using var session = await Launch.LaunchAsync(
+    engine,
+    new LaunchOptions { App = new LaunchApp { Url = "https://example.com" } }
+);
+await session.App.OpenAsync();
+```
+
+`Launch.LaunchAsync` attaches to the remote browser and creates the attempt. `App.OpenAsync` opens the configured app URL. Each attempt creates an isolated browser context when `ReconnectEndpoint` is omitted. Disposing the session closes that context. The browser owner still controls browser shutdown and any connection-link revocation. If the CDP connection needs headers, return a `CdpTarget` with `Endpoint` and `Headers`. For a dedicated browser whose active tab must survive a transport dropout, see [Recovering a CDP transport](#recovering-a-cdp-transport).
+
 #### Recovering a CDP transport
 
 `WebConnectOptions.ReconnectEndpoint` opts into recovery of the same remote browser after its CDP transport disconnects. This mode uses the browser's persistent default context, because Chrome deletes ordinary Playwright contexts when their transport detaches.

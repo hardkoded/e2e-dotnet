@@ -264,7 +264,7 @@ internal static class AttemptReport
     {
         var file = scope.TestFile ?? "unknown";
         var directory = Path.GetFileName(output.TestDir);
-        var serialId = SerialIdOf(file);
+        var serialId = SerialIdOf(file, scope.SerialTypeArguments);
         var groupId = Serial.SerialGroupId(serialId, scope.TargetName, "default", scope.Repeat);
         var failing = members.FirstOrDefault(entry =>
             entry.Member.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped)
@@ -382,7 +382,8 @@ internal static class AttemptReport
     }
 
     /// <summary>The id of the serial group of the test file <paramref name="file"/>, which holds one group (upstream's <c>serialId</c>).</summary>
-    public static string SerialIdOf(string file) => "serial::" + Ids.TestId(file, [GroupTitle(file)]);
+    public static string SerialIdOf(string file, string? typeArguments = null) =>
+        "serial::" + Ids.TestId(file, [GroupTitle(file) + typeArguments]);
 
     // The group is named by its class: a .NET serial group is a [Serial] fixture, which upstream's describe.serial is.
     private static string GroupTitle(string file) => SimpleName(file);
