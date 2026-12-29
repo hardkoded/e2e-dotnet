@@ -373,7 +373,7 @@ await MobileContext.SetLocaleAsync("fr-FR");
 await App.OpenAsync();
 ```
 
-- The whole device changes, every app on it. The tag is a BCP 47 language, an optional script, and an optional region (`"fr-FR"`, `"ja"`, `"zh-Hans-CN"`), written in canonical case (`"fr-fr"` is `"fr-FR"`). Anything else (`"en_US"`, a variant, an extension) is `INVALID_ARGUMENT` before any device command. A physical iPhone or iPad, Android older than 8.0, or a device a provider drives through a backend that can't change the locale is `UNSUPPORTED_CAPABILITY`.
+- The whole device changes, every app on it. The tag is a BCP 47 language, an optional script, and an optional region (`"fr-FR"`, `"ja"`, `"zh-Hans-CN"`), written in canonical form (`"fr-fr"` is `"fr-FR"`), with a retired code replaced (`"iw-IL"` is `"he-IL"`, `"eng-US"` is `"en-US"`). Anything else (`"en_US"`, a variant, an extension) is `INVALID_ARGUMENT` before any device command. A physical iPhone or iPad, Android older than 8.0, or a device a provider drives through a backend that can't change the locale is `UNSUPPORTED_CAPABILITY`.
 - When the attempt ends (a serial group's whole attempt), the engine puts back the locale the device had before the first `SetLocaleAsync`, or resets it when there was none. It restores one locale: on iOS the old `AppleLocale`, which becomes the only language, and on Android the first locale of the system list. A failed restore is the attempt's cleanup failure, is tried again before the next attempt starts, and once more when the worker is disposed, where a failure is a run error and a leased session is not kept for a replacement worker.
 - It counts as an action for the transition budget, since Android redraws a running app in the new language.
 - An app shows only the languages it ships.
@@ -496,12 +496,12 @@ On the native iOS runner, pass the digits and let the field format them. For a s
 
 > **Experimental.** The API and behavior can change in any release, including a patch. Use `E2E.Mobile` for production suites, and pin the experimental packages to an exact version.
 
-`E2E.MobileExperimental` ports upstream's `@e2e-dev/mobile-experimental`: a managed driver for physical iPhones and iPads, Android emulators and phones, and apksim, with no daemon and no Rust toolchain. The iOS simulator backend is not ported yet (#4734), so simulator targets fail until it lands. The engine package holds `MobileEngine` (`MobileEngine.Create(MobileOptions)` returns `Engine<MobileResource>`), the `Device` members on `context`, `MobileApp`, `MobileKeyboard`, `MobileScreenMembers`, and the `DeviceSession` behind `Device.UnstableRaw`. It is the mobile engine of the `E2E.MobileExperimental.NUnit`, `E2E.MobileExperimental.XUnit.V3` and `E2E.MobileExperimental.TUnit` `MobileAppTest` base classes.
+`E2E.MobileExperimental` ports upstream's `@e2e-dev/mobile-experimental`: a managed driver for iOS simulators, iPhones and iPads, Android emulators and phones, and apksim, with no daemon and no Rust toolchain. The engine package holds `MobileEngine` (`MobileEngine.Create(MobileOptions)` returns `Engine<MobileResource>`), the `Device` members on `context`, `MobileApp`, `MobileKeyboard`, `MobileScreenMembers`, and the `DeviceSession` behind `Device.UnstableRaw`. It is the mobile engine of the `E2E.MobileExperimental.NUnit`, `E2E.MobileExperimental.XUnit.V3` and `E2E.MobileExperimental.TUnit` `MobileAppTest` base classes.
 
 - Set `MobileOptions` (`Platform`, `Device`, `Session`, `Snapshot`, `Coordinates`, `Settle`/`SkipSettle`, `Transition`, `VideoTouches`, and `App` as `MobileAppOptions` with `BundleId`, `AppPath`, `LaunchArguments`/`LaunchArgumentValues`, `Permissions` as `LaunchPermissions` and `LinkBase`). `MobileAppTest` builds them from `targets[0]` of `e2e.config.json`; override `CreateMobileOptions()` to change them in code.
 - `MobileAppTest` does not install or open the app by itself: call `App.OpenAsync()` at the start of a test and `App.CloseAsync()` to end it. The device members are on `MobileContext` (`context.Members<Device>()`).
 - `E2E_DEVICE` names one device for the engine (a simulator or emulator name, UDID, Android serial, or `apksim:<instance>`); `MobileOptions.Device` is the pool of devices the target may drive. A run holds its devices until it ends.
-- Not ported yet: the agent tools of `tools.ts` (`mobileTools`, `tvTools`, `foldTools`, `unstable_deviceSession`, #4831), and the iOS simulator session (#4734). The docs page is [Mobile experimental](/get-started/mobile-experimental/).
+- Not ported yet: the agent tools of `tools.ts` (`mobileTools`, `tvTools`, `foldTools`, `unstable_deviceSession`, #4831). The docs page is [Mobile experimental](/get-started/mobile-experimental/).
 
 ### iPhones and iPads
 

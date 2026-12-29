@@ -226,7 +226,7 @@ internal static class OutputCapture
             }
             else
             {
-                runner.Write(passing, stream, text, theirs, Owned.Value is { Ended: false });
+                runner.Write(stream, text, under: theirs, owned: Owned.Value is { Ended: false });
             }
 
             return;

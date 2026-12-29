@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Mobile;
 
 namespace E2E.MobileExperimental;
 
@@ -12,23 +13,17 @@ internal static partial class Locale
 {
     /// <summary>
     /// The canonical BCP 47 form of a locale of a language, an optional script, and an optional region, or
-    /// <c>INVALID_ARGUMENT</c>. .NET has no <c>Intl.getCanonicalLocales</c>: the case is canonicalized here.
+    /// <c>INVALID_ARGUMENT</c>.
     /// </summary>
     public static string RequireLocale(string? locale)
     {
-        if (locale is not null && LocaleShape().Match(locale) is { Success: true } shape)
+        if (
+            locale is not null
+            && CanonicalLocales.Canonicalize(locale) is { } canonical
+            && LocaleShape().IsMatch(canonical)
+        )
         {
-            var script = shape.Groups[2];
-            var region = shape.Groups[3];
-#pragma warning disable CA1308 // The canonical case of a language and of a script's tail is lower case.
-            return string.Concat(
-                shape.Groups[1].Value.ToLowerInvariant(),
-                script.Success
-                    ? "-" + char.ToUpperInvariant(script.Value[0]) + script.Value[1..].ToLowerInvariant()
-                    : "",
-                region.Success ? "-" + region.Value.ToUpperInvariant() : ""
-            );
-#pragma warning restore CA1308
+            return canonical;
         }
 
         var shown = locale is null ? "undefined" : LocatorExpect.Quote(locale);
@@ -38,7 +33,7 @@ internal static partial class Locale
         );
     }
 
-    /// <summary>Upstream's <c>LOCALE_SHAPE</c>, read before the canonical case is applied.</summary>
-    [GeneratedRegex(@"\A([A-Za-z]{2,3})(?:-([A-Za-z]{4}))?(?:-([A-Za-z]{2}|[0-9]{3}))?\z")]
+    /// <summary>Upstream's <c>LOCALE_SHAPE</c>.</summary>
+    [GeneratedRegex(@"\A[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\z")]
     private static partial Regex LocaleShape();
 }

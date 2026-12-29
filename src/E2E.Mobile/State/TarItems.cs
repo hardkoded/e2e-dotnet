@@ -117,7 +117,7 @@ internal static class TarItems
         }
 
         var name = Encoding.UTF8.GetBytes(value);
-        var split = Array.LastIndexOf(name, (byte)'/', Math.Min(UstarPrefixBytes, name.Length - 1));
+        var split = Array.LastIndexOf(name, (byte)'/', Math.Min(UstarPrefixBytes, name.Length - 2));
         return split >= 0 && name.Length - split - 1 <= UstarNameBytes;
     }
 

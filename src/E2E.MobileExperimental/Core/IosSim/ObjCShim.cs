@@ -14,6 +14,10 @@ internal static class ObjCShim
 {
     private const string Source = """
         #import <Foundation/Foundation.h>
+        #import <AVFoundation/AVFoundation.h>
+        #import <CoreGraphics/CoreGraphics.h>
+        #import <CoreMedia/CoreMedia.h>
+        #import <CoreVideo/CoreVideo.h>
 
         // Sends one message, whatever its signature, with each argument in 16 bytes of its own. Answers what an exception
         // said, retained, or nil when none was raised. A proxy can raise already when asked for its signature.
@@ -41,27 +45,68 @@ internal static class ObjCShim
                 return [[exception description] retain];
             }
         }
+
+        void e2e_av_set_transform(void *input, double a, double b, double c, double d, double tx, double ty) {
+            CGAffineTransform transform = { a, b, c, d, tx, ty };
+            [(AVAssetWriterInput *)input setTransform:transform];
+        }
+
+        void e2e_av_start_session(void *writer, int64_t value, int32_t scale, uint32_t flags, int64_t epoch) {
+            CMTime time = { value, scale, flags, epoch };
+            [(AVAssetWriter *)writer startSessionAtSourceTime:time];
+        }
+
+        void e2e_av_end_session(void *writer, int64_t value, int32_t scale, uint32_t flags, int64_t epoch) {
+            CMTime time = { value, scale, flags, epoch };
+            [(AVAssetWriter *)writer endSessionAtSourceTime:time];
+        }
+
+        int e2e_av_append_pixel_buffer(void *adaptor, void *buffer, int64_t value, int32_t scale, uint32_t flags, int64_t epoch) {
+            CMTime time = { value, scale, flags, epoch };
+            return [(AVAssetWriterInputPixelBufferAdaptor *)adaptor appendPixelBuffer:(CVPixelBufferRef)buffer withPresentationTime:time] ? 1 : 0;
+        }
         """;
 
     private static readonly Lock s_turn = new();
-    private static Sender? s_send;
+    private static Built? s_built;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate nint Sender(nint target, nint selector, nint arguments, long count, nint answer);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void SetTransformCallback(nint input, double a, double b, double c, double d, double tx, double ty);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void SetSessionCallback(nint writer, long value, int scale, uint flags, long epoch);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate int AppendFrameCallback(nint adaptor, nint buffer, long value, int scale, uint flags, long epoch);
+
     /// <summary>Compiled once in each process. A failure is not kept: the next message tries again.</summary>
-    public static Sender Send
+    public static Sender Send => Holder().Send;
+
+    public static void AvSetTransform(nint input, double[] transform) =>
+        Holder()
+            .SetTransform(input, transform[0], transform[1], transform[2], transform[3], transform[4], transform[5]);
+
+    public static void AvStartSession(nint writer, long value, int scale, uint flags, long epoch) =>
+        Holder().StartSession(writer, value, scale, flags, epoch);
+
+    public static void AvEndSession(nint writer, long value, int scale, uint flags, long epoch) =>
+        Holder().EndSession(writer, value, scale, flags, epoch);
+
+    public static bool AvAppendPixelBuffer(nint adaptor, nint buffer, long value, int scale, uint flags, long epoch) =>
+        Holder().AppendFrame(adaptor, buffer, value, scale, flags, epoch) != 0;
+
+    private static Built Holder()
     {
-        get
+        lock (s_turn)
         {
-            lock (s_turn)
-            {
-                return s_send ??= Build();
-            }
+            return s_built ??= Build();
         }
     }
 
-    private static Sender Build()
+    private static Built Build()
     {
         // Only this user can read or write it, and a loaded library outlives its file.
         var directory = Directory.CreateTempSubdirectory("e2e-objc-").FullName;
@@ -78,6 +123,14 @@ internal static class ObjCShim
                 "-fobjc-exceptions",
                 "-framework",
                 "Foundation",
+                "-framework",
+                "AVFoundation",
+                "-framework",
+                "CoreGraphics",
+                "-framework",
+                "CoreMedia",
+                "-framework",
+                "CoreVideo",
                 "-o",
                 library,
                 source
@@ -92,12 +145,34 @@ internal static class ObjCShim
                 );
             }
 
-            var export = NativeLibrary.GetExport(NativeLibrary.Load(library), "e2e_send");
-            return Marshal.GetDelegateForFunctionPointer<Sender>(export);
+            var loaded = NativeLibrary.Load(library);
+            return new Built(
+                Marshal.GetDelegateForFunctionPointer<Sender>(NativeLibrary.GetExport(loaded, "e2e_send")),
+                Marshal.GetDelegateForFunctionPointer<SetTransformCallback>(
+                    NativeLibrary.GetExport(loaded, "e2e_av_set_transform")
+                ),
+                Marshal.GetDelegateForFunctionPointer<SetSessionCallback>(
+                    NativeLibrary.GetExport(loaded, "e2e_av_start_session")
+                ),
+                Marshal.GetDelegateForFunctionPointer<SetSessionCallback>(
+                    NativeLibrary.GetExport(loaded, "e2e_av_end_session")
+                ),
+                Marshal.GetDelegateForFunctionPointer<AppendFrameCallback>(
+                    NativeLibrary.GetExport(loaded, "e2e_av_append_pixel_buffer")
+                )
+            );
         }
         finally
         {
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    private sealed record Built(
+        Sender Send,
+        SetTransformCallback SetTransform,
+        SetSessionCallback StartSession,
+        SetSessionCallback EndSession,
+        AppendFrameCallback AppendFrame
+    );
 }

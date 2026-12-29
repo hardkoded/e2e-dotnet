@@ -1,6 +1,6 @@
 ---
 title: Mobile experimental
-description: "Test an iOS or Android app with the experimental E2E.MobileExperimental engine: a managed driver for iPhones and iPads, Android emulators and devices, and apksim."
+description: "Test an iOS or Android app with the experimental E2E.MobileExperimental engine: a managed driver for iOS simulators, iPhones and iPads, Android emulators and apksim."
 ---
 
 > [!WARNING]
@@ -8,19 +8,15 @@ description: "Test an iOS or Android app with the experimental E2E.MobileExperim
 > release, including a patch. Use [E2E.Mobile](/get-started/mobile/) for production
 > suites, and pin this package to an exact version.
 
-`E2E.MobileExperimental` is a managed mobile engine for e2e. It drives
-physical iPhones and iPads, Android emulators and phones, and apksim through
+`E2E.MobileExperimental` is a managed mobile engine for e2e. It drives iOS
+simulators, iPhones and iPads, Android emulators and phones, and apksim through
 managed code loaded into the test process, with no daemon and no Rust toolchain.
 It has the same API as `E2E.Mobile`, so a test written against `screen`,
 `expect`, `app`, `agent` and `context` runs on either one.
 
-This port is a work in progress: the engine, worker, device handle, pool and
-the `MobileAppTest` framework base classes are ported, while the device agent
-tools (`tools.ts`) and the iOS simulator session (#4734) follow in later
-slices. **iOS simulator targets are unavailable until #4734**: simulator IDs
-resolve to the `IosSim` backend, which still throws that it is not ported. The
-simulator notes below describe the behavior that backend will bring; physical
-iPhones and iPads work today. See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
+This port is a work in progress: the engine, worker, device handle, pool, iOS
+simulator session, and the `MobileAppTest` framework base classes are ported,
+while the device agent tools (`tools.ts`) follow in a later slice (#4831). See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
 for the exact parity list.
 
 ## Set up
@@ -36,8 +32,7 @@ dotnet add package --prerelease E2E.MobileExperimental.NUnit
 
 Prerequisites:
 
-- **iOS**: macOS with Xcode, and a paired iPhone or iPad. The iOS simulator
-  backend is not ported yet (#4734); simulator targets fail until it lands.
+- **iOS**: macOS with Xcode, and a simulator runtime or a paired iPhone/iPad.
 - **Android**: the Android SDK, on macOS, Linux or Windows, and a device on
   Android 9 (API 28) or newer. [apksim](#android-apps-without-an-emulator-apksim)
   needs the Android CLI instead.

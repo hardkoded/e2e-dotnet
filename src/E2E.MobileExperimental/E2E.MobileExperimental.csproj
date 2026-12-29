@@ -30,5 +30,7 @@
     <!-- Upstream's `plist` crate: the reader of XML and binary property lists that `E2E.Mobile` has. -->
     <Compile Include="../E2E.Mobile/Plist.cs" Link="Core/IosXctest/Plist.cs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" />
+    <!-- What `Intl.getCanonicalLocales` answers, which `E2E.Mobile` reads a locale with too. -->
+    <Compile Include="../E2E.Mobile/CanonicalLocales*.cs" LinkBase="CanonicalLocales" />
   </ItemGroup>
 </Project>
