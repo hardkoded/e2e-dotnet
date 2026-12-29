@@ -1,6 +1,6 @@
 ---
 title: "WebEngineAdapter"
-description: "A tab whose renderer crashed (upstream's crashedFlag, markCrashed and throwIfCrashed of chromium/page.ts): every read, action and input fails at once until a..."
+description: "Browser engine for the web target. It drives Chromium, Firefox, or WebKit through Playwright, reads a semantic tree (role, name, text, test id, state), and p..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,10 @@ public sealed class WebEngineAdapter : IEngine<WebFixtures>, IDoctorEngine, IAsy
 ```
 
 
-A tab whose renderer crashed (upstream's `crashedFlag`, `markCrashed` and `throwIfCrashed` of
-`chromium/page.ts`): every read, action and input fails at once until a navigation or a reload recovers it.
+Browser engine for the web target. It drives Chromium, Firefox, or WebKit through Playwright,
+reads a semantic tree (role, name, text, test id, state), and performs the
+same node actions the document engine does. Install browsers once with
+`playwright.ps1 install chromium` (or `firefox`, `webkit`) from this project's build output.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

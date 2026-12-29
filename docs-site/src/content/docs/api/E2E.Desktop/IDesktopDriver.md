@@ -363,7 +363,7 @@ Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request)
 ```
 
 
-Releases a button the request's holder has down, at its last point; one it does not hold is left alone. Upstream's `mouseUp`.
+Releases a button the request's holder has down, at its last point (Windows releases where the pointer is, as upstream does); one it does not hold is left alone. Upstream's `mouseUp`.
 
 **Parameters**
 

@@ -790,7 +790,7 @@ protected virtual IEngine? CreateEngine()
 
 
 An in-tree [IEngine](/api/E2E.Engine/IEngine/) this fixture runs, when the target declares none and neither [CreateEngineDefinition()](#E2E_E2EFixture_CreateEngineDefinition) nor
-[CreateEngineHandle()](#E2E_E2EFixture_CreateEngineHandle) returns one. Null, the default, runs the web engine of [Create(WebEngineOptions)](/api/E2E.Engine/WebEngine/#E2E_Engine_WebEngine_Create_E2E_Engine_WebEngineOptions_).
+[CreateEngineHandle()](#E2E_E2EFixture_CreateEngineHandle) returns one. Null, the default, runs the web engine of [Create(WebEngineOptions)](/api/E2E.Engine/WebEngine/).
 Prefer [CreateEngineDefinition()](#E2E_E2EFixture_CreateEngineDefinition) for a new engine: this goes with [IEngine](/api/E2E.Engine/IEngine/). The base returned a
 [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) before, so an override that wraps the engine creates one itself instead of calling the base.
 
@@ -808,7 +808,7 @@ protected virtual IEngineDefinition? CreateEngineDefinition()
 
 
 The v2 engine this fixture runs, served as it is, when the target declares none. Override to supply an `Engine<T>` instead of
-[CreateEngine()](#E2E_E2EFixture_CreateEngine). A web engine ([Create(WebEngineOptions)](/api/E2E.Engine/WebEngine/#E2E_Engine_WebEngine_Create_E2E_Engine_WebEngineOptions_)) starts and ends with each attempt. .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
+[CreateEngine()](#E2E_E2EFixture_CreateEngine). A web engine ([Create(WebEngineOptions)](/api/E2E.Engine/WebEngine/)) starts and ends with each attempt. .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
 
 **Returns:** [IEngineDefinition](/api/E2E.Engine/IEngineDefinition/)
 

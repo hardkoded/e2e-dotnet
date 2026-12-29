@@ -496,7 +496,7 @@ public interface IDesktopDriver
     /// <summary>Presses a physical button down at a point without releasing it. Upstream's <c>mouseDown</c>.</summary>
     Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request);
 
-    /// <summary>Releases a button the request's holder has down, at its last point; one it does not hold is left alone. Upstream's <c>mouseUp</c>.</summary>
+    /// <summary>Releases a button the request's holder has down, at its last point (Windows releases where the pointer is, as upstream does); one it does not hold is left alone. Upstream's <c>mouseUp</c>.</summary>
     Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request);
 
     /// <summary>Releases every button <paramref name="holder"/> still has down and forgets its pointer state. Upstream's <c>releasePointer</c>.</summary>
