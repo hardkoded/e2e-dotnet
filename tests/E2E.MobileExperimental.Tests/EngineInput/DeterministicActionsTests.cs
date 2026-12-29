@@ -881,8 +881,8 @@ public sealed class DeterministicActionsTests : EngineInputTestBase
         var h = NewAuto(new HarnessOptions { Transition = 300 });
         await OpenHandle(h);
         using var controller = new CancellationTokenSource();
+        using var cancel = CancelAfter(h, 20, controller);
         var pending = PerformAt(h, 10, 20, new PointerAction.Tap(), Harness.TestCall(controller.Token));
-        _ = Delay(h, 20).ContinueWith(_ => controller.Cancel(), TaskScheduler.Default);
         var error = await Assert.ThrowsAnyAsync<EngineException>(() => pending);
         Assert.Equal("CANCELLED", error.Code);
         Assert.DoesNotContain("tap", h.Fake.Methods());
@@ -1009,8 +1009,8 @@ public sealed class DeterministicActionsTests : EngineInputTestBase
         await OpenHandle(h);
         var screen = await RootOf(h);
         using var controller = new CancellationTokenSource();
+        using var cancel = CancelAfter(h, 10, controller);
         var pending = Perform(h, screen, Swipe(), Harness.TestCall(controller.Token, timeoutMs: 20));
-        _ = Delay(h, 10).ContinueWith(_ => controller.Cancel(), TaskScheduler.Default);
         var error = await Assert.ThrowsAnyAsync<EngineException>(() => pending);
         Assert.Equal("CANCELLED", error.Code);
         Assert.DoesNotContain("swipe", h.Fake.Methods());
