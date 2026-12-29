@@ -64,7 +64,7 @@ public sealed partial class EngineTargetsTests
             {
                 ResultsDirectory = report.Results,
                 TargetName = "toy-sim",
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 AgentExecutor = executor,
                 MaxModelCalls = 10,
                 CacheEnabled = false,
@@ -131,7 +131,7 @@ public sealed partial class EngineTargetsTests
             {
                 ResultsDirectory = report.Results,
                 TargetName = "toy-sim",
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                Definition = toy.Engine,
                 CacheEnabled = false,
                 CleanupTimeout = TimeSpan.FromMilliseconds(300),
                 TestTitle = "screen and expect drive the toy device over locate",
@@ -283,10 +283,10 @@ public sealed partial class EngineTargetsTests
         );
     }
 
-    private static Func<EngineStartOptions, CancellationToken, Task> Booted(string line) =>
-        (options, _) =>
+    private static Func<EngineOpenOptions, Task> Booted(string line) =>
+        options =>
         {
-            options.Log?.Invoke(line);
+            options.OnEvent?.Invoke(new EngineEvent.Notice(line));
             return Task.CompletedTask;
         };
 
@@ -308,7 +308,7 @@ public sealed partial class EngineTargetsTests
                     "tests/screen.e2e",
                     [.. titles.Select(title => new InMemoryTest(title, _ => Task.CompletedTask))]
                 ),
-                Engine = toy,
+                EngineDefinition = toy.Engine,
                 Env = new Dictionary<string, string?> { ["CI"] = "" },
             }
         );

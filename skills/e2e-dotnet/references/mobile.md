@@ -20,6 +20,7 @@ Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, eac
 - Known limits
 - Transition waits
 - Scrolling
+- Mobile experimental (`E2E.MobileExperimental`)
 
 ## The fixture
 
@@ -127,7 +128,7 @@ In a NativeScript app, `testID` and `accessibilityIdentifier` set the same id: `
 
 | Role | iOS | Android |
 | --- | --- | --- |
-| `button` | `Button` | `Button`, `ImageButton`, `MaterialButton` |
+| `button` | `Button`, `PopUpButton` (a SwiftUI `Menu`) | `Button`, `ImageButton`, `MaterialButton` |
 | `link` | `Link` | React Native's `role="link"`, see below |
 | `textbox` | `TextField`, `SearchField`, `TextView`, `EditText`, `SecureTextField` | `EditText`, `AutoCompleteTextView`, `TextInputEditText`, `SearchView` |
 | `combobox` | | `Spinner` |
@@ -154,6 +155,8 @@ In a NativeScript app, `testID` and `accessibilityIdentifier` set the same id: `
 | `dialog` | `Dialog`, `Sheet`, `ActionSheet` | |
 | `navigation` | `NavigationBar` | |
 | `group` | | `ScrollView`, `ViewGroup`, `View`, `ComposeView`, `ViewFactoryHolder`, `CardView`, and any other `*Layout` |
+
+A tap on a SwiftUI `Menu` presses the unnamed button inside it, which has the role `group`. On iOS 26, agent-device refuses that press for some menus, and the tap fails with `ACTION_FAILED`.
 
 React Native writes a role the platform has no type for into the accessibility value on iOS (`checkbox, unchecked`) and into the role description on Android (`Tab List`). A node with one of these descriptions takes the role in place of its type's. The description and the role it gives: `alert` is `alert`, `checkbox` is `checkbox`, `combo box` is `combobox`, `menu` is `menu`, `menu bar` is `menubar`, `menu item` is `menuitem`, `progress bar` is `progressbar`, `radio button` is `radio`, `radio group` is `radiogroup`, `scroll bar` is `scrollbar`, `spin button` is `spinbutton`, `switch` is `switch`, `tab` is `tab`, `tab list` is `tablist`, `timer` is `timer`, and `tool bar` is `toolbar`. Match the role, not the description: `GetByRole("radio")` finds a `radio button`. On Android a node flagged as a heading is a `heading` even when its description says `checkbox`; on iOS the description in the value wins over the type. On iOS only an `Other` carries one, and the state words after the role set `checked` and `expanded` (`checked`, `unchecked`, `expanded`, `collapsed`). `mixed` and `busy` set no state and stay in the value, so `checkbox, busy, checked, ready` has the value `busy, ready`; the rest after the state words is the node's value.
 
@@ -490,3 +493,36 @@ On the native iOS runner, pass the digits and let the field format them. For a s
 - An element behind the soft keyboard counts as clipped and scrolls above the keyboard, unless the device reports no keyboard bounds.
 - Device tests need a device. Keep them out of CI, for example with the `RealModel` category (`dotnet test --filter "TestCategory!=RealModel"`).
 - Android can report `Android snapshot helper returned insufficient foreground app content`, and iOS can report that the app is not running: agent-device could not read the screen yet, often an app still loading after a cold start. On iOS this only counts until the first readable screen after `App.OpenAsync()`, `RestartAsync`, or `Screen.NavigateAsync`, as on a physical iPhone that is still launching the app; an app that exits later fails at once. A waiting locator action or `Expect` waits through it, as for an element not there yet. If the screen is still unreadable when the wait runs out, the step fails with this message. Immediate reads such as `CountAsync` and `IsVisibleAsync` see no matches instead, so `Not.ToBeVisibleAsync` can pass while the screen is unreadable, including on an app that crashed before it rendered. An observation, such as the agent's next turn, fails on it at once.
+
+## Mobile experimental (`E2E.MobileExperimental`)
+
+> **Experimental.** The API and behavior can change in any release, including a patch. Use `E2E.Mobile` for production suites, and pin the experimental packages to an exact version.
+
+`E2E.MobileExperimental` ports upstream's `@e2e-dev/mobile-experimental`: a managed driver for iOS simulators, iPhones and iPads, Android emulators and phones, and apksim, with no daemon and no Rust toolchain. The engine package holds `MobileEngine` (`MobileEngine.Create(MobileOptions)` returns `Engine<MobileResource>`), the `Device` members on `context`, `MobileApp`, `MobileKeyboard`, `MobileScreenMembers`, and the `DeviceSession` behind `Device.UnstableRaw`. It is the mobile engine of the `E2E.MobileExperimental.NUnit`, `E2E.MobileExperimental.XUnit.V3` and `E2E.MobileExperimental.TUnit` `MobileAppTest` base classes.
+
+- Set `MobileOptions` (`Platform`, `Device`, `Session`, `Snapshot`, `Coordinates`, `Settle`/`SkipSettle`, `Transition`, `VideoTouches`, and `App` as `MobileAppOptions` with `BundleId`, `AppPath`, `LaunchArguments`/`LaunchArgumentValues`, `Permissions` as `LaunchPermissions` and `LinkBase`). `MobileAppTest` builds them from `targets[0]` of `e2e.config.json`; override `CreateMobileOptions()` to change them in code.
+- `MobileAppTest` does not install or open the app by itself: call `App.OpenAsync()` at the start of a test and `App.CloseAsync()` to end it. The device members are on `MobileContext` (`context.Members<Device>()`).
+- `E2E_DEVICE` names one device for the engine (a simulator or emulator name, UDID, Android serial, or `apksim:<instance>`); `MobileOptions.Device` is the pool of devices the target may drive. A run holds its devices until it ends.
+- Not ported yet: the agent tools of `tools.ts` (`mobileTools`, `tvTools`, `foldTools`, `unstable_deviceSession`, #4831). The docs page is [Mobile experimental](/get-started/mobile-experimental/).
+
+### iPhones and iPads
+
+A physical iPhone or iPad runs signed code only, so the engine signs its runner with your Apple Development certificate. It finds the team in your keychain; with certificates of several teams, it takes the one whose provisioning profile fits the phone best, and otherwise the newest certificate. Without a certificate, sign in under Accounts in Xcode's settings and create one under Manage Certificates. Simulators ignore these variables:
+
+| Variable | What it does |
+| --- | --- |
+| `E2E_IOS_TEAM_ID` | The team that signs: 10 capital letters and digits, under Membership details at developer.apple.com/account |
+| `E2E_IOS_BUNDLE_PREFIX` | Start of the runner's bundle ids. Default: `dev.e2e.` and the team id in lowercase |
+| `E2E_IOS_ALLOW_PROVISIONING_UPDATES` | `1` or `true` lets Xcode register the phone and create provisioning profiles in the team's account. Off by default |
+
+### iOS locators
+
+A SwiftUI `Menu` is a `button` in locators. Tapping a menu in a `List` presses its trigger inside the row.
+
+### Android apps without an emulator (apksim)
+
+`apksim`, part of Google's Android CLI, runs an APK as a process on macOS or Linux. Name an instance to use it, e.g. `Device = ["apksim:demo"]` or `E2E_DEVICE=apksim:demo`. Download it once with `ANDROID_CLI_APKSIM=1 android apksim -- instances`; the first install creates the instance, and each instance has its own apps and runs one at a time.
+
+> **Warning:** the app runs as you, with no sandbox: it can read and write your files. Run only APKs you trust. The engine never picks an instance by itself, so set `device` or `E2E_DEVICE`.
+
+The app does not inherit the runner's environment: API keys and CI tokens there are not passed to it. It gets `HOME`, `PATH`, the user, temp and locale variables, `JAVA_HOME`, the Android SDK paths, and names starting with `XDG_` or `DROIDSIM_`. apksim says less of a screen than Android (no headings, `tab` role, hints or slider values; classic views omit checked/selected, so `CheckAsync()` is refused and `IsCheckedAsync()` is false; field text is held back until focus; `sensitive` input is refused, and a crashed app writes typed text to `~/.apksim/run/<instance>/last_crash.txt`). It has no home screen, lock, biometrics, clipboard, Wi-Fi or airplane mode, locale, video, or saved app state; every permission is granted and none can be denied. Use an Android emulator for passwords and other secrets.

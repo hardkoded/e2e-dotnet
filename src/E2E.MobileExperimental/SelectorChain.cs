@@ -50,7 +50,7 @@ internal static partial class SelectorChains
 
     private static readonly HashSet<string> s_textEntryKinds = ["text-field", "text-view", "search", "combobox"];
 
-    private static readonly HashSet<string> s_tabSubroles = ["_UITabButton", "UITabBarButton"];
+    private static readonly HashSet<string> s_tabButtons = ["_UITabButton", "UITabBarButton"];
 
     private static readonly string[] s_packages =
     [
@@ -476,9 +476,19 @@ internal static partial class SelectorChains
         var full = FoldedRole(RoleOrElement(node));
         var name = platform == Platform.Android ? full[(full.LastIndexOf('.') + 1)..] : full;
         var kind = platform == Platform.Android && name == "textview" ? "text" : s_classKinds.GetValueOrDefault(name);
+        if (node.Subrole == Nodes.FloatingTabBar)
+        {
+            return "tab-bar";
+        }
+
+        if (node.Subrole == Nodes.FloatingTab)
+        {
+            return "tab";
+        }
+
         return
             kind == "button"
-            && ((node.Subrole is not null && s_tabSubroles.Contains(node.Subrole)) || SitsInTabs(nodes, position))
+            && ((node.Subrole is not null && s_tabButtons.Contains(node.Subrole)) || SitsInTabs(nodes, position))
             ? "tab"
             : kind;
     }

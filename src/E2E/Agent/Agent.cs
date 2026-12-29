@@ -3057,6 +3057,15 @@ internal sealed class ToolOutcome
             ErrorText = true,
         };
 
+    /// <summary>A call the loop did not run (upstream's thrown refusal): an <c>error-text</c> output in the refusal's own words.</summary>
+    public static ToolOutcome Refused(string content) =>
+        new()
+        {
+            Content = content,
+            Succeeded = false,
+            ErrorText = true,
+        };
+
     /// <summary>A verdict the policy turns back to the model: a failed call whose text is the conclusion tool's own, so the streak skips it (upstream returns it as text).</summary>
     public static ToolOutcome Reject(string content) => new() { Content = "failed: " + content, Succeeded = false };
 

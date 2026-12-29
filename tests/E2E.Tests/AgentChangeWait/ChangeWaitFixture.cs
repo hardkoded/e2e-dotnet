@@ -23,7 +23,7 @@ internal static class ChangeWaitFixture
 
     /// <summary>Replays <paramref name="actions"/> followed by <paramref name="save"/> and verifies the Done check.</summary>
     public static async Task ReplayAndSaveAsync(
-        IEngine engine,
+        Engine<object> engine,
         IReadOnlyList<RecordedAction> actions,
         RecordedAction? save = null
     )
@@ -46,7 +46,7 @@ internal static class ChangeWaitFixture
 
     /// <summary>Starts a session on the editor route (upstream's <c>attemptFixtures</c>).</summary>
     public static async Task<E2ESession> StartAsync(
-        IEngine engine,
+        Engine<object> engine,
         IStepExecutor executor,
         IStepCache? cache,
         CacheMode mode
@@ -55,7 +55,7 @@ internal static class ChangeWaitFixture
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(engine),
+                Definition = engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://fixture.test",
                 Cache = cache,

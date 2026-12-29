@@ -11,7 +11,7 @@ using E2E.MobileExperimental.Core;
 namespace E2E.MobileExperimental;
 
 /// <summary>How <c>app.install()</c> puts a build on the device. Upstream's <c>InstallAppOptions</c>.</summary>
-internal sealed record InstallAppOptions
+public sealed record InstallAppOptions
 {
     /// <summary>Bundle id or package of the build. <see cref="Reinstall"/> removes that app before installing. Defaults to the pinned app.</summary>
     public string? App { get; init; }
@@ -21,7 +21,7 @@ internal sealed record InstallAppOptions
 }
 
 /// <summary>What an install put on the device. Upstream's <c>InstalledApp</c>.</summary>
-internal sealed record InstalledApp(string App, string? BundleId = null);
+public sealed record InstalledApp(string App, string? BundleId = null);
 
 /// <summary>The options of a call that opens an app. Upstream's <c>AppLaunchOptions</c>.</summary>
 internal sealed record AppLaunchOptions
@@ -368,7 +368,7 @@ internal sealed class SurfaceApps
         return Lifecycle(operation.Signal, () => Install(appPath, options, operation), beforeOpen: true);
     }
 
-    public Task UninstallApp(string? app, EngineCall operation)
+    public Task<bool> UninstallApp(string? app, EngineCall operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
         return Lifecycle(operation.Signal, async () =>

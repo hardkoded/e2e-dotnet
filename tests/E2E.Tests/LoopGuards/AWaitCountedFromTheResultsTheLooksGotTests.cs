@@ -2,56 +2,13 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json;
+using static E2E.Tests.LoopGuards.LoopGuardsHelpers;
 
 namespace E2E.Tests.LoopGuards;
 
 /// <summary>Upstream's "a wait, counted from the results the looks got" describe (loop-guards.test.ts).</summary>
 public sealed class AWaitCountedFromTheResultsTheLooksGotTests
 {
-    private static readonly HashSet<string> Waiting = ["observe", "screenshot"];
-    private int _id;
-
-    // One call and its result, as the transcript holds them.
-    private List<E2E.ModelMessage> Turn(string toolName, string text, string input = "{}")
-    {
-        _id++;
-        var id = "c" + _id;
-        return
-        [
-            new()
-            {
-                Role = "assistant",
-                ToolCalls =
-                [
-                    new E2E.ModelToolCall
-                    {
-                        Id = id,
-                        Name = toolName,
-                        Arguments = JsonDocument.Parse(input).RootElement,
-                    },
-                ],
-            },
-            new()
-            {
-                Role = "tool",
-                ToolCallId = id,
-                Name = toolName,
-                Content = text,
-            },
-        ];
-    }
-
-    private static LoopGuardVerdict Verdict(List<E2E.ModelMessage> messages) =>
-        E2E.LoopGuards.CheckLoopGuards(
-            E2E.LoopGuards.ExtractGuardCalls(messages, "complete_step", Waiting),
-            E2E.LoopGuards.DefaultLoopGuardThresholds,
-            Waiting
-        );
-
-    private static List<E2E.ModelMessage> Repeat(int count, Func<int, List<E2E.ModelMessage>> make) =>
-        [.. Enumerable.Range(0, count).SelectMany(make)];
-
     private static string Unchanged(int n) =>
         $"Observed.\n\nScreen unchanged since revision b{n} (re-observed as revision b{n + 1}); the ids you have stay valid.";
 

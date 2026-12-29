@@ -628,6 +628,81 @@ public sealed class TreeTests
         }
     }
 
+    /// <summary>Frames and classes of an iPad Air on iOS 26.5, with a screen pushed in a tab of Router Tester.</summary>
+    [Fact]
+    public void A_floating_tab_bar_is_in_front_of_the_navigation_bar_it_shares_the_top_with()
+    {
+        var tablet = new ViewportSize(1024, 1366);
+        double[] full = [0, 0, 1024, 1366];
+        static Element Of(string cls, Element element) => element with { Class = cls };
+        Element[] elements =
+        [
+            El(0, Kinds.Application, "Router Tester", full),
+            El(1, Kinds.Window, "", full),
+            Of("_UIFloatingTabBar", El(2, Kinds.Other, "", [0, 32, 1024, 44])),
+            Of("_UIFloatingTabBarItemCell", El(3, Kinds.Cell, "Home", [429.25, 36, 78.5, 36])),
+            El(2, Kinds.NavigationBar, "Library details", [0, 32, 1024, 100]),
+            El(3, Kinds.Button, "Library root", [10, 32, 143, 44]),
+            El(2, Kinds.ScrollView, "", full),
+            El(3, Kinds.Cell, "Row", [0, 80, 1024, 44]),
+        ];
+        var tree = ScreenTree.Read(elements, tablet, All);
+        Assert.Equal(
+            [true, true, false],
+            new[] { "Home", "Library root", "Row" }.Select(label => Node(tree, label).Hittable)
+        );
+
+        Element Window() => El(1, Kinds.Window, "", full);
+        Element Presentation() => Of(ScreenTree.Presentation, El(2, Kinds.Other, "", full));
+        Element[][] overs =
+        [
+            [Presentation()],
+            [Window(), Presentation()],
+            [Window()],
+        ];
+        foreach (var over in overs)
+        {
+            Element[] bar =
+            [
+                El(3, Kinds.NavigationBar, "Over it", [0, 32, 1024, 100]),
+                El(4, Kinds.Button, "Done", [900, 36, 80, 36]),
+            ];
+            var covered = ScreenTree.Read([.. elements, .. over, .. bar], tablet, All);
+            Assert.Equal([false, true], new[] { "Home", "Done" }.Select(label => Node(covered, label).Hittable));
+        }
+    }
+
+    /// <summary>Frames and classes of an iPad Air on iOS 26.5, with the split view of Expo Router.</summary>
+    [Fact]
+    public void A_navigation_bar_in_a_split_view_covers_nothing_in_the_columns_that_float_over_its_own()
+    {
+        var tablet = new ViewportSize(1024, 1366);
+        double[] full = [0, 0, 1024, 1366];
+        static Element Column(double[] frame) =>
+            El(2, Kinds.Other, "", frame) with
+            {
+                Class = "_UISplitViewControllerAdaptiveColumnView",
+            };
+        Element[] elements =
+        [
+            El(0, Kinds.Application, "Router Tester", full),
+            El(1, Kinds.Window, "", full),
+            Column([10, 32, 320, 1324]),
+            El(3, Kinds.NavigationBar, "Sidebar", [10, 32, 320, 54]),
+            El(4, Kinds.Button, "Hide Sidebar", [272, 36, 54, 36]),
+            El(3, Kinds.Cell, "Sidebar row", [30, 40, 280, 38]),
+            Column(full),
+            El(3, Kinds.NavigationBar, "Detail", [0, 32, 1024, 54]),
+            El(4, Kinds.StaticText, "Detail", [659, 44, 46, 21]),
+            El(3, Kinds.Cell, "Detail row", [350, 54, 654, 17]),
+        ];
+        var tree = ScreenTree.Read(elements, tablet, All);
+        Assert.Equal(
+            [true, false, false],
+            new[] { "Hide Sidebar", "Sidebar row", "Detail row" }.Select(label => Node(tree, label).Hittable)
+        );
+    }
+
     [Fact]
     public void A_push_shows_by_the_view_that_a_navigation_controller_holds()
     {

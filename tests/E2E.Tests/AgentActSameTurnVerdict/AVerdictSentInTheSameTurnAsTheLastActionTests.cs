@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 using E2E.Tests.AgentAct;
@@ -312,5 +313,65 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var step = ActStep(attempt.Steps);
         Assert.Equal(0, step.Metrics!.ActionSteps);
         Assert.Equal(1, step.Metrics.ModelCalls);
+    }
+
+    [Fact]
+    public async Task Answers_a_call_sent_after_it_without_that_tools_own_renderer()
+    {
+        var ran = 0;
+        var turns = 0;
+        var model = new ScriptedModel(request =>
+        {
+            if (turns++ > 0)
+            {
+                throw new InvalidOperationException(
+                    "unexpected turn 2: " + request.Messages.LastOrDefault(message => message.Role == "tool")?.Content
+                );
+            }
+
+            return Batch(Passed, ModelResponses.Call("check", new { }));
+        });
+        var executor = ToolLoop.CreateToolLoopExecutor(
+            new ToolLoopExecutorOptions
+            {
+                Name = "check-only",
+                Version = "1",
+                BuildPrompt = context => Task.FromResult(context.Step.Instruction),
+                Tools = (_, _) =>
+                    [
+                        ToolLoopTool.FromResult(
+                            new ModelTool
+                            {
+                                Name = "check",
+                                Description = "Run the check",
+                                Parameters = JsonDocument
+                                    .Parse("""{ "type": "object", "properties": {} }""")
+                                    .RootElement,
+                            },
+                            (_, _) =>
+                            {
+                                ran++;
+                                return Task.FromResult<JsonNode?>(
+                                    new JsonObject { ["rows"] = new JsonArray("a", "b") }
+                                );
+                            },
+                            (_, output) => new AgentToolModelOutput.Text($"{output!["rows"]!.AsArray().Count} rows")
+                        ),
+                    ],
+            }
+        );
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.Screen.NavigateAsync("/");
+                await ctx.Agent.ActAsync("run the check");
+            },
+            FixtureWorld(),
+            model,
+            executor: executor
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(0, ran);
     }
 }

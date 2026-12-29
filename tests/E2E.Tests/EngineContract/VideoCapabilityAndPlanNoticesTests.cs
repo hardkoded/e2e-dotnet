@@ -37,7 +37,7 @@ public sealed class VideoCapabilityAndPlanNoticesTests
         {
             Name = "fake",
             PrepareLog = null,
-            Capabilities = EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Video,
+            Video = true,
         };
 
         var (outcome, notices) = await RunWithNoticesAsync(
@@ -58,7 +58,7 @@ public sealed class VideoCapabilityAndPlanNoticesTests
     private static ToyEngine Silent() => new() { Name = "fake", PrepareLog = null };
 
     private static async Task<(RunOutcome Outcome, IReadOnlyList<string> Notices)> RunWithNoticesAsync(
-        IEngine engine,
+        ToyEngine engine,
         string config = ""
     )
     {
@@ -71,7 +71,7 @@ public sealed class VideoCapabilityAndPlanNoticesTests
                 RawConfig = "{ \"targets\": [{ \"name\": \"fake\", \"platform\": \"ios\" }]" + config + " }",
                 NoCache = true,
                 Tests = new InMemoryTests("tests/a.e2e", [new InMemoryTest("passes", _ => Task.CompletedTask)]),
-                Engine = engine,
+                EngineDefinition = engine.Engine,
                 Env = new Dictionary<string, string?> { ["CI"] = "" },
             }
         );

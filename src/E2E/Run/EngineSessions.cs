@@ -703,6 +703,7 @@ internal sealed class EngineSessions
                                 Overrides = plan.Overrides,
                                 ActionTimeout = start.ActionTimeout,
                                 Traced = plan.Traced,
+                                OnTiming = opening.OnTiming,
                                 OnEvent = Route(sinks, opening, plan.Traced),
                                 Signal = openSignal = launchSignal,
                             }

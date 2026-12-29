@@ -43,6 +43,10 @@ internal static partial class Nodes
 {
     public const string RootId = "root";
 
+    public const string FloatingTab = "_UIFloatingTabBarItemCell";
+
+    public const string FloatingTabBar = "_UIFloatingTabBar";
+
     private const string SecureKind = "secure-text-field";
 
     private const string HorizontalScrollKind = "horizontal-scroll-view";
@@ -317,7 +321,9 @@ internal static partial class Nodes
             var rect = RectOf(source);
             var android = IsAndroidClass(source.Role);
             var spelled = android || kind != "other" ? null : ReactNativeValue(source);
-            var nativeRole = IsMenuTrigger(source, parent) ? "group" : RoleOf(kind, android, ContainerKind(parent));
+            var nativeRole = IsMenuTrigger(source, parent)
+                ? "group"
+                : RoleOf(kind, android, source.Subrole, ContainerKind(parent));
             var role = EditableRole(
                 DescribedRole(source, echoedTexts.Contains(position)) ?? nativeRole,
                 source.Editable
@@ -612,7 +618,7 @@ internal static partial class Nodes
         return kind;
     }
 
-    private static string? RoleOf(string kind, bool android, string? parentKind)
+    private static string? RoleOf(string kind, bool android, string? subrole, string? parentKind)
     {
         if (kind.Length == 0)
         {
@@ -624,6 +630,16 @@ internal static partial class Nodes
             return s_androidRoleMap.TryGetValue(kind, out var mapped) ? mapped
                 : kind.EndsWith("layout", StringComparison.Ordinal) ? "group"
                 : kind;
+        }
+
+        if (subrole == FloatingTab)
+        {
+            return "tab";
+        }
+
+        if (subrole == FloatingTabBar)
+        {
+            return "tablist";
         }
 
         if (kind == "button" && parentKind is not null && s_tabContainerKinds.Contains(parentKind))
