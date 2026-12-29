@@ -1141,6 +1141,7 @@ internal sealed partial class DesktopSurface
                 )
             {
                 // Kept for the next attempt; reported below.
+                continue;
             }
         }
 
@@ -1244,14 +1245,10 @@ internal sealed partial class DesktopSurface
                                             && !signal.IsCancellationRequested
                                         )
                                         {
-                                            try
-                                            {
-                                                await LaunchOwnership.SleepAsync(50, signal).ConfigureAwait(false);
-                                            }
-                                            catch (Exception) when (signal.IsCancellationRequested)
-                                            {
-                                                // The next turn of the loop stops on the signal.
-                                            }
+                                            // A cancelled wait is no failure: the next turn of the loop stops on the signal.
+                                            await LaunchOwnership
+                                                .SleepAsync(50, signal)
+                                                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                                         }
                                     }
                                 }
