@@ -517,7 +517,7 @@ public sealed class ScrollContainersTests : HarnessTestBase
     {
         var h = await ListHarness();
         var root = await EngineHelpers.ScreenRootOf(h);
-        var controller = new CancellationTokenSource();
+        using var controller = new CancellationTokenSource();
         h.Fake.RespondAsync("swipe", async _ =>
         {
             await controller.CancelAsync();

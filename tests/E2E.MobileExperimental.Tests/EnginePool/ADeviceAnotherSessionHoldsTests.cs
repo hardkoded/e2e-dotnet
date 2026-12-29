@@ -58,12 +58,15 @@ public sealed class ADeviceAnotherSessionHoldsTests : HarnessTestBase
         h.Fake.List("A", "B");
         var first = h.PrepareAsync();
         var second = h.PrepareAsync();
-        await Task.WhenAll(first, second);
         var results = await Task.WhenAll(first, second);
-        Assert.Equal(["A"], Driven(results[0].Resources));
-        Assert.Equal(["B"], Driven(results[1].Resources));
-        await results[0].Dispose!(Harness.Cleanup());
+        var owned = results.Select(result => Driven(result.Resources)).ToArray();
+        Assert.All(owned, devices => Assert.Single(devices));
+        Assert.Equal(["A", "B"], owned.SelectMany(devices => devices).Order(StringComparer.Ordinal));
+        var ownerA = results[owned[0][0] == "A" ? 0 : 1];
+        var ownerB = results[owned[0][0] == "A" ? 1 : 0];
+        await ownerA.Dispose!(Harness.Cleanup());
         Assert.Equal(["A"], Driven((await h.PrepareAsync()).Resources));
+        await ownerB.Dispose!(Harness.Cleanup());
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E;
 using E2E.Engine;
 using E2E.MobileExperimental;
 using E2E.MobileExperimental.Core;
@@ -22,7 +23,7 @@ public abstract class MobileAppTest : E2ETest
 
     /// <summary>The platform the target drives: <c>ios</c> or <c>android</c>.</summary>
     protected virtual Platform Platform =>
-        Config.Target.Platform.ToLowerInvariant() switch
+        Target.Platform.ToLowerInvariant() switch
         {
             "ios" => Platform.Ios,
             "android" => Platform.Android,
@@ -52,9 +53,16 @@ public abstract class MobileAppTest : E2ETest
     /// <summary>A device is slower than a browser: each action waits for the screen to settle, and the model sees a new snapshot after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);
 
+    private TargetConfig Target =>
+        Config.Targets.FirstOrDefault(candidate => string.Equals(candidate.Name, TargetName, StringComparison.Ordinal))
+        ?? throw new ConfigurationException(
+            "UNKNOWN_TARGET",
+            $"unknown target \"{TargetName}\"; the config declares {string.Join(", ", Config.Targets.Select(target => "\"" + target.Name + "\""))}"
+        );
+
     private EngineAppDeclaration DeclaredApp()
     {
-        var app = Config.Target.App;
+        var app = Target.App;
         return new EngineAppDeclaration
         {
             Url = app.Url,

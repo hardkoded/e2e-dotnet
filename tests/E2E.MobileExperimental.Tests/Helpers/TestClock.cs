@@ -19,6 +19,19 @@ internal sealed class TestClock : TimeProvider
 
     public bool ManualTimers { get; set; }
 
+    public int PendingCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count(timer => !timer.Disposed);
+            }
+        }
+    }
+
+    public int TimerCreateCount { get; private set; }
+
     public override DateTimeOffset GetUtcNow()
     {
         lock (_gate)
@@ -85,6 +98,7 @@ internal sealed class TestClock : TimeProvider
         var manual = new ManualTimer(callback, state, dueTime);
         lock (_gate)
         {
+            TimerCreateCount += 1;
             manual.DueAt = _now.UtcTicks + dueTime.Ticks;
             _timers.Add(manual);
         }

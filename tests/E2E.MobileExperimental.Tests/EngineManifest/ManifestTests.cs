@@ -101,8 +101,12 @@ public sealed class ManifestTests : HarnessTestBase
         Assert.Equal(["tap", "doubleTap", "longPress", "swipeTo"], handle.PointerActions!.Kinds);
     }
 
+    /// <summary>
+    /// Partial: upstream's untyped options also refuse an unknown key with a did-you-mean hint and a non-object
+    /// <c>app</c>; C# types both at compile time.
+    /// </summary>
     [Fact]
-    public void Rejects_a_platform_it_does_not_know()
+    public void Partial_Rejects_an_option_it_does_not_know_naming_the_nearest()
     {
         var error = Assert.Throws<ConfigurationException>(() => MobileEngine.Create(null!));
         Assert.Equal("INVALID_CONFIG", error.Code);
@@ -172,8 +176,13 @@ public sealed class ManifestTests : HarnessTestBase
         Assert.DoesNotContain("10.0.2.2", web.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Partial: upstream also passes unknown keys, <c>environment</c>/<c>identity</c>, non-string values, and
+    /// non-list/non-object permissions and launch arguments; C# types the app options so only blank values and the
+    /// invalid permission enum remain runtime checks.
+    /// </summary>
     [Fact]
-    public void Owns_every_app_field_core_does_not_read_and_refuses_blank_or_mistyped_values()
+    public void Partial_Owns_every_app_field_core_does_not_read_unknown_keys_and_blank_or_mistyped_values_are_refused()
     {
         foreach (var field in new[] { "bundleId", "appPath" })
         {
@@ -204,8 +213,12 @@ public sealed class ManifestTests : HarnessTestBase
         Assert.Equal("INVALID_CONFIG", invalid.Code);
     }
 
+    /// <summary>
+    /// Partial: upstream also passes the non-string values <c>42</c> and <c>undefined</c>; C#'s typed
+    /// <see cref="MobileAppOptions.LinkBase"/> cannot represent them.
+    /// </summary>
     [Fact]
-    public void Checks_app_linkBase_and_never_echoes_a_secret()
+    public void Partial_Checks_app_linkBase_an_absolute_URL_or_a_bare_scheme_no_refused_scheme_query_fragment_or_padding_never_echoed()
     {
         foreach (var good in new[] { "shopapp://", "shopapp://shop", "https://shop.example.com/app" })
         {
@@ -245,8 +258,12 @@ public sealed class ManifestTests : HarnessTestBase
         Assert.DoesNotContain("secret-123", secret.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Partial: upstream also passes an unknown permission name (<c>camerra</c>) and non-object permission maps;
+    /// C# types permission names as <see cref="Permission"/> and only the invalid state enum remains a runtime check.
+    /// </summary>
     [Fact]
-    public void Rejects_a_permission_state_it_does_not_know()
+    public void Partial_Rejects_a_permission_name_or_state_it_does_not_know_on_the_target_naming_the_nearest_name()
     {
         var invalid = Assert.Throws<ConfigurationException>(() =>
             Mobile(

@@ -411,10 +411,16 @@ public sealed class VideoTests : HarnessTestBase
         AssertFileSegment(await h.Handle.Artifacts!.StopVideo!(Harness.Operation()));
     }
 
+    /// <summary>
+    /// Partial: the port awaits the rejected stop before disposing to mirror upstream core's handle teardown order,
+    /// so cleanup overlapping a still-pending rejection is not exercised.
+    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
-    public async Task Retries_a_stop_that_rejects_promise_turns_before_cleanup_after_its_first_caller_cancels(int turns)
+    public async Task Partial_Retries_a_stop_that_rejects_promise_turns_before_cleanup_after_its_first_caller_cancels(
+        int turns
+    )
     {
         var h = NewHarness();
         var busy = new Deferred();

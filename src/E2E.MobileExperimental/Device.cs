@@ -273,7 +273,7 @@ public sealed class Device
     /// attempt ends, the engine puts back the locale the device had before its first <c>setLocale</c>.
     /// </summary>
     public Task SetLocaleAsync(string locale) =>
-        RunStepWithLabelAsync("setLocale", LocaleLabel, call => Surface.SetLocale(locale, call));
+        RunStepWithLabelAsync("setLocale", LocaleLabel, locale, (call, value) => Surface.SetLocale(value, call));
 
     /// <summary>Rotates the device.</summary>
     public Task SetOrientationAsync(DeviceOrientation orientation) =>
@@ -457,22 +457,20 @@ public sealed class Device
         return await step().ConfigureAwait(false);
     }
 
-    private Task RunStepWithLabelAsync(string name, Func<object?[], string> label, Func<EngineCall, Task> run) =>
-        RunStepWithLabelAsync(name, label, async call =>
-        {
-            await run(call).ConfigureAwait(false);
-            return true;
-        });
-
-    private async Task<T> RunStepWithLabelAsync<T>(
+    private async Task RunStepWithLabelAsync<TArgument>(
         string name,
         Func<object?[], string> label,
-        Func<EngineCall, Task<T>> run
+        TArgument argument,
+        Func<EngineCall, TArgument, Task> run
     )
     {
         var options = new EngineStepOptions { Name = $"context.{name}", Label = label };
-        var step = _step.Step<T>(options, call => run(call));
-        return await step().ConfigureAwait(false);
+        var step = _step.Step<TArgument, bool>(options, async (call, value) =>
+        {
+            await run(call, value).ConfigureAwait(false);
+            return true;
+        });
+        await step(argument).ConfigureAwait(false);
     }
 
     private static string LocaleLabel(object?[] args)

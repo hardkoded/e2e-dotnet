@@ -17,10 +17,10 @@ public sealed class ScrollToOnTheDeviceSurfaceTests : HarnessTestBase
 {
     private static EngineCall Operation(int timeoutMs = 30_000) => Harness.TestCall(timeoutMs: timeoutMs);
 
-    private static async Task<(Harness H, TestClock Clock)> OpenedAsync(Platform platform = Platform.Ios)
+    private async Task<(Harness H, TestClock Clock)> OpenedAsync(Platform platform = Platform.Ios)
     {
         var clock = new TestClock();
-        var h = Harness.Create(
+        var h = NewHarness(
             new HarnessOptions
             {
                 Platform = platform,
@@ -405,7 +405,7 @@ public sealed class ScrollToOnTheDeviceSurfaceTests : HarnessTestBase
             var engineError = Assert.IsType<EngineException>(error);
             Assert.Equal("OPERATION_TIMEOUT", engineError.Code);
             Assert.Matches(
-                @"^the content was still moving after 3 drags when the budget ran out$",
+                @"^the content was still moving after 3 drags when the budget ran out\z",
                 engineError.Message
             );
             Assert.True(clock.GetUtcNow() - started <= TimeSpan.FromMilliseconds(900));
@@ -483,10 +483,6 @@ public sealed class ScrollToOnTheDeviceSurfaceTests : HarnessTestBase
         }
     }
 
-    private async Task<(Harness H, TestClock Clock)> OpenedTrackedAsync(Platform platform = Platform.Ios)
-    {
-        var opened = await OpenedAsync(platform);
-        Track(opened.H);
-        return opened;
-    }
+    private Task<(Harness H, TestClock Clock)> OpenedTrackedAsync(Platform platform = Platform.Ios) =>
+        OpenedAsync(platform);
 }

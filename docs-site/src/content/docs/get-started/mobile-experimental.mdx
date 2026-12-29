@@ -1,6 +1,6 @@
 ---
 title: Mobile experimental
-description: "Test an iOS or Android app with the experimental E2E.MobileExperimental engine: a managed driver for iOS simulators, iPhones and iPads, Android emulators and apksim."
+description: "Test an iOS or Android app with the experimental E2E.MobileExperimental engine: a managed driver for iPhones and iPads, Android emulators and devices, and apksim."
 ---
 
 > [!WARNING]
@@ -8,16 +8,19 @@ description: "Test an iOS or Android app with the experimental E2E.MobileExperim
 > release, including a patch. Use [E2E.Mobile](/get-started/mobile/) for production
 > suites, and pin this package to an exact version.
 
-`E2E.MobileExperimental` is a managed mobile engine for e2e. It drives iOS
-simulators, iPhones and iPads, Android emulators, Android phones and apksim
-through managed code loaded into the test process, with no daemon and no Rust
-toolchain. It has the same API as `E2E.Mobile`, so a test written against
-`screen`, `expect`, `app`, `agent` and `context` runs on either one.
+`E2E.MobileExperimental` is a managed mobile engine for e2e. It drives
+physical iPhones and iPads, Android emulators and phones, and apksim through
+managed code loaded into the test process, with no daemon and no Rust toolchain.
+It has the same API as `E2E.Mobile`, so a test written against `screen`,
+`expect`, `app`, `agent` and `context` runs on either one.
 
 This port is a work in progress: the engine, worker, device handle, pool and
 the `MobileAppTest` framework base classes are ported, while the device agent
 tools (`tools.ts`) and the iOS simulator session (#4734) follow in later
-slices. See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
+slices. **iOS simulator targets are unavailable until #4734**: simulator IDs
+resolve to the `IosSim` backend, which still throws that it is not ported. The
+simulator notes below describe the behavior that backend will bring; physical
+iPhones and iPads work today. See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
 for the exact parity list.
 
 ## Set up
@@ -33,7 +36,8 @@ dotnet add package --prerelease E2E.MobileExperimental.NUnit
 
 Prerequisites:
 
-- **iOS**: macOS with Xcode, and a simulator runtime or a paired iPhone/iPad.
+- **iOS**: macOS with Xcode, and a paired iPhone or iPad. The iOS simulator
+  backend is not ported yet (#4734); simulator targets fail until it lands.
 - **Android**: the Android SDK, on macOS, Linux or Windows, and a device on
   Android 9 (API 28) or newer. [apksim](#android-apps-without-an-emulator-apksim)
   needs the Android CLI instead.
@@ -158,6 +162,7 @@ runs an APK as a process on macOS or Linux. Name an instance to use it, with
 `Device = ["apksim:demo"]` on `MobileOptions` (or `E2E_DEVICE=apksim:demo`):
 
 ```csharp
+using E2E.MobileExperimental;
 using E2E.MobileExperimental.Core;
 
 protected override MobileOptions CreateMobileOptions() =>
@@ -193,10 +198,10 @@ What to expect:
   activity that extends `ComponentActivity` starts every time.
 - apksim says less of a screen than Android does. It leaves out headings, the
   `tab` role, hints, and the value of a slider. For classic views it also leaves
-  out what is checked or selected, so `check()` is refused and `toBeChecked()`
-  fails. **`isChecked()` is `false` and `toBeChecked({ checked: false })` passes
-  even when the box is checked.** Tap the control, and assert on what the app
-  shows after it.
+  out what is checked or selected, so `CheckAsync()` is refused and
+  `ToBeCheckedAsync()` fails. **`IsCheckedAsync()` is `false` and
+  `ToBeCheckedAsync(isChecked: false)` passes even when the box is checked.**
+  Tap the control, and assert on what the app shows after it.
 - A field's text is held back, as a password's is, until the field had the
   focus. apksim does not say which fields are passwords before that.
 - `sensitive` input is refused with `UNSUPPORTED_CAPABILITY`. If an app crashes,
@@ -207,7 +212,7 @@ What to expect:
 - A fill into a password field counts as sensitive too, and so does one into a
   field whose text is still held back. If that field is no password, tap it,
   then retry until the driver knows its type:
-  `await expect(() => field.fill('Ada')).toPass()`.
+  `await Expect.That(() => field.FillAsync("Ada")).ToPassAsync()`.
 - An instance directory that other users can write in is refused. Run
   `chmod go-w` on it.
 - The session ends the app it started when it closes.
@@ -219,8 +224,12 @@ What to expect:
 
 Change the package and namespace: `E2E.Mobile` becomes `E2E.MobileExperimental`,
 and its `MobileAppTest` namespace becomes `E2E.MobileExperimental.NUnit` (or
-`.XUnit.V3` / `.TUnit`). `mobile()` takes the same options for local devices,
-and the [mobile reference](/get-started/mobile/) covers them. These parts differ:
+`.XUnit.V3` / `.TUnit`). The local-device configuration changes too:
+`MobileOptions.Platform` becomes `Core.Platform` (`Platform.Ios` /
+`Platform.Android`), `Device` is always a list (`["iPhone 17"]`) instead of a
+string, and the app is a `MobileAppOptions` instead of a
+`MobileAppDeclaration`. The [mobile reference](/get-started/mobile/) covers the
+shared options. These parts differ:
 
 - **Hosted devices:** `Device` names local devices only. Device providers and the
   `/lease` entry stay in `E2E.Mobile`.
@@ -246,15 +255,15 @@ and the [mobile reference](/get-started/mobile/) covers them. These parts differ
   `visible: true` to the locator to take the one on the screen.
 - **Replay cache:** recordings carry over. Re-record an Android step that taps
   something the keyboard now covers.
-- **`context.foregroundApp()` on iOS** reads the device, so after
-  `context.home()` it fails with `APP_NOT_OPEN` instead of naming the app the
+- **`context.ForegroundAppAsync()` on iOS** reads the device, so after
+  `context.HomeAsync()` it fails with `APP_NOT_OPEN` instead of naming the app the
   test opened.
-- **Biometrics:** `context.setBiometrics()` and `context.enrollBiometrics()`
+- **Biometrics:** `context.SetBiometricsAsync()` and `context.EnrollBiometricsAsync()`
   fail with `UNSUPPORTED_CAPABILITY` for a sensor the simulator doesn't have,
   such as `touchid` on a Face ID iPhone. `fingerprint` works on an Android
   emulator only, because Android 14 and later have no
   `cmd fingerprint touch` for a phone.
 - **Error codes:** some failures that were `ENGINE_FAILURE` have a code of their
-  own. `context.alert()` with no alert and a link no app opens are
+  own. `context.AlertAsync()` with no alert and a link no app opens are
   `ACTION_FAILED`, opening an app that isn't installed is `TEST_SETUP_FAILED`,
   and a `device` that doesn't exist is `INVALID_CONFIG`.

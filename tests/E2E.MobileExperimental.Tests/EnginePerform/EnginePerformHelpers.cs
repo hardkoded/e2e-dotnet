@@ -17,6 +17,8 @@ namespace E2E.MobileExperimental.Tests.EnginePerform;
 /// </summary>
 internal sealed class FakeClock : TimeProvider
 {
+    private const int IdleMs = 60;
+
     private readonly Lock _gate = new();
     private readonly List<FakeTimer> _timers = [];
     private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -100,7 +102,12 @@ internal sealed class FakeClock : TimeProvider
                 break;
             }
 
-            if (Environment.TickCount64 - idleSince < 60)
+            if (Environment.TickCount64 > deadline)
+            {
+                throw new TimeoutException("the driven task did not finish");
+            }
+
+            if (Environment.TickCount64 - idleSince < IdleMs)
             {
                 continue;
             }
@@ -116,10 +123,6 @@ internal sealed class FakeClock : TimeProvider
             }
 
             idleSince = Environment.TickCount64;
-            if (Environment.TickCount64 > deadline)
-            {
-                throw new TimeoutException("the driven task did not finish");
-            }
         }
 
         return await task.ConfigureAwait(false);

@@ -388,11 +388,12 @@ internal static class Worker
                 await primary.Open(options).ConfigureAwait(false);
                 if (_disposed)
                 {
+                    using var cleanup = new CancellationTokenSource(TimeSpan.FromMilliseconds(CleanupMs), _time);
                     await primary
                         .Dispose(
                             new EngineDisposeOptions
                             {
-                                Signal = new CancellationTokenSource(TimeSpan.FromMilliseconds(CleanupMs), _time).Token,
+                                Signal = cleanup.Token,
                                 Timeout = TimeSpan.FromMilliseconds(CleanupMs),
                             }
                         )

@@ -300,28 +300,37 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
 
     private async Task<Envelope<LocaleChange>> TrackLocale(Task<Envelope<LocaleChange>> pending)
     {
+        var tracked = RecordLocale(pending);
         lock (_localeGate)
         {
-            _localeChanges.Add(pending);
+            _localeChanges.Add(tracked);
         }
 
         try
         {
-            var result = await pending.ConfigureAwait(false);
-            if (result.Ok)
-            {
-                _localeToRestore ??= new LocaleRestore(result.Value!.Previous);
-            }
-
-            return result;
+            return await tracked.ConfigureAwait(false);
         }
         finally
         {
             lock (_localeGate)
             {
-                _localeChanges.Remove(pending);
+                _localeChanges.Remove(tracked);
             }
         }
+    }
+
+    private async Task<Envelope<LocaleChange>> RecordLocale(Task<Envelope<LocaleChange>> pending)
+    {
+        var result = await pending.ConfigureAwait(false);
+        if (result.Ok)
+        {
+            lock (_localeGate)
+            {
+                _localeToRestore ??= new LocaleRestore(result.Value!.Previous);
+            }
+        }
+
+        return result;
     }
 
     private async Task RestoreLocale(CancellationToken signal)

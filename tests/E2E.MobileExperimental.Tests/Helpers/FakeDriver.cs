@@ -182,7 +182,7 @@ internal sealed class FakeDriver : IMobileDriver
     // The calls the fake recorded, oldest first.
     private readonly List<RecordedCall> _calls = [];
 
-    public IReadOnlyList<RecordedCall> Calls => _calls;
+    public IReadOnlyList<RecordedCall> Calls => Snapshot(0);
 
     public IReadOnlySet<string> Reserved
     {

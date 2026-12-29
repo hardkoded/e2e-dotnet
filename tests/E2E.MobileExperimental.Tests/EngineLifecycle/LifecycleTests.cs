@@ -573,13 +573,12 @@ public sealed class LifecycleTests : HarnessTestBase
         var finish = new Deferred<object?>();
         h.Fake.RespondAsync("close", args => args.Device == "B" ? finish.Promise : Task.FromResult<object?>(null));
         var leaving = second.Dispose!(Harness.Cleanup());
-        var disposed = h
-            .Worker.Dispose(Harness.Cleanup())
-            .ContinueWith(_ => h.Fake.Reserved.ToArray(), TaskScheduler.Default);
+        var disposed = h.Worker.Dispose(Harness.Cleanup());
         await WaitForAsync(() => h.Fake.Of("close").Count == 2);
         await Task.Delay(20);
         finish.Resolve(null);
-        Assert.Empty(await disposed);
+        await disposed;
+        Assert.Empty(h.Fake.Reserved);
         await leaving;
     }
 
@@ -651,7 +650,7 @@ public sealed class LifecycleTests : HarnessTestBase
             return hung == "bootDevice" ? Device("iPhone 17 Pro") : null;
         });
         var opening = LaunchOn(h);
-        var refused = Assert.ThrowsAnyAsync<E2EException>(() => opening);
+        var refused = Rejects(opening, "INVALID_STATE", "this mobile worker was disposed while a context opened on it");
         await reached.Promise;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await h.Worker.Dispose(new EngineDisposeOptions { Signal = timeout.Token, Timeout = TimeSpan.FromSeconds(5) });
@@ -983,17 +982,27 @@ public sealed class LifecycleTests : HarnessTestBase
         }
         finally
         {
-            if (handle is not null)
+            try
             {
-                await handle.Dispose!(Harness.Cleanup());
+                if (handle is not null)
+                {
+                    await handle.Dispose!(Harness.Cleanup());
+                }
             }
-
-            if (worker is not null)
+            finally
             {
-                await worker.Dispose(Harness.Cleanup());
+                try
+                {
+                    if (worker is not null)
+                    {
+                        await worker.Dispose(Harness.Cleanup());
+                    }
+                }
+                finally
+                {
+                    Directory.Delete(root, recursive: true);
+                }
             }
-
-            Directory.Delete(root, recursive: true);
         }
     }
 
@@ -1126,10 +1135,7 @@ public sealed class LifecycleTests : HarnessTestBase
         var h = NewHarness();
         await h.StartAsync();
         await h.OpenAsync();
-        await Rejects(
-            h.Surface.Open(new EngineOpenOptions { Signal = new CancellationTokenSource().Token }),
-            "INVALID_STATE"
-        );
+        await Rejects(h.Surface.Open(new EngineOpenOptions { Signal = CancellationToken.None }), "INVALID_STATE");
 
         var cold = NewHarness();
         await cold.StartAsync();

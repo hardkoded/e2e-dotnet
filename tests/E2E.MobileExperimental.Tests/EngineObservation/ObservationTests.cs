@@ -805,8 +805,13 @@ public sealed class ObservationTests : HarnessTestBase
             var obs = h.Handle.Observe!(new ObserveOptions { Pixels = true }, Harness.Operation(timeoutMs: 2_000));
             var assertion = Assert.ThrowsAsync<EngineException>(() => obs);
             await started.Promise;
+            var timers = clock.TimerCreateCount;
             clock.Advance(1_500);
             await WaitFor(() => screenshots == 1, "screenshot was not requested");
+            await WaitFor(
+                () => clock.TimerCreateCount > timers && clock.PendingCount > 0,
+                "screenshot timeout was not registered"
+            );
             clock.Advance(500);
             var error = await assertion;
             Assert.Equal("OPERATION_TIMEOUT", error.Code);

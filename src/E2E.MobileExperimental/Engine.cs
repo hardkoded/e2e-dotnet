@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
@@ -34,9 +35,13 @@ public static class MobileEngine
     /// <summary>The version of the engine. Upstream's <c>version</c>, read from its <c>package.json</c>.</summary>
     public const string EngineVersion = "0.0.0";
 
+    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
+
     private static readonly ConditionalWeakTable<IEngineDefinition, MobileRuntime> Runtimes = new();
 
-    private static readonly ConcurrentDictionary<MobileOptions, Engine<MobileResource>> ForTestsEngines = new();
+    private static readonly ConcurrentDictionary<string, Engine<MobileResource>> ForTestsEngines = new(
+        StringComparer.Ordinal
+    );
 
     private static readonly Dictionary<Platform, string> LoopbackNotes = new()
     {
@@ -72,7 +77,59 @@ public static class MobileEngine
     internal static Engine<MobileResource> ForTests(MobileOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return ForTestsEngines.GetOrAdd(options, static key => Create(key));
+        var key = OptionsKey(options);
+        return ForTestsEngines.GetOrAdd(key, _ =>
+        {
+            var copy = MobileOptionsOf(options);
+            return Create(copy);
+        });
+    }
+
+    private static MobileOptions MobileOptionsOf(MobileOptions options) => options;
+
+    private static string OptionsKey(MobileOptions options)
+    {
+        var builder = new StringBuilder();
+        builder.Append("platform=").Append(StateCodec.WireName(options.Platform));
+        builder.Append(";session=").Append(JsonSerializer.Serialize(options.Session, s_json));
+        builder.Append(";snapshot=").Append(options.Snapshot);
+        builder.Append(";coordinates=").Append(options.Coordinates);
+        builder.Append(";settle=").Append(options.Settle);
+        builder.Append(";skipSettle=").Append(options.SkipSettle);
+        builder.Append(";transition=").Append(options.Transition);
+        builder.Append(";videoTouches=").Append(options.VideoTouches);
+        builder.Append(";device=").Append(JsonSerializer.Serialize(options.Device, s_json));
+        var app = options.App;
+        builder.Append(";bundleId=").Append(JsonSerializer.Serialize(app.BundleId, s_json));
+        builder.Append(";appPath=").Append(JsonSerializer.Serialize(app.AppPath, s_json));
+        builder.Append(";linkBase=").Append(JsonSerializer.Serialize(app.LinkBase, s_json));
+        builder.Append(";launchArguments=").Append(JsonSerializer.Serialize(app.LaunchArguments, s_json));
+        builder.Append(";launchArgumentValues=");
+        if (app.LaunchArgumentValues is { } values)
+        {
+            foreach (var pair in values.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                builder.Append(pair.Key).Append('=').Append(pair.Value?.ToString() ?? "<null>").Append(',');
+            }
+        }
+
+        builder.Append(";permissions=");
+        if (app.Permissions is { } permissions)
+        {
+            if (permissions.Named is null)
+            {
+                builder.Append("all");
+            }
+            else
+            {
+                foreach (var pair in permissions.Named.OrderBy(pair => pair.Key))
+                {
+                    builder.Append(pair.Key).Append('=').Append(pair.Value).Append(',');
+                }
+            }
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>

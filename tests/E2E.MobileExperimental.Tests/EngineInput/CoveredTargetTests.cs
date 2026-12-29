@@ -369,7 +369,7 @@ public sealed class CoveredTargetTests : HarnessTestBase
             await Task.Delay(TimeSpan.FromMilliseconds(2_000), clock, CancellationToken.None);
             throw new Refusal(DriverErrorCode.Timeout, "no answer", delivered: true);
         });
-        var controller = new CancellationTokenSource();
+        using var controller = new CancellationTokenSource();
         AbortLater(clock, 1_000, controller);
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
             clock.DriveAsync(Tap(h, about, Test(1_000, controller.Token, controller.Token)))
@@ -836,8 +836,13 @@ public sealed class CoveredTargetTests : HarnessTestBase
         Assert.Equal(["openApp"], SentMethods(h));
     }
 
+    /// <summary>
+    /// Partial: upstream drives this through <c>context.screen.getByTestId</c>, where the public locator retries the
+    /// same action after <c>NODE_STALE</c>. The port's engine test re-resolves through the handle and repeats the tap,
+    /// leaving the public locator's recovery unexercised.
+    /// </summary>
     [Fact]
-    public async Task Lets_the_locator_resolve_a_covered_tap_again_when_its_retry_found_the_element_gone()
+    public async Task Partial_Lets_the_locator_resolve_a_covered_tap_again_when_its_retry_found_the_element_gone()
     {
         var (h, clock) = await Open(new HarnessOptions { Transition = 0 });
         var presses = 0;

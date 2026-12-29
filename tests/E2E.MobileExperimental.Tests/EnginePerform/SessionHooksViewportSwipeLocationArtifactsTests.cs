@@ -101,7 +101,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : HarnessTes
         });
         await h.OpenHandleAsync();
         var about = await EngineHelpers.Observed(h, "About");
-        var controller = new CancellationTokenSource();
+        using var controller = new CancellationTokenSource();
         var pending = h.Handle.Perform!(about.Ref, new LocatorAction.Tap(), Harness.Operation(controller.Token));
         await controller.CancelAsync();
         var cancelled = await Assert.ThrowsAsync<EngineException>(() => pending);
@@ -125,13 +125,13 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : HarnessTes
 
         h.Fake.RespondAsync("tap", _ => new TaskCompletionSource<object?>().Task);
         var stuck = await EngineHelpers.Observed(h, "About");
-        var abort = new CancellationTokenSource();
+        using var abort = new CancellationTokenSource();
         var hung = h.Handle.Perform!(stuck.Ref, new LocatorAction.Tap(), Harness.Operation(abort.Token));
         await abort.CancelAsync();
         var abandoned = await Assert.ThrowsAsync<EngineException>(() => hung);
         Assert.Equal("CANCELLED", abandoned.Code);
         await h.Handle.Dispose!(Harness.Cleanup());
-        var launch = new CancellationTokenSource();
+        using var launch = new CancellationTokenSource();
         var launching = h.OpenAsync(signal: launch.Token);
         await launch.CancelAsync();
         var launchFailure = await Assert.ThrowsAsync<EngineException>(() => launching);

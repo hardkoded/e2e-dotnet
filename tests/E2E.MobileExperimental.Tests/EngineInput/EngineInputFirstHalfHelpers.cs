@@ -331,6 +331,11 @@ internal sealed class NextTimerClock : TimeProvider
                 break;
             }
 
+            if (Environment.TickCount64 > deadline)
+            {
+                throw new TimeoutException("the driven task did not finish");
+            }
+
             if (Environment.TickCount64 - idleSince < IdleMs)
             {
                 continue;
@@ -347,10 +352,6 @@ internal sealed class NextTimerClock : TimeProvider
             }
 
             idleSince = Environment.TickCount64;
-            if (Environment.TickCount64 > deadline)
-            {
-                throw new TimeoutException("the driven task did not finish");
-            }
         }
 
         return await task.ConfigureAwait(false);

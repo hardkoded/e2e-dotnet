@@ -313,11 +313,11 @@ public sealed class Harness
         Action<EngineEvent>? onEvent = null
     )
     {
-        await StartAsync().ConfigureAwait(false);
+        await StartAsync(signal: signal).ConfigureAwait(false);
         var handle = await OpenAsync(overrides, traced, onTiming, signal, onEvent).ConfigureAwait(false);
         if (Runtime.App.BundleId is not null || Runtime.App.AppPath is not null)
         {
-            await handle.OpenApp!(null, TestCall()).ConfigureAwait(false);
+            await handle.OpenApp!(null, TestCall(signal)).ConfigureAwait(false);
         }
 
         return handle;
@@ -328,9 +328,10 @@ public sealed class Harness
     {
         foreach (var handle in _handles)
         {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try
             {
-                await handle.Dispose!(Cleanup()).ConfigureAwait(false);
+                await handle.Dispose!(Cleanup() with { Signal = budget.Token }).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // As upstream's `.catch(() => undefined)`: the test's assertion is the failure to report.
             catch (Exception) { }
@@ -340,9 +341,10 @@ public sealed class Harness
         _handles.Clear();
         foreach (var worker in _workers)
         {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try
             {
-                await worker.Dispose(Cleanup()).ConfigureAwait(false);
+                await worker.Dispose(Cleanup() with { Signal = budget.Token }).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // As upstream's `.catch(() => undefined)`.
             catch (Exception) { }
@@ -364,9 +366,10 @@ public sealed class Harness
                 continue;
             }
 
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try
             {
-                await prepared.Dispose(Cleanup()).ConfigureAwait(false);
+                await prepared.Dispose(Cleanup() with { Signal = budget.Token }).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // As upstream's `.catch(() => undefined)`.
             catch (Exception) { }
@@ -400,7 +403,7 @@ public sealed class Harness
 
         return new EngineDisposeOptions
         {
-            ReuseSignal = reuse == true ? new CancellationTokenSource().Token : new CancellationToken(canceled: true),
+            ReuseSignal = reuse == true ? CancellationToken.None : new CancellationToken(canceled: true),
         };
     }
 

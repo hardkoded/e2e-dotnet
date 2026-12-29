@@ -78,16 +78,21 @@ public sealed class ContextDeviceMembersViewportTests : HarnessTestBase
         var clock = new TestClock { ManualTimers = true };
         var h = NewHarness(new HarnessOptions { Time = clock });
         await h.OpenHandleAsync();
+        var firstDelay = new Deferred();
+        var secondDelay = new Deferred();
+        var reads = 0;
         h.Fake.RespondAsync("snapshot", async () =>
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(120), clock, CancellationToken.None);
+            var delay = Task.Delay(TimeSpan.FromMilliseconds(120), clock, CancellationToken.None);
+            reads += 1;
+            (reads == 1 ? firstDelay : secondDelay).Resolve();
+            await delay;
             return ScreenHelpers.SettingsSnapshot;
         });
         var timeoutMs = 100;
         var screen = _extensions.ScreenFor(h, () => Harness.TestCall(timeoutMs: timeoutMs));
         var timedOut = screen.ViewportAsync();
-        await WaitUntilAsync(() => h.Fake.Methods().Contains("snapshot"));
-        await Task.Delay(20);
+        await firstDelay.Promise;
         clock.Advance(100);
         var error = await Assert.ThrowsAsync<EngineException>(() => timedOut);
         Assert.Equal("OPERATION_TIMEOUT", error.Code);
@@ -95,10 +100,8 @@ public sealed class ContextDeviceMembersViewportTests : HarnessTestBase
         clock.Advance(20);
 
         timeoutMs = 200;
-        var snapshots = h.Fake.Methods().Count(method => method == "snapshot");
         var next = screen.ViewportAsync();
-        await WaitUntilAsync(() => h.Fake.Methods().Count(method => method == "snapshot") == snapshots + 1);
-        await Task.Delay(20);
+        await secondDelay.Promise;
         clock.Advance(120);
         Assert.Equal(new ViewportSize(390, 844), await next);
     }
@@ -108,7 +111,8 @@ public sealed class ContextDeviceMembersViewportTests : HarnessTestBase
     {
         var h = NewHarness();
         await h.OpenHandleAsync();
-        var controller = new CancellationTokenSource();
+        using var firstController = new CancellationTokenSource();
+        var controller = firstController;
         var release = new Deferred();
         var started = new Deferred();
         h.Fake.RespondAsync("snapshot", async () =>
@@ -129,11 +133,10 @@ public sealed class ContextDeviceMembersViewportTests : HarnessTestBase
         Assert.Equal("CANCELLED", again.Code);
         Assert.Equal(before, h.Fake.Calls.Count);
 
-        controller.Dispose();
-        controller = new CancellationTokenSource();
+        using var secondController = new CancellationTokenSource();
+        controller = secondController;
         h.Fake.Respond("snapshot", ScreenHelpers.SettingsSnapshot);
         Assert.Equal(new ViewportSize(390, 844), await screen.ViewportAsync());
-        controller.Dispose();
     }
 
     [Fact]
