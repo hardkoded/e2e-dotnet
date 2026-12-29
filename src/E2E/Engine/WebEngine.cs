@@ -4733,7 +4733,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary><see cref="CancelPressAsync"/> where no drag is watched, best effort: the action's own failure stays the error.</summary>
+        /// <summary>
+        /// Releases a held press whose action failed, best effort: the action's own failure stays the error. Chromium takes
+        /// <see cref="CancelPressAsync"/>'s release off the page. Firefox and WebKit have none, and a pointer moved there with the button
+        /// down is a drag to the page, so the button comes up where it is, on a layer that takes the click (.NET-only).
+        /// </summary>
         [SlopwatchSuppress(
             "SW003",
             "A release after a failed press is best effort: the press's own failure stays the error"
@@ -4742,16 +4746,60 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                await CancelPressAsync(page, []).ConfigureAwait(false);
+                if (PageWorld.IsChromium(page))
+                {
+                    await CancelPressAsync(page, []).ConfigureAwait(false);
+                    return;
+                }
+
+                try
+                {
+                    // A page that cannot be covered (a dialog holds it, or it is busy) is released off the page instead.
+                    if (!await CoverForReleaseAsync(page, "cover").ConfigureAwait(false))
+                    {
+                        await CancelPressAsync(page, []).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await CoverForReleaseAsync(page, "uncover").ConfigureAwait(false);
+                }
             }
             catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }
+        }
+
+        /// <summary>
+        /// Runs <see cref="PageScript.ReleaseCover"/> in every frame, each within a bound: the release has no time of the call's left.
+        /// Returns whether every frame still there ran it: the press may be in any of them.
+        /// </summary>
+        [SlopwatchSuppress("SW003", "A frame that went away, or does not answer, needs no cover")]
+        private static async Task<bool> CoverForReleaseAsync(IPage page, string op)
+        {
+            var runs = page.Frames.Select(async frame =>
+            {
+                try
+                {
+                    return await PageWorld
+                        .FrameEvaluateAsync<bool>(frame, PageScript.ReleaseCover, new { op })
+                        .WaitAsync(ReleaseCoverBound)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is TimeoutException or EngineException || WebErrors.IsPlaywright(ex))
+                {
+                    return frame.IsDetached;
+                }
+            });
+            return (await Task.WhenAll(runs.ToArray()).ConfigureAwait(false)).All(static ran => ran);
         }
 
         /// <summary>
         /// Releases a press whose action failed after it, as upstream's <c>holding</c> calls <c>mouse.up({ cancel: true })</c>:
         /// an active HTML5 drag is cancelled (Playwright cancels it on Escape and keeps a page without one from seeing the key), and
         /// otherwise the button is released off the page so the pressed source is not clicked. Firefox and WebKit have no CDP release
-        /// there, so the pointer moves off the page before the button comes up.
+        /// there, so the pointer of a failed drag moves off the page before the button comes up.
         /// </summary>
         private static async Task CancelPressAsync(IPage page, IReadOnlyList<IFrame> frames)
         {
@@ -11953,28 +12001,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// already awaited, and fails <c>NOT_ACTIONABLE</c> if no chooser opens. Every step shares the operation's deadline, and a
         /// cancelled operation sets no files, even when its chooser opens after the cancel. A path that does not exist or sits
         /// under a directory the runner cannot search fails <c>INVALID_ARGUMENT</c> before anything is clicked. A path for a browser
-        /// on another machine is read here and carried to the page by content (upstream's <c>readForRemote</c>).
+        /// on another machine, and a directory for Firefox or WebKit on this one, is read here and carried to the page by content
+        /// (upstream's <c>carryPaths</c> and <c>readForRemote</c>).
         /// </summary>
         private async Task UploadFilesAsync(IElementHandle element, IReadOnlyList<string> paths, OperationBudget budget)
         {
             var (resolved, directory) = ResolveUploadPaths(paths);
-            var remote = _options.Connect is not null || _options.Browser is not null;
-            var carried =
-                remote && resolved.Count > 0
-                    ? await ReadForRemoteAsync(resolved, directory, budget.CancellationToken).ConfigureAwait(false)
-                    : null;
-            var payloads = carried is not null && !directory ? ToPlaywrightPayloads(carried) : null;
+            var carried = await CarryPathsAsync(resolved, directory, budget.CancellationToken).ConfigureAwait(false);
             await UploadAsync(
                     element,
                     budget,
-                    options =>
-                        payloads is not null
-                            ? element.SetInputFilesAsync(payloads, options)
-                            : element.SetInputFilesAsync(resolved, options),
-                    (chooser, options) =>
-                        payloads is not null
-                            ? chooser.SetFilesAsync(payloads, options)
-                            : chooser.SetFilesAsync(resolved, options),
+                    options => element.SetInputFilesAsync(resolved, options),
+                    (chooser, options) => chooser.SetFilesAsync(resolved, options),
                     () => AttachAsync(element, resolved, directory, carried, budget),
                     input => AttachAsync(input, resolved, directory, carried, inDocument: false, budget),
                     preferAttach: carried is not null
@@ -12110,10 +12148,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return files;
         }
 
-        // Upstream's readForRemote: the contents and metadata one upload carries to a browser on another machine, within 50 MiB.
+        // Upstream's carryPaths: the contents to carry into the page, or null where the browser takes the paths themselves.
+        private async Task<IReadOnlyList<UploadFile>?> CarryPathsAsync(
+            IReadOnlyList<string> paths,
+            bool directory,
+            CancellationToken cancellationToken
+        )
+        {
+            var remote = _options.Connect is not null || _options.Browser is not null;
+            if (paths.Count == 0 || !(remote || (directory && _options.BrowserName != BrowserName.Chromium)))
+            {
+                return null;
+            }
+
+            var target =
+                remote ? "a browser on another machine"
+                : _options.BrowserName == BrowserName.Webkit ? "WebKit in a folder"
+                : "Firefox in a folder";
+            return await ReadForRemoteAsync(paths, directory, target, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Upstream's readForRemote: the contents and metadata one upload carries into the page, within 50 MiB.
         private static async Task<IReadOnlyList<UploadFile>> ReadForRemoteAsync(
             IReadOnlyList<string> paths,
             bool directory,
+            string target,
             CancellationToken cancellationToken
         )
         {
@@ -12125,7 +12184,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             TestException TooLarge() =>
                 new(
                     "INVALID_ARGUMENT",
-                    $"setInputFiles: the files are larger than the {MaxRemoteUploadBytes / (1024 * 1024)} MB one upload carries to a browser on another machine"
+                    $"setInputFiles: the files are larger than the {MaxRemoteUploadBytes / (1024 * 1024)} MB one upload carries to {target}"
                 );
             foreach (var (file, relativePath) in entries)
             {
@@ -12202,9 +12261,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Sets a file input from the engine world (upstream's <c>attach</c>, <c>actions.ts</c>), for a page whose built-in names break
-        /// Playwright's own upload, and for a path a browser on another machine cannot read. Answers false, with nothing set, where the
-        /// port has no way to: outside Chromium's engine world.
+        /// Sets the file input of <paramref name="element"/> in the page (upstream's <c>attach</c>, <c>actions.ts</c>), for a page whose
+        /// built-in names break Playwright's own upload, and for files carried by content. Answers false, with nothing set, for local
+        /// paths outside Chromium's engine world, which only CDP can set.
         /// </summary>
         private async Task<bool> AttachAsync(
             IElementHandle element,
@@ -12214,7 +12273,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            if (!PageWorld.IsTracked(element))
+            if (files is null && !PageWorld.IsTracked(element))
             {
                 return false;
             }
@@ -12283,7 +12342,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (files is null)
             {
                 await budget
-                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input, paths!, directory, budget))
+                    // Local paths reach only the engine world's inputs.
+                    .WithinAsync(
+                        PageWorld.SetFileInputFilesAsync((PageWorld.IsolatedFileInput)input, paths!, directory, budget)
+                    )
                     .ConfigureAwait(false);
                 return;
             }
@@ -12292,7 +12354,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             // A cancelled or timed-out upload sets no files.
             budget.ThrowIfExpired();
-            var inDirectory = files.Any(file => file.RelativePath is not null);
+            var inDirectory = input.IsolatedEngine && files.Any(file => file.RelativePath is not null);
             if (!inDirectory)
             {
                 await budget
@@ -12328,7 +12390,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ConfigureAwait(false);
             var stamped = await budget
                 .WithinAsync(
-                    PageWorld.FileInputEvaluateMainWorldAsync<bool>(input, PageScript.SetRelativePaths, attached)
+                    PageWorld.FileInputEvaluateMainWorldAsync<bool>(
+                        (PageWorld.IsolatedFileInput)input,
+                        PageScript.SetRelativePaths,
+                        attached
+                    )
                 )
                 .ConfigureAwait(false);
             if (!stamped)
@@ -12446,6 +12512,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             budget.ThrowIfExpired();
+            if (preferAttach)
+            {
+                // Files carried by content go to the chooser's input as to any other (upstream's <c>withFileChooser</c>).
+                var input = await PageWorld.FileInputAsync(chooser.Element).ConfigureAwait(false);
+                await attachToChooser(input).ConfigureAwait(false);
+                return;
+            }
+
             await setOnChooser(chooser, new FileChooserSetFilesOptions { Timeout = budget.PlaywrightTimeout })
                 .ConfigureAwait(false);
         }
@@ -13743,6 +13817,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         // How long a long press holds the button when the action names no duration, as upstream's DEFAULT_LONG_PRESS_MS.
         private static readonly TimeSpan DefaultLongPress = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>How long <see cref="CoverForReleaseAsync"/> waits for one frame.</summary>
+        private static readonly TimeSpan ReleaseCoverBound = TimeSpan.FromSeconds(1);
 
         // The keys Playwright holds for a click. Null holds none.
         private static IEnumerable<KeyboardModifier>? Held(IReadOnlyList<KeyModifier>? modifiers) =>

@@ -28,6 +28,22 @@ internal static class OffTargetResults
         _ => null
     );
 
+    /// <summary>The same two targets with every attempt's trace kept, so a test can read the directory each target's attempt wrote.</summary>
+    public static readonly E2EConfig RunConfig = E2EConfig.Parse(
+        """
+        {
+          "cache": { "mode": "off" },
+          "trace": "on",
+          "targets": [
+            { "name": "web", "platform": "web", "app": { "url": "https://web.test" } },
+            { "name": "other", "platform": "web", "app": { "url": "https://other.test" } }
+          ]
+        }
+        """,
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
     public static string Of(Type fixture) => Path.Combine(Root, fixture.Name, "results");
 
     public static string ReportOf(Type fixture) => Path.Combine(Root, fixture.Name, "report.json");
@@ -233,6 +249,47 @@ public sealed class OffTargetConsumerFixture : E2ETest
     [Test]
     [E2ESession("off-target session")]
     public void Consumes() => throw new InvalidOperationException("must never run");
+}
+
+// A fixture NUnit builds once per target and runs its test on each: each instance keeps its own report row and trace.
+[Explicit("Run by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("other")]
+public sealed class TwoTargetRunFixture(string target) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.RunConfig;
+
+    protected override string TargetName => target;
+
+    // One title for both instances, so without target scoping their result and trace directory would be the same.
+    protected override string CacheTitle(global::NUnit.Framework.TestContext.TestAdapter test) =>
+        typeof(TwoTargetRunFixture).FullName + "." + nameof(Passes_on_both);
+
+    protected override string? ResultsDirectory => OffTargetResults.Of(GetType());
+
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        DocumentEngine.Create(new DocumentWorld()) with
+        {
+            Platform = "web",
+        };
+
+    [Test]
+    public void Passes_on_both() => Assert.Pass();
+}
+
+// A fixture NUnit builds once per target whose only test is registered fixme: the run reports it once for each target.
+[Explicit("Run by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("other")]
+public sealed class FixmeTargetFixture(string target) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => target;
+
+    [Test]
+    [Fixme]
+    public void Not_ready() => throw new InvalidOperationException("must never run");
 }
 
 // No [Test] on the member: e2e mcp's collection reads every test of the assembly, and would refuse the run for this one.

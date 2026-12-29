@@ -80,6 +80,52 @@ public sealed class CallsToASilentBrowserTests
         Assert.True(elapsed >= Budget - TimeSpan.FromMilliseconds(100), $"{call} failed after {elapsed}");
     }
 
+    // .NET-only (no upstream `it`): upstream gives every call of a launched context the launch's timeout; the handle
+    // `WebEngine.Create` opens has to start its web session on it (issue #4780).
+    [Theory]
+    [InlineData("cookies")]
+    [InlineData("clearCookies")]
+    [InlineData("addInitScript")]
+    public async Task Ends_a_launched_context_call_at_the_launch_timeout(string call)
+    {
+        using var app = await LifecycleApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        using var relay = new CdpRelay(remote.Endpoint);
+        var engine = WebEngine.Create(
+            new WebEngineOptions
+            {
+                Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>(relay.Endpoint) },
+            }
+        );
+        await using var context = (WebContext)
+            await Launch.LaunchAsync(
+                engine,
+                new LaunchOptions
+                {
+                    App = new LaunchApp { Url = app.Url },
+                    Timeout = Budget,
+                }
+            );
+        await context.App.OpenAsync();
+
+        relay.Silence();
+        var running = call switch
+        {
+            "cookies" => context.CookiesAsync(),
+            "clearCookies" => context.ClearCookiesAsync(),
+            _ => context.AddInitScriptAsync("window.seeded = true"),
+        };
+
+        var settled = await Task.WhenAny(running, Task.Delay(Budget * 3));
+        relay.Resume();
+
+        Assert.True(settled == running, $"{call} still pending {(Budget * 3).TotalSeconds}s into a 2s budget");
+        var error = await Assert.ThrowsAnyAsync<E2EException>(() => running);
+        // A launched context reports an engine's timeout as the test failure it is, as upstream's `translateEngineError` does.
+        Assert.Equal("ACTION_FAILED", error.Code);
+        Assert.Contains("timed out in context." + call, error.Message, StringComparison.Ordinal);
+    }
+
     // .NET-only (no upstream `it`): upstream's surface keeps a route whose registration timed out, so unrouteAll still removes it
     // once the browser takes it late.
     [Fact]

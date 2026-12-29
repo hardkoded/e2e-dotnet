@@ -65,6 +65,7 @@ internal sealed class WebHandle
                         AllPermissions = start.App?.AllPermissions ?? false,
                         BasicAuth = open.BasicAuth,
                         Overrides = open.Overrides ?? start.Overrides,
+                        ActionTimeout = open.ActionTimeout ?? E2EDefaults.ActionTimeout,
                         OnEvent = emit,
                         AppLog = entry =>
                         {

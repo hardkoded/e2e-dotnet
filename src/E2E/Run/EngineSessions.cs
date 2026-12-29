@@ -701,6 +701,7 @@ internal sealed class EngineSessions
                                 AttemptId = attemptId,
                                 BasicAuth = start.BasicAuth,
                                 Overrides = plan.Overrides,
+                                ActionTimeout = start.ActionTimeout,
                                 Traced = plan.Traced,
                                 OnEvent = Route(sinks, opening, plan.Traced),
                                 Signal = openSignal = launchSignal,

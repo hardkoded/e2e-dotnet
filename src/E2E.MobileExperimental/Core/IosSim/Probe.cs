@@ -8,13 +8,13 @@ using E2E.MobileExperimental.Core.IosXctest;
 namespace E2E.MobileExperimental.Core.IosSim;
 
 // What a simulator needs from this Mac, checked one part at a time. Upstream's `ios_sim/probe.rs`. The checks of a booted
-// device's accessibility, screen, and input come with what they check (#4733, #4734).
+// device's accessibility and screen come with what they check (#4734).
 
 internal static class Probe
 {
     private const string Info = "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist";
 
-    public static IReadOnlyList<DoctorCheck> Run(string? deviceId)
+    public static IReadOnlyList<DoctorCheck> Run(string? deviceId, Call call)
     {
         var checks = new List<DoctorCheck> { Xcode() };
         Simulators simulators;
@@ -72,7 +72,7 @@ internal static class Probe
                 return checks;
             }
 
-            DeviceChecks(device, checks);
+            DeviceChecks(device, call, checks);
         }
 
         return checks;
@@ -150,16 +150,36 @@ internal static class Probe
             };
     }
 
-    private static void DeviceChecks(Device device, List<DoctorCheck> checks)
+    private static void DeviceChecks(Device device, Call call, List<DoctorCheck> checks)
     {
         var name = $"{device.Name()}, {device.RuntimeName()}";
-        checks.Add(
-            device.IsBooted()
-                ? Check("Device", DoctorStatus.Pass, name)
-                : Check("Device", DoctorStatus.Warn, $"{name}, is not booted") with
+        if (!device.IsBooted())
+        {
+            checks.Add(
+                Check("Device", DoctorStatus.Warn, $"{name}, is not booted") with
                 {
                     Hint = $"boot it with `xcrun simctl boot {device.Udid()}`",
                 }
-        );
+            );
+            return;
+        }
+
+        checks.Add(Check("Device", DoctorStatus.Pass, name));
+        try
+        {
+            // Only a session tests it, since that shows on the screen.
+            checks.Add(
+                Hid.IsSuspect(device, call.Capped(TimeSpan.FromSeconds(10)))
+                    ? FromFailure("Input", Hid.TakenOver(device)) with
+                    {
+                        Status = DoctorStatus.Warn,
+                    }
+                    : Check("Input", DoctorStatus.Pass, "ready")
+            );
+        }
+        catch (DriverFailureException failure)
+        {
+            checks.Add(FromFailure("Input", failure.Failure));
+        }
     }
 }

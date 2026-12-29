@@ -365,9 +365,6 @@ internal sealed record RunOptions
     /// <summary>Every target the config declares, when a multi-target run runs one target at a time (.NET-only: a context another type opens on names a target this run's narrowed config does not declare).</summary>
     internal IReadOnlyList<TargetConfig>? AllTargets { get; init; }
 
-    /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
-    internal bool TargetScopedResults { get; init; }
-
     /// <summary>
     /// The engines a multi-target run prepared for every target before the first one ran, shared by each target's run (upstream's one
     /// <c>EngineResources</c> of <c>provisionEngines</c>, <c>run/runner.ts</c>). The multi-target run finishes them, not the target's run.
@@ -672,12 +669,7 @@ internal static partial class Runner
             ? OutputCapture.CaptureOutput(workerTarget.Name, config.AllSecrets)
             : null;
         string ResultIdOf(InMemoryTest test, string title, int repeat = 0) =>
-            AttemptReport.ResultId(
-                test.File ?? options.Tests.File,
-                title,
-                options.TargetScopedResults ? workerTarget.Name : null,
-                repeat
-            );
+            AttemptReport.ResultId(test.File ?? options.Tests.File, title, workerTarget.Name, repeat);
 
         void AddInterrupted(
             InMemoryTest test,
@@ -1881,7 +1873,7 @@ internal static partial class Runner
                 {
                     ReportFile.SetTrace(
                         resultsRoot,
-                        AttemptReport.ResultId(result.File, result.TitlePath[^1], repeat: result.Repeat),
+                        AttemptReport.ResultId(result.File, result.TitlePath[^1], result.TargetId, result.Repeat),
                         page
                     );
                 }
@@ -2474,8 +2466,6 @@ internal static partial class Runner
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
         internal override IReadOnlyDictionary<string, string?>? ServiceEnvironment => options.ServiceEnv;
-
-        protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
 
@@ -3127,6 +3117,7 @@ internal static partial class Runner
                                 );
                                 AbandonedWork.LeaveWorkBehind();
                                 Warn(
+                                    output,
                                     reporter,
                                     force.IsCancellationRequested ? forced : $"did not finish within {budget}"
                                 );
@@ -3138,12 +3129,16 @@ internal static partial class Runner
                         catch (OperationCanceledException) when (abandon.IsCancellationRequested)
                         {
                             AbandonedWork.LeaveWorkBehind();
-                            Warn(reporter, force.IsCancellationRequested ? forced : $"did not finish within {budget}");
+                            Warn(
+                                output,
+                                reporter,
+                                force.IsCancellationRequested ? forced : $"did not finish within {budget}"
+                            );
                             return [];
                         }
                         catch (Exception ex)
                         {
-                            Warn(reporter, $"failed: {ex.Message}");
+                            Warn(output, reporter, $"failed: {ex.Message}");
                             return [];
                         }
 
@@ -3153,7 +3148,7 @@ internal static partial class Runner
                             || files.Any(file => string.IsNullOrEmpty(file?.Path) || file.Content is null)
                         )
                         {
-                            Warn(reporter, "returned something other than report files; wrote none");
+                            Warn(output, reporter, "returned something other than report files; wrote none");
                             return [];
                         }
 
@@ -3168,7 +3163,7 @@ internal static partial class Runner
                                     && target == Path.GetFullPath(finished.ReportPath)
                                 )
                                 {
-                                    Warn(reporter, $"cannot write {file.Path}: it is the run's report");
+                                    Warn(output, reporter, $"cannot write {file.Path}: it is the run's report");
                                     continue;
                                 }
 
@@ -3189,7 +3184,7 @@ internal static partial class Runner
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException)
                             {
-                                Warn(reporter, $"could not write {file.Path}: {ex.Message}");
+                                Warn(output, reporter, $"could not write {file.Path}: {ex.Message}");
                             }
                         }
 
@@ -3225,7 +3220,7 @@ internal static partial class Runner
                     {
                         if (force.IsCancellationRequested)
                         {
-                            Warn(reporter, forced);
+                            Warn(output, reporter, forced);
                             return [];
                         }
 
@@ -3253,6 +3248,7 @@ internal static partial class Runner
                                 );
                                 AbandonedWork.LeaveWorkBehind();
                                 Warn(
+                                    output,
                                     reporter,
                                     force.IsCancellationRequested ? forced : $"did not finish within {budget}"
                                 );
@@ -3269,6 +3265,7 @@ internal static partial class Runner
                             if (rows.Count < result.Count)
                             {
                                 Warn(
+                                    output,
                                     reporter,
                                     $"returned {result.Count - rows.Count} row(s) without a label and text; dropped"
                                 );
@@ -3280,12 +3277,16 @@ internal static partial class Runner
                         {
                             // A reporter that honors its token ends cancelled: that is the run giving up on it, not a failure of its own.
                             AbandonedWork.LeaveWorkBehind();
-                            Warn(reporter, force.IsCancellationRequested ? forced : $"did not finish within {budget}");
+                            Warn(
+                                output,
+                                reporter,
+                                force.IsCancellationRequested ? forced : $"did not finish within {budget}"
+                            );
                             return [];
                         }
                         catch (Exception ex)
                         {
-                            Warn(reporter, $"failed: {ex.Message}");
+                            Warn(output, reporter, $"failed: {ex.Message}");
                             return [];
                         }
                     }
@@ -3385,6 +3386,7 @@ internal static partial class Runner
                 _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 AbandonedWork.LeaveWorkBehind();
                 Warn(
+                    output,
                     reporter,
                     force.IsCancellationRequested
                         ? "abandoned: the run was forced to stop"
@@ -3393,7 +3395,7 @@ internal static partial class Runner
             }
             catch (Exception ex)
             {
-                Warn(reporter, $"threw in onSummary: {ex.Message}");
+                Warn(output, reporter, $"threw in onSummary: {ex.Message}");
             }
             finally
             {
@@ -3421,7 +3423,7 @@ internal static partial class Runner
         }
     }
 
-    private static void Warn(Reporter reporter, string detail)
+    private static void Warn(RunnerOutput? output, Reporter reporter, string detail)
     {
         // A Name that throws is the reporter's fault; it must not cost the other reporters their rows.
         string name;
@@ -3436,8 +3438,8 @@ internal static partial class Runner
 
         // The detail quotes what the reporter threw, which may hold a secret.
         var line = $"e2e: reporter \"{name}\" {detail}";
-        // Both the values the process learned during the run and the run's configured ones.
+        // Both the values the process learned during the run and the configured ones of the reporter's own run.
         line = Secrecy.Redact(line);
-        E2E.OutputCapture.Error.WriteLine(RunnerOutput.Process?.Redact(line) ?? line);
+        E2E.OutputCapture.Error.WriteLine((output ?? RunnerOutput.Process)?.Redact(line) ?? line);
     }
 }

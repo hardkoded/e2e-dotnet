@@ -403,7 +403,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             EngineErrorCodes.EngineFailure
         );
 
-        var compressedLimit = (int)captured.Data.Size - 1;
+        var compressedLimit = (int)(captured.Data.Size - 1);
         await RejectsAsync(
             () =>
                 IosState.CaptureIosStateAsync(

@@ -47,11 +47,15 @@ internal sealed class RunnerOutput : IDisposable
         (OutputPassing Passing, OutputStream Stream),
         (LedgeredStream Redacted, TextWriter To, bool Owned)
     > _streams = [];
+    private readonly bool _claims;
+    private bool _disposed;
+    private bool _flushesAtExit;
 
     private RunnerOutput(Func<Redactor> secrets, bool ownsStreams, bool claims)
     {
         _secrets = secrets;
         OwnsStreams = ownsStreams;
+        _claims = claims;
         if (claims)
         {
             lock (ClaimsGate)
@@ -124,7 +128,14 @@ internal sealed class RunnerOutput : IDisposable
                 ? known.Redacted
                 : new LedgeredStream(_secrets);
             _streams[(passing, stream)] = (held, to, owned);
-            Emit(passing, stream, held.Push(text), to, owned);
+            Emit(passing, stream, held.Push(text), to, owned, Over);
+            if (_disposed && !_flushesAtExit)
+            {
+                // Work left behind still writes: a tail held for a later write goes out as the process exits (upstream's `end`). Only an
+                // output written to this late is kept until then.
+                _flushesAtExit = true;
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => Release();
+            }
         }
     }
 
@@ -135,16 +146,34 @@ internal sealed class RunnerOutput : IDisposable
         {
             foreach (var ((passing, stream), (redacted, to, owned)) in _streams)
             {
-                Emit(passing, stream, redacted.Flush(), to, owned);
+                Emit(passing, stream, redacted.Flush(), to, owned, Over);
             }
         }
     }
 
+    // The run this claim was for has ended.
+    private bool Over => _claims && _disposed;
+
+    /// <summary>
+    /// Ends the claim. Work the run left behind, such as a reporter's timer, stays in its scope, so what it writes later is still redacted, as
+    /// upstream's process keeps its output claimed, but is told to no reporter.
+    /// </summary>
     public void Dispose()
     {
         try
         {
-            Release();
+            // One hold, so a write lands either before the release, which flushes its tail, or after the flag, which keeps it until exit.
+            lock (_gate)
+            {
+                try
+                {
+                    Release();
+                }
+                finally
+                {
+                    _disposed = true;
+                }
+            }
         }
         finally
         {
@@ -155,14 +184,22 @@ internal sealed class RunnerOutput : IDisposable
         }
     }
 
-    private static void Emit(OutputPassing passing, OutputStream stream, string text, TextWriter to, bool owned)
+    // `over`: no reporter is told any more, so a run that owns its streams prints what it would have told.
+    private static void Emit(
+        OutputPassing passing,
+        OutputStream stream,
+        string text,
+        TextWriter to,
+        bool owned,
+        bool over
+    )
     {
         if (text.Length == 0)
         {
             return;
         }
 
-        if (passing is not (OutputPassing.Finishing or OutputPassing.Printed))
+        if (!over && passing is not (OutputPassing.Finishing or OutputPassing.Printed))
         {
             // Delivered outside this scope, so what a sink prints of it is not the runner's in turn.
             var scope = Passings.Value;
@@ -178,7 +215,7 @@ internal sealed class RunnerOutput : IDisposable
         }
 
         // Upstream's `leaveStdout`: during a run stdout holds only what a reporter prints there, from `onSummary`.
-        var toStderr = owned && passing == OutputPassing.Finishing;
+        var toStderr = owned && passing != OutputPassing.Printed && (over || passing == OutputPassing.Finishing);
         try
         {
             if (!owned || passing == OutputPassing.Printed)
