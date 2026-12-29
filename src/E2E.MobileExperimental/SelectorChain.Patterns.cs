@@ -32,12 +32,6 @@ internal static partial class SelectorChains
             ? @"\u0000-\u002F\u003A-\u0040\u005B-\u005E\u0060\u007B-\u017E\u0180-\u2129\u212B-\uFFFF"
             : @"\u0000-\u002F\u003A-\u0040\u005B-\u005E\u0060\u007B-\uFFFF";
 
-        // Without u, JavaScript reads a letter it gives no meaning as itself, where .NET reads \z, \A or \p as more.
-        string Other(char escaped) =>
-            !unicode && char.IsAsciiLetter(escaped) && !"bBcfknrtuvx".Contains(escaped, StringComparison.Ordinal)
-                ? escaped.ToString()
-                : $"\\{escaped}";
-
         // .NET's i would widen these sets: the complement of \w holds the Kelvin sign, which would then match k.
         string Exact(string group) => ignoreCase ? $"(?-i:{group})" : group;
 
@@ -59,28 +53,31 @@ internal static partial class SelectorChains
             var c = pattern[at];
             if (c == '\\' && at + 1 < pattern.Length)
             {
-                var escaped = pattern[++at];
+                var escaped = pattern[at + 1];
                 if (SetOf(escaped) is { } set)
                 {
+                    at++;
                     translated.Append(Exact($"[{set}]"));
                 }
                 else if (escaped == 'b')
                 {
+                    at++;
                     translated.Append(Exact($"(?:(?<=[{word}])(?![{word}])|(?<![{word}])(?=[{word}]))"));
                 }
                 else if (escaped == 'B')
                 {
+                    at++;
                     translated.Append(Exact($"(?:(?<=[{word}])(?=[{word}])|(?<![{word}])(?![{word}]))"));
                 }
                 else
                 {
-                    translated.Append(Other(escaped));
+                    translated.Append(EscapeAt(pattern, ref at, unicode));
                 }
 
                 continue;
             }
 
-            if (c == '[' && ClassAt(pattern, ref at, SetOf, Exact, Other, unicode) is { } characters)
+            if (c == '[' && ClassAt(pattern, ref at, SetOf, Exact, unicode) is { } characters)
             {
                 translated.Append(characters);
                 continue;
@@ -102,6 +99,55 @@ internal static partial class SelectorChains
     }
 
     /// <summary>
+    /// The escape whose backslash is at <paramref name="at"/>, which is left on its last character. Without <c>u</c>,
+    /// JavaScript reads a letter it gives no meaning, or one without its digits, as itself, where .NET refuses it or reads
+    /// <c>\z</c>, <c>\A</c> or <c>\p</c> as more.
+    /// </summary>
+    private static string EscapeAt(string pattern, ref int at, bool unicode)
+    {
+        var escaped = pattern[at + 1];
+        var digits = escaped switch
+        {
+            'x' => 2,
+            'u' => 4,
+            _ => 0,
+        };
+        if (
+            digits > 0
+            && at + 1 + digits < pattern.Length
+            && pattern.Skip(at + 2).Take(digits).All(char.IsAsciiHexDigit)
+        )
+        {
+            var whole = pattern.Substring(at, digits + 2);
+            at += digits + 1;
+            return whole;
+        }
+
+        if (escaped == 'c')
+        {
+            if (at + 2 < pattern.Length && char.IsAsciiLetter(pattern[at + 2]))
+            {
+                at += 2;
+                return $@"\c{pattern[at]}";
+            }
+
+            // The backslash is itself, and the c is read next.
+            if (!unicode)
+            {
+                return @"\\";
+            }
+        }
+
+        at++;
+        return
+            !unicode
+            && (char.IsAsciiLetter(escaped) || escaped == '_')
+            && !"bBfknrtv".Contains(escaped, StringComparison.Ordinal)
+            ? escaped.ToString()
+            : $"\\{escaped}";
+    }
+
+    /// <summary>
     /// The class that opens at <paramref name="at"/>, which is left on its <c>]</c>, or <c>null</c> when it never closes. Its
     /// class escapes are matched apart from its other members, since a .NET class cannot hold a complement and ignore case
     /// for only some of its members.
@@ -111,7 +157,6 @@ internal static partial class SelectorChains
         ref int at,
         Func<char, string?> setOf,
         Func<string, string> exact,
-        Func<char, string> other,
         bool unicode
     )
     {
@@ -124,39 +169,89 @@ internal static partial class SelectorChains
             next++;
         }
 
-        var afterSet = false;
-        for (; next < pattern.Length && pattern[next] != ']'; next++)
+        // One member: a class escape's set, or the .NET spelling of one character.
+        (string? Set, string Member) Atom()
         {
             var c = pattern[next];
-            var isSet = false;
-            if (c == '\\' && next + 1 < pattern.Length)
+            if (c != '\\' || next + 1 >= pattern.Length)
             {
-                var escaped = pattern[++next];
-                if (setOf(escaped) is { } set)
-                {
-                    sets.Append(set);
-                    isSet = true;
-                }
-                else
-                {
-                    // In a class \b is a backspace, and \B is the letter.
-                    members.Append(escaped == 'B' && !unicode ? "B" : other(escaped));
-                }
-            }
-            else if (c == '-')
-            {
-                // A hyphen beside a class escape is itself, not a range.
-                var beforeSet =
-                    next + 2 < pattern.Length && pattern[next + 1] == '\\' && setOf(pattern[next + 2]) is not null;
-                members.Append(afterSet || beforeSet ? @"\-" : "-");
-            }
-            else
-            {
-                // Left alone, .NET would read a [ as a subtraction, and a ^ that the split moves to the front as a negation.
-                members.Append(c is '[' or '^' ? $"\\{c}" : c.ToString());
+                next++;
+                // Left alone, .NET would read a hyphen as a range, a [ as a subtraction, and a ^ that the split moves to
+                // the front as a negation.
+                // .NET does not let an escaped hyphen start a range, so a hyphen is spelled by its code.
+                return (
+                    null,
+                    c == '-' ? @"\x2D"
+                    : c is '[' or '^' ? $"\\{c}"
+                    : c.ToString()
+                );
             }
 
-            afterSet = isSet;
+            var escaped = pattern[next + 1];
+            if (setOf(escaped) is { } set)
+            {
+                next += 2;
+                return (set, "");
+            }
+
+            if (escaped == '-')
+            {
+                next += 2;
+                return (null, @"\x2D");
+            }
+
+            // Without u, a class reads \c and a digit or _ as a control character too.
+            if (
+                escaped == 'c'
+                && !unicode
+                && next + 2 < pattern.Length
+                && (char.IsAsciiDigit(pattern[next + 2]) || pattern[next + 2] == '_')
+            )
+            {
+                var control = pattern[next + 2] % 32;
+                next += 3;
+                return (null, $@"\x{control:X2}");
+            }
+
+            // In a class \b is a backspace, and \B is the letter.
+            if (escaped == 'B' && !unicode)
+            {
+                next += 2;
+                return (null, "B");
+            }
+
+            var member = EscapeAt(pattern, ref next, unicode);
+            next++;
+            return (null, member);
+        }
+
+        void Add((string? Set, string Member) atom)
+        {
+            sets.Append(atom.Set);
+            members.Append(atom.Member);
+        }
+
+        while (next < pattern.Length && pattern[next] != ']')
+        {
+            var first = Atom();
+            if (next + 1 >= pattern.Length || pattern[next] != '-' || pattern[next + 1] == ']')
+            {
+                Add(first);
+                continue;
+            }
+
+            next++;
+            var last = Atom();
+            if (first.Set is null && last.Set is null)
+            {
+                members.Append(first.Member).Append('-').Append(last.Member);
+                continue;
+            }
+
+            // A range with a class escape at one end is its two ends and a hyphen.
+            Add(first);
+            members.Append(@"\x2D");
+            Add(last);
         }
 
         if (next >= pattern.Length)

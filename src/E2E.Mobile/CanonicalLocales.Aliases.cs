@@ -15,8 +15,8 @@ internal static partial class CanonicalLocales
     private const string SignLanguages =
         "BR:bzs;CO:csn;DD:gsg;DE:gsg;DK:dsl;ES:ssp;FR:fsl;FX:fsl;GB:bfi;GR:gss;IE:isg;IT:ise;JP:jsl;MX:mfs;NI:ncs;NL:dse;NO:nsl;PT:psr;SE:swl;UK:bfi;US:ase;ZA:sfs;076:bzs;170:csn;208:dsl;249:fsl;250:fsl;276:gsg;278:gsg;280:gsg;300:gss;372:isg;380:ise;392:jsl;484:mfs;528:dse;558:ncs;578:nsi;620:psr;710:sfs;724:ssp;752:swl;826:bfi;840:ase";
 
-    /// <summary>The regions that share a list, then the list.</summary>
-    private static readonly string[][] s_successorLists =
+    /// <summary>The regions that share a list, then the list. A property, so no initializer of another file reads it unset.</summary>
+    private static string[][] SuccessorLists =>
     [
         ["AN 530 532", "vic:SX"],
         ["NT 536", "acm:IQ;aii:IQ;akk:IQ;ayp:IQ;bjm:IQ;ckb:IQ;kqd:IQ;mid:IQ;sdb:IQ;sdf:IQ;syr:IQ;arc-Hatr:IQ;ku-Arab:IQ;und-Hatr:IQ;und-Syrc:IQ;und-Xsux:IQ"],

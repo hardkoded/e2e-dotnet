@@ -36,6 +36,10 @@ public sealed class JavaScriptPatternTests
     [InlineData(@"label~=/a\sb/", "a\uFEFFb", true)]
     [InlineData(@"label~=/a\sb/", "a\u0085b", false)]
     [InlineData("label~=/a[]/", "a", false)]
+    [InlineData(@"label~=/^[\w-+-9]+$/", ",", false)]
+    [InlineData(@"label~=/^[\d-a-)]+$/", "1-a)", true)]
+    [InlineData(@"label~=/^[\x41-\x43-]+$/", "AB-", true)]
+    [InlineData(@"label~=/a\_\x\c/", "a_x\\c", true)]
     [InlineData("label~=/a[^]b/", "a\nb", true)]
     [InlineData(@"label~=/\Atotal\z/", "Atotalz", true)]
     public void Reads_a_pattern_as_JavaScript_does(string selector, string label, bool matches) =>

@@ -83,8 +83,8 @@ internal static partial class CanonicalLocales
     private const string SignLanguages =
         "${list(signLanguages)}";
 
-    /// <summary>The regions that share a list, then the list.</summary>
-    private static readonly string[][] s_successorLists =
+    /// <summary>The regions that share a list, then the list. A property, so no initializer of another file reads it unset.</summary>
+    private static string[][] SuccessorLists =>
     [
 ${[...groups].map(([pairs, from]) => `        ["${from.join(' ')}", "${pairs}"],`).join('\n')}
     ];

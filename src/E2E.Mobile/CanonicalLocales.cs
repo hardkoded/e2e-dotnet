@@ -19,7 +19,7 @@ internal static partial class CanonicalLocales
 
     private static readonly Dictionary<string, string> s_signLanguages = Pairs(SignLanguages);
 
-    private static readonly Dictionary<string, Dictionary<string, string>> s_successors = s_successorLists
+    private static readonly Dictionary<string, Dictionary<string, string>> s_successors = SuccessorLists
         .SelectMany(list =>
         {
             var successors = Pairs(list[1]);
@@ -78,9 +78,10 @@ internal static partial class CanonicalLocales
             script = "Zinh";
         }
 
+        var signedCountry = false;
         if (language == "sgn" && s_signLanguages.TryGetValue(region, out var signed))
         {
-            (language, region) = (signed, "");
+            (language, region, signedCountry) = (signed, "", true);
         }
 
         if (s_regions.TryGetValue(region, out var replacement))
@@ -102,7 +103,7 @@ internal static partial class CanonicalLocales
             switch (variant)
             {
                 case "aaland":
-                    region = region.Length > 0 ? region : "AX";
+                    region = region.Length > 0 || signedCountry ? region : "AX";
                     break;
                 case "arevmda":
                     language = language == "hy" ? "hyw" : language;
