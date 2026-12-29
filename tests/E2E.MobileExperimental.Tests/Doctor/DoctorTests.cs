@@ -391,10 +391,12 @@ public sealed class DoctorTests : HarnessTestBase, IDisposable
         WriteAppBundle("Cancelled.app", InfoPlist("com.example.app", ["iPhoneOS"]));
         var h = DoctorHarness(new HarnessOptions { AppPath = "Cancelled.app", BundleId = "com.example.app" });
         using var controller = new CancellationTokenSource();
-        h.Fake.Respond("listDevices", () =>
+        // The listing stays unanswered. Upstream's rejects, after its abort listener has already won; here a failed task could
+        // finish before the wait sees the cancel.
+        h.Fake.RespondAsync("listDevices", () =>
         {
             controller.Cancel();
-            throw new InvalidOperationException("aborted");
+            return new TaskCompletionSource<object?>().Task;
         });
         var error = await Assert.ThrowsAsync<EngineException>(() => Run(h, _dir, controller.Token));
         Assert.Equal("CANCELLED", error.Code);
