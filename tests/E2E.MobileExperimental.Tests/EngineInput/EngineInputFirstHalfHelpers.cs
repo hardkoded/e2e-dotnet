@@ -476,6 +476,17 @@ public abstract class EngineInputTestBase : HarnessTestBase
 
     protected static Task Sleep(Harness h, int ms) => Timers(h).DriveAsync(Delay(h, ms));
 
+    /// <summary>
+    /// A <see cref="CancellationTokenSource"/> that cancels when the <see cref="NextTimerClock"/> reaches
+    /// <paramref name="ms"/> milliseconds, the way upstream's faked <c>setTimeout</c> aborts at that point.
+    /// </summary>
+    protected static CancellationTokenSource CancelAfter(Harness h, int ms)
+    {
+        var source = new CancellationTokenSource();
+        Timers(h).CreateTimer(_ => source.Cancel(), null, TimeSpan.FromMilliseconds(ms), Timeout.InfiniteTimeSpan);
+        return source;
+    }
+
     protected static EngineCall TestCall(int timeoutMs = 30_000) => Harness.TestCall(timeoutMs: timeoutMs);
 
     protected static EngineCall Operation(int timeoutMs = 30_000) => Harness.Operation(timeoutMs: timeoutMs);

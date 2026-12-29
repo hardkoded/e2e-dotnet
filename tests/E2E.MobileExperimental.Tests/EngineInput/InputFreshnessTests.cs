@@ -315,10 +315,8 @@ public sealed class InputFreshnessTests : EngineInputTestBase
         await OpenHandle(h);
         var search = await Observed(h, "Search");
         var captures = h.Fake.Of("snapshot").Count;
-        using var controller = new CancellationTokenSource();
+        using var controller = CancelAfter(h, 20);
         var pending = Perform(h, search, new LocatorAction.Fill("example"), TestCallWith(controller.Token));
-        _ = Task.Delay(TimeSpan.FromMilliseconds(20), ClockOf(h))
-            .ContinueWith(_ => controller.Cancel(), TaskScheduler.Default);
         var error = await Assert.ThrowsAnyAsync<E2EException>(() => pending);
         Assert.Equal("CANCELLED", error.Code);
         Assert.Equal(captures, h.Fake.Of("snapshot").Count);
