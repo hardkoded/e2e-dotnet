@@ -3963,6 +3963,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     var character = action is LocatorAction.Press typed
                         ? CharacterPressing.RequireCharacterPress(typed.Key, _options.BrowserName)
                         : null;
+                    budget.HoldInput();
                     await RequireNoNewTwinAsync(node.Ref, budget).ConfigureAwait(false);
                     if (action is LocatorAction.ScrollTo scrollTo)
                     {
@@ -3993,6 +3994,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                                 .ConfigureAwait(false);
                             element = shownSource?.Element ?? element;
+                            budget.Send();
                             if (_options.Touchscreen == true)
                             {
                                 await UnlessCrashedAsync(
@@ -4065,6 +4067,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             _ => null,
                         };
                         element = shownElement?.Element ?? element;
+                        if (!SendsByTouch(action))
+                        {
+                            budget.Send();
+                        }
+
                         await UnlessCrashedAsync(
                                 shown,
                                 budget.WithinAsync(
@@ -9979,6 +9986,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary>
+        /// Whether the action is a touch tap or long press, whose gesture marks its own input as sent: the waits ahead of the finger send
+        /// nothing.
+        /// </summary>
+        private bool SendsByTouch(LocatorAction action) =>
+            _options.Touchscreen == true
+            && action
+                is LocatorAction.Tap { Pointer: not TapPointer.Mouse }
+                    or LocatorAction.DoubleTap { Pointer: not TapPointer.Mouse }
+                    or LocatorAction.MultiTap { Pointer: not TapPointer.Mouse }
+                    or LocatorAction.LongPress;
+
         /// <summary>Sends one action to the element, each Playwright call within what is left of the operation's budget.</summary>
         private async Task DispatchAsync(IElementHandle element, LocatorAction action, OperationBudget budget)
         {
@@ -14471,6 +14490,8 @@ internal sealed class OperationBudget
     private readonly CancellationToken _cancellationToken;
     private readonly TimeProvider _clock;
     private volatile Func<EngineException>? _atDeadline;
+    private volatile bool _unsent;
+    private volatile Func<EngineException?>? _waiting;
 
     // startedAt is when the operation began, on the clock, when engine work such as a reconnect already spent part of its budget.
     public OperationBudget(
@@ -14487,6 +14508,29 @@ internal sealed class OperationBudget
         _timeout = timeout;
         _label = label;
         _cancellationToken = cancellationToken;
+    }
+
+    /// <summary>
+    /// Marks that no input has gone out yet (upstream's <c>CallBudget.sent</c> is false): until <see cref="Send"/>, the deadline does not
+    /// answer as an input that may have been dispatched, but with why the running wait was not done (upstream's <c>sampledPoll</c>), or else
+    /// as a plain timeout.
+    /// </summary>
+    public void HoldInput() => _unsent = true;
+
+    /// <summary>
+    /// Marks that input is about to go out, and throws once the operation has ended, so nothing more reaches the page (upstream's
+    /// <c>CallBudget.send</c>).
+    /// </summary>
+    public void Send()
+    {
+        ThrowIfExpired();
+        _unsent = false;
+    }
+
+    /// <summary>Why the running wait is not done yet, or null while it cannot say; null once the wait ends.</summary>
+    public Func<EngineException?>? Waiting
+    {
+        set => _waiting = value;
     }
 
     /// <summary>The time left before Playwright's own timeout: the one to pass Playwright.</summary>
@@ -14615,8 +14659,22 @@ internal sealed class OperationBudget
         return left > TimeSpan.Zero ? left : throw Timeout();
     }
 
-    private EngineException Timeout() =>
-        _atDeadline?.Invoke() ?? new(EngineErrorCodes.OperationTimeout, _label + " timed out", retryable: false);
+    private EngineException Timeout()
+    {
+        if (_atDeadline?.Invoke() is { } answer)
+        {
+            return answer;
+        }
+
+        var timeout = new EngineException(EngineErrorCodes.OperationTimeout, _label + " timed out", retryable: false);
+        if (!_unsent)
+        {
+            return timeout;
+        }
+
+        // The timeout as its own cause tells `ClassifyAction` that no input went out.
+        return _waiting?.Invoke() ?? new(EngineErrorCodes.OperationTimeout, timeout.Message, retryable: false, timeout);
+    }
 }
 
 /// <summary>
