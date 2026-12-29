@@ -294,15 +294,32 @@ public static class MobileTools
         ];
     }
 
-    /// <summary>The session a tool call made in the current flow acts on: the surface of the calling attempt when an attempt is running, otherwise the only open surface.</summary>
+    /// <summary>The session a tool call made in the current flow acts on: the only open surface, or the calling attempt's own surface when several are open.</summary>
     private static MobileSurface RunningSession(MobileRuntime[] runtimes)
     {
         var running = runtimes.Distinct().SelectMany(runtime => runtime.ActiveSurfaces).ToList();
-        // A tool call made inside a step runs in that attempt's flow, so the caller's attempt names the session it drives.
-        var attemptId = Attempts.CurrentAttempt()?.AttemptId;
-        var surfaces = attemptId is null ? running : [.. running.Where(surface => surface.AttemptId == attemptId)];
-        if (surfaces.Count > 1)
+        if (running.Count > 1)
         {
+            // Several surfaces are open: a call made in an attempt's flow drives that attempt's own surface.
+            var attemptId = Attempts.CurrentAttempt()?.AttemptId;
+            if (attemptId is not null)
+            {
+                var own = running.Where(surface => surface.AttemptId == attemptId).ToList();
+                if (own.Count == 1)
+                {
+                    return own[0];
+                }
+
+                if (own.Count == 0)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.InvalidState,
+                        "no mobile device is open for the calling attempt; device tools act inside a test attempt only",
+                        retryable: false
+                    );
+                }
+            }
+
             throw new EngineException(
                 EngineErrorCodes.InvalidState,
                 "several mobile devices are open in one worker; tools cannot pick a device",
@@ -310,13 +327,11 @@ public static class MobileTools
             );
         }
 
-        return surfaces.Count == 1
-            ? surfaces[0]
+        return running.Count == 1
+            ? running[0]
             : throw new EngineException(
                 EngineErrorCodes.InvalidState,
-                attemptId is null
-                    ? "no mobile test is running; device tools act inside a test only"
-                    : "no mobile device is open for the calling attempt; device tools act inside a test attempt only",
+                "no mobile test is running; device tools act inside a test only",
                 retryable: false
             );
     }
