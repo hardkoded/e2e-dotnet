@@ -303,8 +303,8 @@ of either cancels the other, is a run error, and no test runs.
   A tab whose renderer crashed fails reads, actions, and input at once with
   "the page crashed" (`ACTION_MAY_HAVE_COMMITTED` for an interrupted input)
   until `Screen.NavigateAsync()` or `ReloadAsync()`, or on Chromium back or
-  forward. They give it a new page with the tab's history, but empty session
-  storage and no `history.state`. A crashed
+  forward. They give it a new page with the tab's history and, on Chromium,
+  its session storage, but no `history.state`. A crashed
   cross-site iframe counts as a crashed tab: reload the page, not the frame.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -92,11 +93,222 @@ public sealed partial class WebEngineAdapter
         }
 
         /// <summary>
+        /// .NET-only: what a new page takes over from the crashed one it replaces. <paramref name="SessionStorage"/> maps each
+        /// origin to the JSON of its entries.
+        /// </summary>
+        private sealed record CrashedTab(string Url, TabHistory? History, Dictionary<string, string> SessionStorage);
+
+        // Read once per crashed page: the read moves in its history, so a later recovery of the page reuses it.
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+            IPage,
+            Lazy<Task<CrashedTab>>
+        > _crashedTabs = new();
+
+        private async Task<CrashedTab> CrashedTabAsync(IPage page, string url, OperationBudget budget)
+        {
+            var entry = _crashedTabs.GetValue(page, candidate => new Lazy<Task<CrashedTab>>(async () =>
+            {
+                var history = await TabHistoryAsync(candidate, budget).ConfigureAwait(false);
+                var storage = history is null
+                    ? []
+                    : await TabSessionStorageAsync(candidate, history, budget).ConfigureAwait(false);
+                return new CrashedTab(url, history, storage);
+            }));
+            try
+            {
+                var tab = await budget.WithinAsync(entry.Value).ConfigureAwait(false);
+                if (tab.History is null)
+                {
+                    _crashedTabs.Remove(page);
+                }
+
+                return tab;
+            }
+            catch
+            {
+                if (entry.Value.IsFaulted || entry.Value.IsCanceled)
+                {
+                    _crashedTabs.Remove(page);
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// .NET-only: reads the session storage of a crashed tab, per origin of its history, which upstream's CDP page keeps with
+        /// the tab. A crashed renderer answers no read, so the tab is brought back first: each origin gets an empty stand-in
+        /// document at one of its history entries, answered by the engine, so the app gets no request and no entry is added. The
+        /// context's init scripts run in each stand-in. The page is only closed after this, so it keeps answering its own requests
+        /// and stays out of the network events and the app log. It takes at most half of <paramref name="budget"/>; the origins
+        /// not read by then start empty, as does an origin the history no longer holds.
+        /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A tab whose storage cannot be read is recovered all the same, with what was read before"
+        )]
+        private async Task<Dictionary<string, string>> TabSessionStorageAsync(
+            IPage page,
+            TabHistory history,
+            OperationBudget budget
+        )
+        {
+            var storage = new Dictionary<string, string>(StringComparer.Ordinal);
+            var reading = budget.WithTimeout(TimeSpan.FromTicks(budget.Left.Ticks / 2));
+            Network.Silence(page);
+            try
+            {
+                var session = await HistorySessionAsync(page, reading).ConfigureAwait(false);
+                var entries = (
+                    await reading.WithinAsync(session.SendAsync("Page.getNavigationHistory")).ConfigureAwait(false)
+                )!.Value.GetProperty("entries");
+                session.Event("Fetch.requestPaused").OnEvent += (_, request) =>
+                    AnswerWithStandIn(session, request!.Value);
+                await reading.WithinAsync((Task)session.SendAsync("Fetch.enable")).ConfigureAwait(false);
+
+                // The shown entry first: a reload brings the renderer back without moving in the history.
+                await reading
+                    .WithinAsync(
+                        (Task)
+                            session.SendAsync("Page.reload", new Dictionary<string, object> { ["ignoreCache"] = true })
+                    )
+                    .ConfigureAwait(false);
+                await ReadOriginAsync(session, history.Urls[history.Index], storage, reading).ConfigureAwait(false);
+
+                // Only a live renderer takes these.
+                await reading.WithinAsync((Task)session.SendAsync("Network.enable")).ConfigureAwait(false);
+                await BypassServiceWorkerAsync(session, true, reading).ConfigureAwait(false);
+                for (var index = 0; index < history.Urls.Count; index++)
+                {
+                    var origin = StorageOrigin(history.Urls[index]);
+                    if (origin is null || storage.ContainsKey(origin))
+                    {
+                        continue;
+                    }
+
+                    await MoveToEntryAsync(session, entries[index], reading).ConfigureAwait(false);
+                    await ReadOriginAsync(session, history.Urls[index], storage, reading).ConfigureAwait(false);
+                }
+
+                await MoveToEntryAsync(session, entries[history.Index], reading).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is PlaywrightException or System.TimeoutException
+                    || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
+                )
+            {
+                // The tab is recovered all the same.
+            }
+
+            return storage;
+        }
+
+        private static void AnswerWithStandIn(ICDPSession session, JsonElement request) =>
+            _ = session
+                .SendAsync(
+                    "Fetch.fulfillRequest",
+                    new Dictionary<string, object>
+                    {
+                        ["requestId"] = request.GetProperty("requestId").GetString()!,
+                        ["responseCode"] = 200,
+                        ["responseHeaders"] = new[]
+                        {
+                            new { name = "content-type", value = "text/html" },
+                            new { name = "cache-control", value = "no-store" },
+                        },
+                        ["body"] = Convert.ToBase64String("<!doctype html>"u8),
+                    }
+                )
+                .ContinueWith(static task => task.Exception, TaskScheduler.Default);
+
+        // The origin of a URL that has a session storage and whose document the engine can answer, as location.origin says it.
+        private static string? StorageOrigin(string url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                ? uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped)
+                : null;
+
+        private static Task MoveToEntryAsync(ICDPSession session, JsonElement entry, OperationBudget budget) =>
+            budget.WithinAsync(
+                (Task)
+                    session.SendAsync(
+                        "Page.navigateToHistoryEntry",
+                        new Dictionary<string, object> { ["entryId"] = entry.GetProperty("id").GetInt32() }
+                    )
+            );
+
+        // Waits up to a second for the document of url's origin, then reads its storage. JSON keeps a lone surrogate, escaped.
+        [SlopwatchSuppress("SW003", "A document that is not there yet fails the read, which is tried again")]
+        private static async Task ReadOriginAsync(
+            ICDPSession session,
+            string url,
+            Dictionary<string, string> storage,
+            OperationBudget budget
+        )
+        {
+            if (StorageOrigin(url) is not { } origin)
+            {
+                return;
+            }
+
+            var parameters = new Dictionary<string, object>
+            {
+                ["expression"] = "[location.origin, JSON.stringify(Object.entries(sessionStorage))]",
+                ["returnByValue"] = true,
+            };
+            var started = Stopwatch.GetTimestamp();
+            while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
+            {
+                try
+                {
+                    var answer = await budget
+                        .WithinAsync(session.SendAsync("Runtime.evaluate", parameters))
+                        .ConfigureAwait(false);
+                    if (
+                        answer!.Value.GetProperty("result").TryGetProperty("value", out var read)
+                        && read[0].GetString() == origin
+                    )
+                    {
+                        storage[origin] = read[1].GetString()!;
+                        return;
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    // The document is being replaced.
+                }
+
+                await budget.WithinAsync(Task.Delay(10, budget.CancellationToken)).ConfigureAwait(false);
+            }
+        }
+
+        // Gives the document the page shows its origin's session storage, over what its init scripts stored.
+        private static async Task WriteSessionStorageAsync(
+            IPage page,
+            Dictionary<string, string> storage,
+            OperationBudget budget
+        )
+        {
+            if (StorageOrigin(page.Url) is { } origin && storage.TryGetValue(origin, out var entries))
+            {
+                await budget
+                    .WithinAsync(
+                        page.EvaluateAsync(
+                            "json => { sessionStorage.clear(); for (const [key, value] of JSON.parse(json)) sessionStorage.setItem(key, value); }",
+                            entries
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
         /// .NET-only: gives a new page the history of the crashed one it replaces, so back and forward go where the tab's would
         /// (upstream's CDP page keeps its own). Each entry is visited with an empty stand-in document answered by the engine, past
         /// any service worker, so the app gets no request and its documents run no script; the context's init scripts run in each.
         /// An entry loads when a move lands on it. The stand-ins' requests are left out of the tab's network events. An entry added
-        /// by <c>pushState</c> comes back as a document of its own, without its state. It takes at most half of
+        /// by <c>pushState</c> comes back as a document of its own, without its state. Each origin's stand-in gets its
+        /// <paramref name="storage"/> (<see cref="TabSessionStorageAsync"/>). It takes at most half of
         /// <paramref name="budget"/>; a history that does not come back in that time is dropped, so the navigation still recovers
         /// the tab.
         /// </summary>
@@ -104,7 +316,12 @@ public sealed partial class WebEngineAdapter
             "SW003",
             "A rewind step onto an entry that cannot load still moves to it, so there is nothing to handle"
         )]
-        private async Task RestoreHistoryAsync(IPage page, TabHistory history, OperationBudget budget)
+        private async Task RestoreHistoryAsync(
+            IPage page,
+            TabHistory history,
+            Dictionary<string, string> storage,
+            OperationBudget budget
+        )
         {
             static Task StandIn(IRoute route) =>
                 route.FulfillAsync(
@@ -146,6 +363,7 @@ public sealed partial class WebEngineAdapter
                     }
 
                     await AddHistoryEntryAsync(page, url, index, restoring).ConfigureAwait(false);
+                    await WriteSessionStorageAsync(page, storage, restoring).ConfigureAwait(false);
 
                     // A tab the app opened has no about:blank entry: drop the new page's.
                     if (index == 0)
@@ -165,6 +383,7 @@ public sealed partial class WebEngineAdapter
                                 page.GoBackAsync(new PageGoBackOptions { Timeout = restoring.FullPlaywrightTimeout })
                             )
                             .ConfigureAwait(false);
+                        await WriteSessionStorageAsync(page, storage, restoring).ConfigureAwait(false);
                     }
                     catch (PlaywrightException)
                     {
@@ -275,7 +494,7 @@ public sealed partial class WebEngineAdapter
         /// <summary>
         /// .NET-only: Playwright cannot navigate a crashed page again, where upstream's CDP page navigates the same target, so the tab gets
         /// a new page of the same context before a navigation, a reload or a history move. The new page gets the crashed one's history
-        /// (<see cref="RestoreHistoryAsync"/>) and an empty session storage. Returns the URL a reload has to load: the one the tab showed when it crashed, while no navigation has committed since;
+        /// (<see cref="RestoreHistoryAsync"/>) and session storage (<see cref="TabSessionStorageAsync"/>). Returns the URL a reload has to load: the one the tab showed when it crashed, while no navigation has committed since;
         /// else null. The caller then takes a new <see cref="TabTarget"/> for the tab.
         /// </summary>
         private async Task<string?> ReplaceCrashedPageAsync(OperationBudget budget, CancellationToken cancellationToken)
@@ -287,10 +506,10 @@ public sealed partial class WebEngineAdapter
             }
 
             var crashed = tab.Page;
-            var url = tab.CrashedUrl ?? crashed.Url;
             var context = RequireContext();
             var generation = Token();
-            var history = await TabHistoryAsync(crashed, budget).ConfigureAwait(false);
+            var (url, history, storage) = await CrashedTabAsync(crashed, tab.CrashedUrl ?? crashed.Url, budget)
+                .ConfigureAwait(false);
             var page = await CreatePageAsync(context).ConfigureAwait(false);
             var shown = false;
             var replaced = false;
@@ -307,7 +526,7 @@ public sealed partial class WebEngineAdapter
                 );
                 if (history is not null)
                 {
-                    await RestoreHistoryAsync(page, history, budget).ConfigureAwait(false);
+                    await RestoreHistoryAsync(page, history, storage, budget).ConfigureAwait(false);
                 }
 
                 var target = _persistent is null ? null : await TargetIdentityAsync(page).ConfigureAwait(false);

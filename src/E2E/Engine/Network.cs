@@ -283,11 +283,14 @@ internal static partial class Network
     // Pages whose requests are the engine's own, such as the ones that restore a crashed tab's history (.NET-only).
     private static readonly ConditionalWeakTable<IPage, object> s_silenced = new();
 
-    /// <summary>Leaves <paramref name="page"/>'s requests out of the tab's network events until <see cref="Unsilence"/>.</summary>
+    /// <summary>Leaves <paramref name="page"/>'s requests out of the tab's network events, and its navigations out of the app log, until <see cref="Unsilence"/>.</summary>
     public static void Silence(IPage page) => s_silenced.AddOrUpdate(page, new object());
 
     /// <summary>Ends <see cref="Silence"/>.</summary>
     public static void Unsilence(IPage page) => s_silenced.Remove(page);
+
+    /// <summary>Whether <see cref="Silence"/> holds for <paramref name="page"/>.</summary>
+    public static bool Silences(IPage page) => s_silenced.TryGetValue(page, out _);
 
     private static bool Silenced(IRequest request) =>
         PageOf(request) is { } page && s_silenced.TryGetValue(page, out _);
