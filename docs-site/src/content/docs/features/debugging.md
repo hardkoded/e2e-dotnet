@@ -9,7 +9,7 @@ A failed test prints its error and the path to its trace page. Paths sit under t
 
 `trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target, or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the default), `on-first-retry`, `on-all-retries`. A kept attempt writes `trace.md` when its session is released, beside the `attempt-<n>` directories. Open the file; there is no viewer. Add `.e2e/results/` to `.gitignore`.
 
-A retry is its own attempt, and the page tells every attempt the test has had: a test that passed on a retry reads "Passed after 1 failed attempt" with the last failure, and one that failed every attempt says whether they failed alike. The time and verdict come from the attempt that decided the outcome (`Outcome.Verdict`).
+A retry is its own attempt, and the page tells every attempt the test has had: a test that passed on a retry reads "Passed after N failed attempts" with the last failure (a test that failed none of its own attempts reads "Its serial group passed on a retry; this test failed in none of its own attempts."), and one that failed every attempt says whether they failed alike. The time and verdict come from the attempt that decided the outcome (`Outcome.Verdict`).
 
 The page holds, in order:
 
