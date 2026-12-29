@@ -40,7 +40,7 @@ internal static class Doctor
                     null
                 )
             );
-            checks.Add(SigningCheck(deviceId, new ThisMac(call)));
+            checks.Add(SigningCheck(deviceId, new ThisMac(call)) with { OnDevice = deviceId is not null });
             // It tells of a keychain that was not read in time as of one with no team in it.
             call.Check();
             if (deviceId is null)
@@ -60,7 +60,7 @@ internal static class Doctor
                 { } phone
             )
             {
-                checks.AddRange(StateOf(phone, call));
+                checks.AddRange(StateOf(phone, call).Select(check => check with { OnDevice = true }));
             }
             else
             {
@@ -70,7 +70,10 @@ internal static class Doctor
                         DoctorStatus.Fail,
                         $"this Mac knows no iPhone or iPad {deviceId}",
                         "connect it with a cable and trust this Mac"
-                    )
+                    ) with
+                    {
+                        OnDevice = true,
+                    }
                 );
             }
         }
