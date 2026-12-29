@@ -2365,6 +2365,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private readonly ConditionalWeakTable<IPage, ViewportRevision> _viewportRevisions = new();
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan HistoryCommitWait = TimeSpan.FromMilliseconds(250);
+
+        // Upstream's ATTACH_TIMEOUT_MS: the budget the browser's own first tab gets to reach about:blank before a new tab replaces it,
+        // never the test's action timeout, which a short one would otherwise spend here.
+        private const float AttachTimeoutMs = 10_000;
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
@@ -10888,9 +10892,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// attempt, so its own first tab serves as the attempt's first page instead
         /// of a second tab beside it, which a hosted browser's live view would show
         /// behind the test's. The tab is navigated to <c>about:blank</c> first, so its
-        /// document runs the context's init scripts as a new tab's does. Every later
-        /// page is a new tab.
+        /// document runs the context's init scripts as a new tab's does; the navigation
+        /// is bounded by <see cref="AttachTimeoutMs"/>, not the action timeout, and one
+        /// that fails or does not finish opens a new tab instead (upstream's fallback).
+        /// Every later page is a new tab.
         /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A first tab that does not reach about:blank in time leaves its document alone and a new tab serves the attempt, as upstream falls back"
+        )]
         private async Task<IPage> NextPageAsync(IBrowserContext context)
         {
             var first = _firstPage;
@@ -10902,11 +10912,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     is { } initial
             )
             {
-                await initial
-                    .GotoAsync("about:blank", new PageGotoOptions { Timeout = ActionMs })
-                    .ConfigureAwait(false);
-                _pageLogs.Take(initial);
-                return initial;
+                try
+                {
+                    await initial
+                        .GotoAsync("about:blank", new PageGotoOptions { Timeout = AttachTimeoutMs })
+                        .ConfigureAwait(false);
+                    _pageLogs.Take(initial);
+                    return initial;
+                }
+                catch (Exception)
+                {
+                    // The tab stayed on its earlier document: it is left out for good, and a new tab serves the attempt.
+                }
             }
 
             return await CreatePageAsync(context).ConfigureAwait(false);
