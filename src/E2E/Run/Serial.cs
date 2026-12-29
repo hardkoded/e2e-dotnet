@@ -211,10 +211,16 @@ internal static class Serial
     }
 
     /// <summary>
-    /// The skip of a member a failed predecessor kept from running (upstream's <c>predecessorFailed</c>).
+    /// The skip of a member a failed predecessor kept from running (upstream's <c>predecessorFailed</c>). The reason names the failed test,
+    /// whose title is given, in quotes, or says a member failed when none is known.
     /// </summary>
-    public static ReportSkip PredecessorFailed(int memberIndex) =>
-        new("serial-predecessor-failed", $"member {memberIndex} failed in this group attempt");
+    public static ReportSkip PredecessorFailed(string? failedTitle) =>
+        new(
+            "serial-predecessor-failed",
+            failedTitle is null
+                ? "a member failed in this group attempt"
+                : $"\"{failedTitle}\" failed in this group attempt"
+        );
 
     /// <summary>
     /// The status of each member's result once its group is decided (upstream's <c>memberResults</c>). A member carries no attempts of its own: its
@@ -517,7 +523,7 @@ internal static class Serial
                             ),
                         }
                     );
-                    skipRemaining = PredecessorFailedSkip(memberIndex);
+                    skipRemaining = PredecessorFailedSkip(member.Test.Title);
                     continue;
                 }
 
@@ -582,7 +588,7 @@ internal static class Serial
                 // A member that skipped itself decided nothing about the shared state; the rest run on.
                 if (memberAttempt.Status is AttemptStatus.Failed or AttemptStatus.TimedOut)
                 {
-                    skipRemaining = PredecessorFailedSkip(memberIndex);
+                    skipRemaining = PredecessorFailedSkip(member.Test.Title);
                 }
 
                 // Nested scopes close when their last member is done, as for ordinary tests. A failed afterAll discards the suite instance, and
@@ -742,7 +748,12 @@ internal static class Serial
             finishMember(
                 memberIndex == 0
                     ? MemberFailedWith(record, 0, members[0].Test.Id, error, AttemptStatus.Failed)
-                    : SkippedMember(record.Id, memberIndex, members[memberIndex].Test.Id, PredecessorFailedSkip(0))
+                    : SkippedMember(
+                        record.Id,
+                        memberIndex,
+                        members[memberIndex].Test.Id,
+                        PredecessorFailedSkip(members[0].Test.Title)
+                    )
             );
         }
     }
@@ -773,9 +784,9 @@ internal static class Serial
             host.InterruptReason
         );
 
-    private static SkipInfo PredecessorFailedSkip(int memberIndex)
+    private static SkipInfo PredecessorFailedSkip(string? failedTitle)
     {
-        var skip = PredecessorFailed(memberIndex);
+        var skip = PredecessorFailed(failedTitle);
         return new SkipInfo(skip.Cause, skip.Reason);
     }
 

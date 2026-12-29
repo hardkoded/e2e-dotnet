@@ -55,6 +55,7 @@ public sealed class SerialSessionTests : IDisposable
         Assert.DoesNotContain("screen.navigate", members[1]!["steps"]!.AsArray().Select(step => (string?)step!["api"]));
         Assert.Contains("the serial group fails here", (string?)members[2]!["error"]!["message"]);
         Assert.Equal("serial-predecessor-failed", (string?)members[3]!["skip"]!["cause"]);
+        Assert.Contains("C_fails\" failed in this group attempt", (string?)members[3]!["skip"]!["reason"]);
         Assert.Equal("failed", (string?)results["C_fails"]["status"]);
         Assert.Equal("skipped", (string?)results["D_is_skipped_after_the_failure"]["status"]);
     }
