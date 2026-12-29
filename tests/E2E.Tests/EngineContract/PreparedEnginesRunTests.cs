@@ -19,21 +19,26 @@ public sealed class PreparedEnginesRunTests
     {
         var engine = new PreparingEngine();
 
-        await RunTwoTestsAsync(engine, env: null);
+        await RunTwoTestsAsync(null, engine.Engine, env: null);
 
         Assert.Equal(2, engine.StartCount);
         Assert.Equal(1, engine.Prepares);
         Assert.Equal(1, engine.Finishes);
     }
 
+    /// <summary>Only <see cref="IPreparableEngine"/> hands its workers an environment from prepare (v2 hands them worker data), so this one goes with it (#3735).</summary>
     [Fact]
     public async Task Starts_the_workers_with_the_prepared_environment_under_the_run_environment()
     {
-        var engine = new PreparingEngine();
+        var engine = new EnvironmentPreparingEngine();
         engine.PreparedEnv["DEVICE_ID"] = "device-1";
         engine.PreparedEnv["SHARED"] = "prepared";
 
-        await RunTwoTestsAsync(engine, new Dictionary<string, string?> { ["SHARED"] = "run", ["RUN_ONLY"] = "run" });
+        await RunTwoTestsAsync(
+            E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+            null,
+            new Dictionary<string, string?> { ["SHARED"] = "run", ["RUN_ONLY"] = "run" }
+        );
 
         Assert.Equal(2, engine.StartEnvs.Count);
         foreach (var env in engine.StartEnvs)
@@ -60,9 +65,9 @@ public sealed class PreparedEnginesRunTests
 
         // A test framework's run prepares when a session first needs the engine, so the next test asks again.
         await Assert.ThrowsAsync<EngineException>(() =>
-            prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None)
+            prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None)
         );
-        Assert.NotNull(await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None));
+        Assert.NotNull(await prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None));
         await prepared.FinishAsync(
             new FinishScope
             {
@@ -93,7 +98,7 @@ public sealed class PreparedEnginesRunTests
             Env = PreparedEngines.ProcessEnvironment(),
             Notice = (_, _, _) => { },
         };
-        await HostRun.Prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
+        await HostRun.Prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None);
 
         await HostRun.FinishPreparedAsync();
         await HostRun.FinishPreparedAsync();
@@ -117,11 +122,11 @@ public sealed class PreparedEnginesRunTests
         var prepared = new PreparedEngines();
         using var starter = new CancellationTokenSource();
 
-        var starting = prepared.PrepareAsync(engine, "web", 1, scope, starter.Token, shared: true);
+        var starting = prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, starter.Token, shared: true);
         await starter.CancelAsync();
         await Assert.ThrowsAnyAsync<Exception>(() => starting);
 
-        var second = prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None, shared: true);
+        var second = prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None, shared: true);
         gate.SetResult();
         Assert.NotNull(await second);
         Assert.False(engine.HookSawCancel);
@@ -152,7 +157,8 @@ public sealed class PreparedEnginesRunTests
             Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
-        await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
+        await prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None);
+        await StartWorkerAsync(prepared, engine, scope, TimeSpan.FromSeconds(5));
 
         await prepared.FinishAsync(
             new FinishScope
@@ -181,7 +187,8 @@ public sealed class PreparedEnginesRunTests
             Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
-        await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
+        await prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None);
+        await StartWorkerAsync(prepared, engine, scope, TimeSpan.FromSeconds(5));
         var failures = new List<Exception>();
 
         await prepared.FinishAsync(
@@ -212,7 +219,8 @@ public sealed class PreparedEnginesRunTests
             Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
-        await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
+        await prepared.PrepareAsync(engine.Engine, "web", 1, scope, null, CancellationToken.None);
+        await StartWorkerAsync(prepared, engine, scope, TimeSpan.FromSeconds(2));
         var failures = new List<Exception>();
 
         await prepared.FinishAsync(
@@ -231,7 +239,30 @@ public sealed class PreparedEnginesRunTests
         Assert.Equal("CLEANUP_TIMEOUT", failure.Code);
     }
 
-    private static async Task RunTwoTestsAsync(IEngine engine, IReadOnlyDictionary<string, string?>? env)
+    /// <summary>Starts the target's worker, as a run's first attempt does: only a started worker has one to dispose.</summary>
+    private static Task StartWorkerAsync(
+        PreparedEngines prepared,
+        PreparingEngine engine,
+        PrepareScope scope,
+        TimeSpan cleanupTimeout
+    ) =>
+        prepared.StartWorkerOnceAsync(
+            engine.Engine,
+            "web",
+            scope,
+            scope.Env,
+            app: null,
+            workerData: null,
+            launchTimeout: TimeSpan.FromSeconds(30),
+            cleanupTimeout,
+            CancellationToken.None
+        );
+
+    private static async Task RunTwoTestsAsync(
+        EngineHandle? handle,
+        Engine<object>? definition,
+        IReadOnlyDictionary<string, string?>? env
+    )
     {
         var project = Path.Combine(Path.GetTempPath(), "e2e-prepared-engines", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(project);
@@ -248,7 +279,8 @@ public sealed class PreparedEnginesRunTests
                             new InMemoryTest("second", _ => Task.CompletedTask),
                         ]
                     ),
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    EngineHandle = handle,
+                    EngineDefinition = definition,
                     Env = env,
                     // A CI run retries a failed test by default; the counts here are for one attempt each.
                     RawConfig = """{ "retries": 0 }""",
@@ -262,14 +294,11 @@ public sealed class PreparedEnginesRunTests
     }
 
     /// <summary>
-    /// A preparable engine that counts its hooks and records the environment each start is given. Its session never starts: a start throws, so the
-    /// test attempt fails at its launch, and the counts are the whole observation.
+    /// A preparable engine that counts its hooks. Its handle never opens: an open throws, so the test attempt fails at its launch, and the
+    /// counts are the whole observation.
     /// </summary>
-    internal sealed class PreparingEngine : IPreparableEngine, IDisposableEngine
+    internal sealed class PreparingEngine
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
-        private readonly List<IReadOnlyDictionary<string, string?>?> _startEnvs = [];
         private int _prepares;
         private int _finishes;
         private int _starts;
@@ -289,14 +318,99 @@ public sealed class PreparedEnginesRunTests
         /// <summary>Whether the dispose was granted a reuse signal.</summary>
         public bool DisposeGranted { get; private set; }
 
-        /// <summary>What prepare leaves for the workers.</summary>
-        public Dictionary<string, string> PreparedEnv { get; } = new(StringComparer.Ordinal);
-
         public int Prepares => Volatile.Read(ref _prepares);
 
         public int Finishes => Volatile.Read(ref _finishes);
 
+        /// <summary>How many handles the attempts asked for.</summary>
         public int StartCount => Volatile.Read(ref _starts);
+
+        /// <summary>When set, the worker's dispose throws it.</summary>
+        public Exception? DisposeFailure { get; init; }
+
+        /// <summary>When set, the worker's dispose never answers on its own: only its token ends it.</summary>
+        public bool DisposeHangs { get; init; }
+
+        /// <summary>One engine for the whole test: core prepares and finishes it by identity.</summary>
+        public Engine<object> Engine =>
+            field ??= new Engine<object>
+            {
+                Name = "web",
+                Version = "1.0",
+                Platform = "web",
+                AppIdentity = (_, _) => "test-app",
+                Prepare = PrepareAsync,
+                Start = _ =>
+                    Task.FromResult(
+                        new EngineWorker
+                        {
+                            Open = _ =>
+                            {
+                                Interlocked.Increment(ref _starts);
+                                throw new EngineException("ENGINE_FAILURE", "the test engine opens no handle");
+                            },
+                            Dispose = DisposeAsync,
+                        }
+                    ),
+            };
+
+        private Task<EnginePrepareResult<object>> PrepareAsync(EnginePrepareOptions options)
+        {
+            var call = Interlocked.Increment(ref _prepares);
+            Order.Enqueue("prepare");
+            if (call <= FailPrepares)
+            {
+                throw new EngineException("ENGINE_FAILURE", "prepare refused on purpose");
+            }
+
+            return AfterGateAsync(options.Signal);
+        }
+
+        private async Task<EnginePrepareResult<object>> AfterGateAsync(CancellationToken cancellationToken)
+        {
+            if (Gate is not null)
+            {
+                await Gate.ConfigureAwait(false);
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                HookSawCancel = true;
+            }
+
+            return new EnginePrepareResult<object>
+            {
+                Dispose = _ =>
+                {
+                    Interlocked.Increment(ref _finishes);
+                    Order.Enqueue("finish");
+                    return Task.CompletedTask;
+                },
+            };
+        }
+
+        private Task DisposeAsync(EngineDisposeOptions options)
+        {
+            Order.Enqueue("dispose");
+            DisposeGranted = options.ReuseSignal is not null;
+            if (DisposeFailure is not null)
+            {
+                return Task.FromException(DisposeFailure);
+            }
+
+            return DisposeHangs ? Task.Delay(Timeout.Infinite, options.Signal) : Task.CompletedTask;
+        }
+    }
+
+    /// <summary>An <see cref="IPreparableEngine"/> that records the environment each start is given. Its session never starts.</summary>
+    private sealed class EnvironmentPreparingEngine : IPreparableEngine
+    {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
+        private readonly List<IReadOnlyDictionary<string, string?>?> _startEnvs = [];
+
+        /// <summary>What prepare leaves for the workers.</summary>
+        public Dictionary<string, string> PreparedEnv { get; } = new(StringComparer.Ordinal);
 
         public List<IReadOnlyDictionary<string, string?>?> StartEnvs
         {
@@ -315,57 +429,10 @@ public sealed class PreparedEnginesRunTests
 
         public EngineCapabilities Capabilities => EngineCapabilities.None;
 
-        public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
-        {
-            var call = Interlocked.Increment(ref _prepares);
-            Order.Enqueue("prepare");
-            if (call <= FailPrepares)
-            {
-                throw new EngineException("ENGINE_FAILURE", "prepare refused on purpose");
-            }
+        public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken) =>
+            Task.FromResult(new EnginePrepareResult { Env = PreparedEnv });
 
-            return AfterGateAsync(cancellationToken);
-        }
-
-        private async Task<EnginePrepareResult> AfterGateAsync(CancellationToken cancellationToken)
-        {
-            if (Gate is not null)
-            {
-                await Gate.ConfigureAwait(false);
-            }
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                HookSawCancel = true;
-            }
-
-            return new EnginePrepareResult { Env = PreparedEnv };
-        }
-
-        public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref _finishes);
-            Order.Enqueue("finish");
-            return Task.CompletedTask;
-        }
-
-        /// <summary>When set, the dispose throws it.</summary>
-        public Exception? DisposeFailure { get; init; }
-
-        /// <summary>When set, the dispose never answers on its own: only its token ends it.</summary>
-        public bool DisposeHangs { get; init; }
-
-        public Task DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken)
-        {
-            Order.Enqueue("dispose");
-            DisposeGranted = context.ReuseSignal is not null;
-            if (DisposeFailure is not null)
-            {
-                return Task.FromException(DisposeFailure);
-            }
-
-            return DisposeHangs ? Task.Delay(Timeout.Infinite, cancellationToken) : Task.CompletedTask;
-        }
+        public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
         {
@@ -374,7 +441,6 @@ public sealed class PreparedEnginesRunTests
                 _startEnvs.Add(options.Env);
             }
 
-            Interlocked.Increment(ref _starts);
             throw new EngineException("ENGINE_FAILURE", "the test engine starts no session");
         }
     }

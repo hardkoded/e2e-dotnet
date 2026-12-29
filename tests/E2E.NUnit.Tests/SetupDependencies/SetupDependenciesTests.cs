@@ -21,7 +21,7 @@ public sealed class SetupDependenciesTests
     public void Reset()
     {
         SessionRun.Cleanup();
-        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()));
+        SessionFixtureBase.Spy = new StateSpyEngine();
         DependencySetupFixture.Runs = 0;
         BrokenSetupFixture.Runs = 0;
         AConsumerFixture.Seen = null;

@@ -24,8 +24,9 @@ public sealed class PollOptions
     public TimeSpan? Interval { get; init; }
 
     /// <summary>
-    /// Pauses between reads. The default is 100, 250, 500 and 1000 milliseconds, and the last pause repeats. Each is a positive whole number of
-    /// milliseconds, and the list is not empty (<c>INVALID_CONFIG</c> otherwise).
+    /// Pauses between reads. The default is the config's <c>expect.poll.intervals</c> in a test or suite hook, else 100, 250, 500 and 1000
+    /// milliseconds, and the last pause repeats. Each is a positive whole number of milliseconds, and the list is not empty
+    /// (<c>INVALID_CONFIG</c> otherwise).
     /// </summary>
     public IReadOnlyList<TimeSpan>? Intervals { get; init; }
 
@@ -315,10 +316,17 @@ public sealed class PollExpectation<T>
             ? attempt.AssertionTimeout
             : TestTimeout.CurrentSuiteHook()?.AssertionTimeout;
 
+    /// <summary>The config default for the pauses of the attempt or suite hook the poll runs in (upstream's <c>context?.pollIntervals</c>).</summary>
+    private static IReadOnlyList<TimeSpan>? PollIntervals() =>
+        Attempts.CurrentAttempt() is { } attempt
+            ? attempt.PollIntervals
+            : TestTimeout.CurrentSuiteHook()?.PollIntervals;
+
     private static IReadOnlyList<TimeSpan> Intervals(PollOptions options)
     {
 #pragma warning disable CS0618 // The deprecated alias of Intervals.
-        return options.Intervals ?? (options.Interval is { } interval ? [interval] : ExpectRetry.DefaultIntervals);
+        return options.Intervals
+            ?? (options.Interval is { } interval ? [interval] : PollIntervals() ?? ExpectRetry.DefaultIntervals);
 #pragma warning restore CS0618
     }
 

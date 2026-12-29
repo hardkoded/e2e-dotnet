@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Reflection;
 using E2E.Engine;
 
 namespace E2E.XUnit.V3.Tests.EngineContract;
@@ -11,10 +10,8 @@ namespace E2E.XUnit.V3.Tests.EngineContract;
 /// The stand-in for upstream's <c>createFakeEngine({ state })</c>: the web engine, with the state hooks recorded and, when asked, hidden
 /// or failing. The engine runs for real, so a saved state is a real browser state.
 /// </summary>
-internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool failRestore = false) : IEngine
+internal sealed class StateSpyEngine(bool state = true, bool failRestore = false)
 {
-    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
-
     public List<EngineStorageData> Captured { get; } = [];
 
     public List<EngineStorageData> Restored { get; } = [];
@@ -23,79 +20,54 @@ internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool fail
 
     public int Ended;
 
-    public string Name => inner.Name;
+    /// <summary>The web engine with its handles spied on. One instance, since core keys what it prepared on the engine.</summary>
+    public Engine<WebResource> Engine => field ??= Spy(WebEngine.Create(new WebEngineOptions()));
 
-    public string Platform => inner.Platform;
-
-    public string Version => inner.Version;
-
-    public string? FixtureName => ((IEngine)inner).FixtureName;
-
-    public EngineCapabilities Capabilities =>
-        state ? inner.Capabilities | EngineCapabilities.State : inner.Capabilities & ~EngineCapabilities.State;
-
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        var session = await inner.StartAsync(options, cancellationToken).ConfigureAwait(false);
-        Interlocked.Increment(ref Started);
-        var proxy = DispatchProxy.Create<IBrowserSession, Spy>();
-        ((Spy)(object)proxy).Setup(session, this, failRestore);
-        return proxy;
-    }
-
-    public class Spy : DispatchProxy
-    {
-        private IEngineSession _session = null!;
-        private StateSpyEngine _engine = null!;
-        private bool _failRestore;
-
-        public void Setup(IEngineSession session, StateSpyEngine engine, bool failRestore)
+    private Engine<WebResource> Spy(Engine<WebResource> inner) =>
+        inner with
         {
-            _session = session;
-            _engine = engine;
-            _failRestore = failRestore;
-        }
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            ArgumentNullException.ThrowIfNull(targetMethod);
-            if (targetMethod.Name == nameof(IEngineSession.RestoreStateAsync))
+            Start = async options =>
             {
-                var restoring = (EngineStorageData)args![0]!;
-                _engine.Restored.Add(restoring);
-                if (_failRestore)
+                var worker = await inner.Start!(options).ConfigureAwait(false);
+                return new EngineWorker
                 {
-                    return Task.FromException(new EngineException("ENGINE_FAILURE", "cannot seed storage"));
-                }
-            }
+                    Open = async open =>
+                    {
+                        var handle = await worker.Open(open).ConfigureAwait(false);
+                        Interlocked.Increment(ref Started);
+                        return Spy(handle);
+                    },
+                    Dispose = worker.Dispose,
+                };
+            },
+        };
 
-            if (targetMethod.Name == nameof(IEngineSession.DisposeAsync))
-            {
-                Interlocked.Increment(ref _engine.Ended);
-            }
-
-            try
-            {
-                var result = targetMethod.Invoke(_session, args);
-                if (targetMethod.Name == nameof(IEngineSession.CaptureStateAsync))
-                {
-                    return Capture((Task<EngineStorageData>)result!);
-                }
-
-                return result;
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
-            }
-        }
-
-        private async Task<EngineStorageData> Capture(Task<EngineStorageData> task)
+    private EngineSessionHandle Spy(EngineSessionHandle handle) =>
+        handle with
         {
-            var captured = await task.ConfigureAwait(false);
-            _engine.Captured.Add(captured);
-            return captured;
-        }
-    }
+            Storage = state ? Spy(handle.Storage!) : null,
+            Dispose = options =>
+            {
+                Interlocked.Increment(ref Ended);
+                return handle.Dispose!(options);
+            },
+        };
+
+    private EngineStorage Spy(EngineStorage storage) =>
+        new()
+        {
+            Get = async call =>
+            {
+                var captured = await storage.Get!(call).ConfigureAwait(false);
+                Captured.Add(captured);
+                return captured;
+            },
+            Set = (restoring, call) =>
+            {
+                Restored.Add(restoring);
+                return failRestore
+                    ? Task.FromException(new EngineException("ENGINE_FAILURE", "cannot seed storage"))
+                    : storage.Set!(restoring, call);
+            },
+        };
 }

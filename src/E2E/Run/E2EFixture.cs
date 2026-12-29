@@ -194,7 +194,7 @@ public abstract class E2EFixture
                 ToolFactories = factories,
             },
         };
-        return HostTestFilters.Resolve(Config, [], agents, DeclaredTarget);
+        return HostTestFilters.Resolve(HostedConfig, [], agents, DeclaredTarget);
     }
 
     /// <summary><c>agents.default.system</c>: text appended to the act rules.</summary>

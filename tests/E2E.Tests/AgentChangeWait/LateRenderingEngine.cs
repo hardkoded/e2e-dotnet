@@ -20,10 +20,8 @@ internal sealed record Field(
 /// replay can verify its end anchor. The editor reports <c>Expanded</c> and <c>Readonly</c> only when the field says so, which
 /// <see cref="DocumentEngine"/> cannot do.
 /// </summary>
-internal sealed class LateRenderingEngine : IEngine
+internal sealed class LateRenderingEngine
 {
-    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
     /// <summary>How long after an action the fake app renders its effect: well inside the change wait, well past a held-still look.</summary>
     public static readonly TimeSpan RenderDelay = TimeSpan.FromMilliseconds(400);
 
@@ -79,16 +77,33 @@ internal sealed class LateRenderingEngine : IEngine
         }
     }
 
-    public string Platform => "custom";
+    /// <summary>The engine whose handle drives this app.</summary>
+    public Engine<object> Engine => TestEngines.Of("fake", Open, "custom");
 
-    public string Version => "1";
-
-    public string Name => "fake";
-
-    public EngineCapabilities Capabilities => EngineCapabilities.Observation | EngineCapabilities.Actions;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(this));
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
+            Locate = (expression, _) =>
+                Task.FromResult<IReadOnlyList<SemanticNode>>([
+                    .. E2E.LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden),
+                ]),
+            Perform = (reference, action, _) =>
+            {
+                Perform(reference.Id, action);
+                return Task.CompletedTask;
+            },
+            Actions = new EngineActions
+            {
+                Kinds =
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+        };
 
     private static long Now => Environment.TickCount64;
 
@@ -116,11 +131,11 @@ internal sealed class LateRenderingEngine : IEngine
         }
     }
 
-    private void Perform(SemanticNode node, LocatorAction action)
+    private void Perform(string nodeId, LocatorAction action)
     {
         lock (_gate)
         {
-            if (_firstEndedAt is { } ended && node.Ref.Id == "save" && action is LocatorAction.Tap)
+            if (_firstEndedAt is { } ended && nodeId == "save" && action is LocatorAction.Tap)
             {
                 _followUpDelayMs = Now - ended;
                 _savedBeforeFollowUp = _savedObserved;
@@ -135,39 +150,6 @@ internal sealed class LateRenderingEngine : IEngine
 
             _firstEndedAt = Now;
         }
-    }
-
-    private sealed class Session(LateRenderingEngine owner) : IEngineSession
-    {
-        public string Route => EditorRoute;
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken).ConfigureAwait(false),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(owner.Observe());
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
-            owner.Perform(node, action);
-            return Task.CompletedTask;
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) =>
-            PerformAsync(owner._editor, new LocatorAction.Press(key), cancellationToken);
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
 

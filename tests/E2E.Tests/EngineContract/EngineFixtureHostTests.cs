@@ -7,9 +7,9 @@ using E2E.Engine;
 namespace E2E.Tests.EngineContract;
 
 /// <summary>
-/// .NET-only: upstream's engine hands its fixture factories an <c>EngineFixtureContext</c> (<c>engine-contract.test.ts</c> has the
-/// engine-contributed fixture tests, which the port does not run). The port's <see cref="IEngineFixtureHost"/> hands a session the
-/// context, with the <c>locator</c> member only, once the attempt's screen exists.
+/// .NET-only: upstream's engine hands its fixture factories a screen (<c>engine-contract.test.ts</c> has the engine-contributed fixture
+/// tests, which the port does not run). A handle's <see cref="EngineSessionHandle.Extend"/> is given the attempt's screen, which an
+/// engine mints its own locators on.
 /// </summary>
 public sealed class EngineFixtureHostTests
 {
@@ -20,90 +20,59 @@ public sealed class EngineFixtureHostTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Definition = engine.Engine,
                 BaseUrl = "https://billing.test",
                 TestTitle = "fixture host",
             }
         );
         await session.Screen.NavigateAsync("/settings/billing");
-        var context = Assert.IsType<EngineFixtureContext>(engine.Context);
-        var locator = context.Locator(
+        var screen = session.App.Members<Hosted>().Screen;
+        var locator = EngineExtend.CustomLocator(
+            screen,
             LocatorExpression.ForRole("heading", TextMatch.FromString("Billing"), new RoleOptions())
         );
         Assert.Equal(1, await locator.CountAsync());
-        Assert.Throws<ArgumentNullException>(() => context.Locator(null!));
+        Assert.Throws<ArgumentNullException>(() =>
+        {
+            _ = EngineExtend.CustomLocator(screen, null!);
+        });
     }
 
-    /// <summary>A simple engine whose session hosts a fixture and keeps the context it was given.</summary>
-    private sealed class HostingEngine : IEngine
+    private sealed record Hosted(Screen Screen);
+
+    /// <summary>A simple engine whose handle contributes the screen its <c>extend</c> was given.</summary>
+    private sealed class HostingEngine
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+        private string _route = "/";
 
-        public EngineFixtureContext? Context { get; private set; }
+        public Engine<object> Engine => TestEngines.Of("document", Open, "document", "1.0.0");
 
-        public string Platform => "document";
-
-        public string? FixtureName => "hosted";
-
-        public string Version => "1.0.0";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation
-            | EngineCapabilities.Actions
-            | EngineCapabilities.Location
-            | EngineCapabilities.Keyboard
-            | EngineCapabilities.Scroll
-            | EngineCapabilities.History;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(new Session(this));
-
-        private sealed class Session(HostingEngine engine) : IEngineSession, IEngineFixtureHost
-        {
-            private string _route = "/";
-
-            public string Route => _route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken)
+        private Observation Observe() =>
+            new()
             {
-                _route = url.StartsWith('/') ? url : new Uri(url).AbsolutePath;
-                return Task.CompletedTask;
-            }
+                Route = _route,
+                Location = _route,
+                Roots =
+                    _route == "/settings/billing"
+                        ? [new SemanticNode(new NodeRef("e1", ""), "heading", "Billing")]
+                        : [],
+            };
 
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                Task.FromResult(
-                    new Observation
-                    {
-                        Route = _route,
-                        Location = _route,
-                        Roots =
-                            _route == "/settings/billing"
-                                ? [new SemanticNode(new NodeRef("e1", ""), "heading", "Billing")]
-                                : [],
-                    }
-                );
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken).ConfigureAwait(false),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                Task.CompletedTask;
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public void CreateFixtures(EngineFixtureContext context) => engine.Context = context;
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
+        private EngineSessionHandle Open() =>
+            new()
+            {
+                Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
+                Locate = (expression, _) =>
+                    Task.FromResult<IReadOnlyList<SemanticNode>>([
+                        .. LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden),
+                    ]),
+                Navigate = (navigate, _) =>
+                {
+                    var url = navigate.Url;
+                    _route = url.StartsWith('/') ? url : new Uri(url).AbsolutePath;
+                    return Task.CompletedTask;
+                },
+                Extend = (_, screen) => new EngineExtension { App = new Hosted(screen) },
+            };
     }
 }

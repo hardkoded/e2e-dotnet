@@ -31,11 +31,8 @@ public sealed class WaitsPastItsTimeoutFixture : E2ETest
 
     protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(5);
 
-    protected override IEngine CreateEngine() =>
-        new HungLocateEngine(new E2E.Engine.WebEngineAdapter(), (List<TimeSpan>)AppContext.GetData(BudgetsKey)!)
-        {
-            NeverAnswers = true,
-        };
+    protected override IEngineDefinition CreateEngineDefinition() =>
+        new HungLocateEngine((List<TimeSpan>)AppContext.GetData(BudgetsKey)!) { NeverAnswers = true }.Engine;
 
     [Test]
     public async Task Waits_past_its_timeout()

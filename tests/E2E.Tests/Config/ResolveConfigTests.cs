@@ -523,6 +523,24 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Takes_the_expect_poll_intervals_from_expect_poll_alone_and_digests_them()
+    {
+        static int[] PollIntervals(string json) =>
+            [.. E2EConfig.Parse(json, Root, Env()).PollIntervals.Select(pause => (int)pause.TotalMilliseconds)];
+
+        var polled = E2EConfig.Parse("""{ "expect": { "poll": { "intervals": [100] } } }""", Root, Env());
+        Assert.Equal([100], polled.PollIntervals.Select(pause => (int)pause.TotalMilliseconds));
+        Assert.Equal([100, 250, 500, 1000], polled.ToPass.Intervals!.Select(pause => (int)pause.TotalMilliseconds));
+        Assert.Equal([100, 250, 500, 1000], PollIntervals("""{ "expect": { "toPass": { "intervals": [5] } } }"""));
+        Assert.Equal([100, 250, 500, 1000], PollIntervals("""{ "expect": { "poll": {} } }"""));
+        Assert.NotEqual(Digest("{}"), Digest("""{ "expect": { "poll": { "intervals": [100] } } }"""));
+        Assert.NotEqual(
+            Digest("""{ "expect": { "poll": { "intervals": [100] } } }"""),
+            Digest("""{ "expect": { "poll": { "intervals": [200] } } }""")
+        );
+    }
+
+    [Fact]
     public void Replaces_actionTimeout_and_assertionTimeout_with_the_flags_bounded_by_what_a_timer_can_wait_the_config_value_still_checked()
     {
         static E2EConfig ResolveWith(string json, CliOverrides cli) => E2EConfig.Parse(json, Root, Env(), cli);
@@ -621,6 +639,19 @@ public sealed class ResolveConfigTests
         """{ "expect": { "toPass": { "intervals": [0] } } }""",
         "expect.toPass.intervals[0] must be a positive safe integer of milliseconds, got 0"
     )]
+    [InlineData("""{ "expect": { "poll": 100 } }""", "expect.poll must be an object, got 100")]
+    [InlineData(
+        """{ "expect": { "poll": { "interval": 100 } } }""",
+        "expect.poll has unknown key \"interval\"; did you mean \"intervals\"?"
+    )]
+    [InlineData(
+        """{ "expect": { "poll": { "intervals": [] } } }""",
+        "expect.poll.intervals must be a non-empty array of milliseconds"
+    )]
+    [InlineData(
+        """{ "expect": { "poll": { "intervals": [10, 0] } } }""",
+        "expect.poll.intervals[1] must be a positive safe integer of milliseconds, got 0"
+    )]
     public void Refuses_expect_defaults(string json, string message)
     {
         var error = Assert.Throws<ConfigurationException>(() => E2EConfig.Parse(json, Root, Env()));
@@ -636,7 +667,7 @@ public sealed class ResolveConfigTests
     )]
     [InlineData(
         """{ "expect": { "assertionTimeout": 250 } }""",
-        "expect has unknown key \"assertionTimeout\"; expected one of timeout, toPass, toHaveScreenshot"
+        "expect has unknown key \"assertionTimeout\"; expected one of timeout, toPass, poll, toHaveScreenshot"
     )]
     public void Refuses_invalid_expect_config(string json, string message)
     {

@@ -271,8 +271,9 @@ as a device. It records and replays like `drag_at`: the start is placed inside
 the node under it and the path is kept from there, so a replay needs no model
 call. `OnAction` reports it as a `SwipeAtActionEvent` with `From` and `To`. The
 device tool pack (`MobileTools.Create`) has `open_app` and `alert`, and no swipe tool; `TvTools` adds `tv_remote` and
-`FoldTools` adds `fold`. The loop guards against stuck steps
-(docs/reference/agent.mdx, "Pixels and loop guards").
+`FoldTools` adds `fold`. The loop guards against stuck steps: a goal that
+repeats one action ("add seven items") passes while each call gets a new
+result, up to 12 in a row (docs/reference/agent.mdx, "Pixels and loop guards").
 
 ## Budgets and cost
 

@@ -80,19 +80,18 @@ internal sealed class DeferredTeardownCommand(TestCommand inner) : DelegatingTes
     public override TestResult Execute(TestExecutionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!SessionHandover.IsActive)
-        {
-            return innerCommand.Execute(context);
-        }
-
         var fixture = context.TestObject ?? context.CurrentTest.Fixture;
         if (fixture is not E2ETest)
         {
             return innerCommand.Execute(context);
         }
 
-        // Find the user levels' teardown items (everything but E2ETest's own [TearDown]) and replace their AfterTest with a no-op.
+        var active = SessionHandover.IsActive;
+
+        // Find the user levels' teardown items (everything but E2ETest's own [TearDown]). A host keeps the session open, so its teardown is
+        // replaced with a no-op and run at close; otherwise each level runs in a poll scope of its own, as upstream's runHook does.
         var deferred = new List<(TestCommand Command, SetUpTearDownItem Item, object? Value)>();
+        var wrapped = new List<(TestCommand Command, object? Value)>();
         for (
             TestCommand? command = innerCommand;
             command is not null;
@@ -118,8 +117,55 @@ internal sealed class DeferredTeardownCommand(TestCommand inner) : DelegatingTes
                 continue;
             }
 
-            deferred.Add((command, item, after));
-            AfterTest.SetValue(command, NoTeardown);
+            if (active)
+            {
+                deferred.Add((command, item, after));
+                AfterTest.SetValue(command, NoTeardown);
+            }
+            else
+            {
+                wrapped.Add((command, after));
+                AfterTest.SetValue(
+                    command,
+                    new Action<TestExecutionContext>(teardownContext =>
+                    {
+                        var polls = new PollScope("the afterEach hook");
+                        try
+                        {
+                            PollScopes.RunInPollScope(polls, () =>
+                            {
+                                item.RunTearDown(teardownContext);
+                                return 0;
+                            });
+                        }
+                        catch
+                        {
+                            _ = polls.Close();
+                            throw;
+                        }
+
+                        if (polls.Close() is { } notAwaited)
+                        {
+                            throw notAwaited;
+                        }
+                    })
+                );
+            }
+        }
+
+        if (!active)
+        {
+            try
+            {
+                return innerCommand.Execute(context);
+            }
+            finally
+            {
+                foreach (var (command, value) in wrapped)
+                {
+                    AfterTest.SetValue(command, value);
+                }
+            }
         }
 
         // Executed inner to outer: the levels derived to base, each level's methods in NUnit's reverse order.

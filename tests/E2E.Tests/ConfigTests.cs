@@ -149,6 +149,7 @@ public sealed class ConfigTests
         Assert.Equal(TimeSpan.FromSeconds(5), config.AssertionTimeout);
         Assert.Equal(TimeSpan.Zero, config.ToPass.Timeout);
         Assert.Equal([100, 250, 500, 1000], config.ToPass.Intervals!.Select(pause => (int)pause.TotalMilliseconds));
+        Assert.Equal([100, 250, 500, 1000], config.PollIntervals.Select(pause => (int)pause.TotalMilliseconds));
         Assert.Equal(TimeSpan.FromSeconds(30), config.CleanupTimeout);
         Assert.Equal(0, config.Retries);
         Assert.Null(config.Agent.CreateModel());
@@ -477,9 +478,7 @@ public sealed class ConfigTests
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new E2E.Tests.EngineContract.RunnerEngineContractTests.HangingEngine()
-                    ),
+                    Definition = new E2E.Tests.EngineContract.RunnerEngineContractTests.HangingEngine().Engine,
                     TestTitle = "base url",
                     BaseUrl = "http://example.test",
                 }
