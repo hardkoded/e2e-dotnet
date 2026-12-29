@@ -50,6 +50,16 @@ public sealed class SetupDependenciesTests
     }
 
     [Test]
+    public void A_test_that_restores_a_session_runs_the_setup_test_of_a_generic_class()
+    {
+        var results = NestedSessionRun.Run(nameof(GenericConsumerFixture.Consumes_the_generic_session));
+
+        var result = results[nameof(GenericConsumerFixture.Consumes_the_generic_session)];
+        Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Passed), result.Message);
+        Assert.That(GenericConsumerFixture.Seen, Is.EqualTo(nameof(Int32)));
+    }
+
+    [Test]
     public void The_setup_test_does_not_run_again_when_the_run_reaches_it()
     {
         var results = NestedSessionRun.Run(

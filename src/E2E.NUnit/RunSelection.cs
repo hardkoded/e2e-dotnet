@@ -132,7 +132,7 @@ internal static class RunSelection
             ? reason
             : null;
 
-    private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
+    private static string KeyOf(Type fixture, string method) => E2EFixture.TestFileOf(fixture) + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that NUnit runs, a parameterized one once.</summary>
     public static IReadOnlyList<DiscoveredTest> Discover(Assembly assembly) =>
@@ -198,6 +198,10 @@ internal static class RunSelection
 
         return found;
     }
+
+    /// <summary>The type NUnit closes the generic class <paramref name="definition"/> with for a fixture it builds with no arguments.</summary>
+    public static Type? CloseGeneric(Type definition) =>
+        ConstructionsOf(definition).FirstOrDefault(each => each.Arguments.Length == 0)?.Fixture;
 
     // Each fixture NUnit builds of the class, from [TestFixture(...)] and [TestFixtureSource], which NUnit's own builders read, so a
     // generic class comes closed; an ignored or explicit one runs no test here. No test case is built, so no [TestCaseSource] runs again.

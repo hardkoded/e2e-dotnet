@@ -31,6 +31,7 @@ internal static class SetupDependencies
         AttemptSessions plan,
         string name,
         Type dependent,
+        Func<Type, Type?> close,
         Func<E2EFixture, MethodInfo, CancellationToken, Task> run,
         CancellationToken cancellationToken
     )
@@ -48,7 +49,7 @@ internal static class SetupDependencies
 
         var key = plan.Identity.TargetId + "\0" + name;
         var lazy = Runs.GetOrAdd(key, _ => new Lazy<Task<bool>>(
-            () => RunAsync(setup, run),
+            () => RunAsync(setup, close, run),
             LazyThreadSafetyMode.ExecutionAndPublication
         ));
         // A caller that is cancelled stops waiting; the run goes on for the others.
@@ -118,9 +119,21 @@ internal static class SetupDependencies
 
     private static async Task<bool> RunAsync(
         (Type Type, MethodInfo Method) setup,
+        Func<Type, Type?> close,
         Func<E2EFixture, MethodInfo, CancellationToken, Task> run
     )
     {
+        // Discovery by reflection finds a generic class open: the framework says which type it runs.
+        if (setup.Type.IsGenericTypeDefinition)
+        {
+            if (close(setup.Type) is not { } closed)
+            {
+                return false;
+            }
+
+            setup = (closed, (MethodInfo)closed.GetMemberWithSameMetadataDefinitionAs(setup.Method));
+        }
+
         if (setup.Type.GetConstructor(Type.EmptyTypes) is null)
         {
             return false;
@@ -167,7 +180,7 @@ internal static class SetupDependencies
         // Upstream refuses a setup test a session consumer needs on a target it cannot run on.
         if (offTarget is not null)
         {
-            var id = E2E.Internal.Ids.TestId(setup.Type.FullName!, [setup.Method.Name]);
+            var id = E2E.Internal.Ids.TestId(E2EFixture.TestFileOf(setup.Type)!, [setup.Method.Name]);
             throw new ConfigurationException(
                 "COLLECTION_ERROR",
                 $"setup test {id} is required by a session consumer but cannot run on target \"{offTarget.TargetName}\": {offTarget.Skip.Reason}"

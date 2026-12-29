@@ -100,7 +100,7 @@ internal static class RunSelection
             ? E2E.Internal.Source.Declared(fact.SourceFilePath, fact.SourceLineNumber ?? 0)
             : null;
 
-    private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
+    private static string KeyOf(Type fixture, string method) => E2EFixture.TestFileOf(fixture) + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that xUnit runs, a theory once.</summary>
     public static IReadOnlyList<DiscoveredTest> Discover(Assembly assembly) =>

@@ -783,7 +783,20 @@ public abstract class E2EFixture
     protected virtual int MaxSteps => HostedConfig.Agent.MaxSteps ?? E2EDefaults.MaxSteps;
 
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
-    internal virtual string? TestFile => GetType().FullName;
+    internal virtual string? TestFile => TestFileOf(GetType());
+
+    /// <summary>
+    /// The class name in a test's file, id and filter key. A generic class is named by its definition, as discovery finds it: the closed
+    /// type's name lists each type argument with its assembly (.NET-only).
+    /// </summary>
+    internal static string? TestFileOf(Type type) =>
+        (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName;
+
+    /// <summary>
+    /// The type the framework closes the generic setup class <paramref name="definition"/> with, to build it for a test that restores its
+    /// session (see <see cref="SetupDependencies"/>); null when the framework runs no such class (.NET-only).
+    /// </summary>
+    internal virtual Type? CloseGenericSetup(Type definition) => null;
 
     /// <summary>The line that declares <paramref name="testMethod"/> (upstream's <c>source</c> of a registered test), or null when the host knows none.</summary>
     internal virtual SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) => null;
@@ -1056,7 +1069,7 @@ public abstract class E2EFixture
             foreach (var name in consumed)
             {
                 await SetupDependencies
-                    .EnsureAsync(sessions, name, GetType(), RunSetupAsync, cancellationToken)
+                    .EnsureAsync(sessions, name, GetType(), CloseGenericSetup, RunSetupAsync, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -1308,7 +1321,7 @@ public abstract class E2EFixture
         CancellationToken cancellationToken
     )
     {
-        var title = fixture.GetType().FullName + "." + method.Name;
+        var title = TestFileOf(fixture.GetType()) + "." + method.Name;
         TestException? soft = null;
         var failed = false;
         await fixture

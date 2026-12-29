@@ -385,6 +385,32 @@ public sealed class RunSelectionTests
     }
 
     [Test]
+    public async Task Keys_a_test_of_a_generic_class_as_discovery_finds_it()
+    {
+        var found = E2E
+            .TUnit.RunSelection.Discover(
+                [typeof(GenericTargetFixture<>)],
+                typeof(GenericTargetFixture<>).Assembly,
+                includeExplicit: true
+            )
+            .Single();
+        E2E.TUnit.RunSelection.Set(new Dictionary<string, string> { [found.Key] = "login.cs did not change" });
+        try
+        {
+            await Assert
+                .That(SkipReasonOf(typeof(GenericTargetFixture<int>), "Runs_generic"))
+                .IsEqualTo("login.cs did not change");
+            await Assert
+                .That(E2EFixture.TestFileOf(typeof(GenericTargetFixture<int>)))
+                .IsEqualTo(found.Namespace + "." + found.TypeName);
+        }
+        finally
+        {
+            E2E.TUnit.RunSelection.Set(new Dictionary<string, string>());
+        }
+    }
+
+    [Test]
     public async Task Keeps_what_one_run_fixture_left_out_when_another_adds_its_own()
     {
         E2E.TUnit.RunSelection.Set(new Dictionary<string, string> { [KeyOf("A")] = "one" });
