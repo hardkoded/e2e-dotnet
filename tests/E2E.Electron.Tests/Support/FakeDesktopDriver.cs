@@ -99,6 +99,14 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
         PointerTarget? target = null
     ) => throw new NotSupportedException();
 
+    public Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request) => throw new NotSupportedException();
+
+    public Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request) => throw new NotSupportedException();
+
+    public Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request) => throw new NotSupportedException();
+
+    public Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder) => throw new NotSupportedException();
+
     public Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request) =>
         throw new NotSupportedException();
 
