@@ -51,6 +51,9 @@ public abstract class E2EFixture
 
     protected TestContext Context => Session.Context;
 
+    /// <summary>The <c>launch</c> fixture: another client in this test. See <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/>.</summary>
+    protected Task<Context> LaunchAsync(TestLaunchOptions options) => Session.LaunchAsync(options);
+
     /// <summary>The browser object of the session, for the tests of the engine contract that run on an engine without a web context. .NET-only.</summary>
     internal Browser BrowserCore => Session.BrowserCore;
 
@@ -219,7 +222,7 @@ public abstract class E2EFixture
     protected virtual IArtifactStore? ArtifactStore => Config.ArtifactStore;
 
     /// <summary>
-    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// Resolves a configured target a context <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/> opens on with <see cref="TestLaunchOptions.Target"/> (.NET-only:
     /// upstream's config holds each target's engine). A target another than the fixture's runs on the engine its config declares, or on the
     /// platform's engine; override to drive it as the fixture's own.
     /// </summary>

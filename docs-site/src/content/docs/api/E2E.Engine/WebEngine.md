@@ -21,12 +21,11 @@ public static class WebEngine
 
 The web engine for e2e. [Create(WebEngineOptions)](#E2E_Engine_WebEngine_Create_E2E_Engine_WebEngineOptions_) is upstream's `web()` (`web/engine.ts`): the contract-v2 engine.
 [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) holds its implementation, and is what the [IEngine](/api/E2E.Engine/IEngine/) overloads (of `Launch`, and a test
-fixture's
-`CreateEngine`) still take until [IEngine](/api/E2E.Engine/IEngine/) is removed.
+fixture's `CreateEngine`) still take until [IEngine](/api/E2E.Engine/IEngine/) is removed.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/WebEngine.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/WebEngine.Install.cs)
 
 ## Methods
 

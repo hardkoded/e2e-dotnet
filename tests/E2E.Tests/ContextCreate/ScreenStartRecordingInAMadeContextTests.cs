@@ -13,7 +13,7 @@ public sealed class ScreenStartRecordingInAMadeContextTests
     private static readonly InMemoryTest Recorded = new("records a span in a made context", async session =>
     {
         await session.App.OpenAsync();
-        var guest = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "guest" });
+        var guest = await session.LaunchAsync(new TestLaunchOptions { Name = "guest" });
         await guest.Screen.NavigateAsync("/guest");
         await guest.Screen.StartRecordingAsync(new RecordingOptions { Name = "checkout" });
         await guest.Screen.StopRecordingAsync();

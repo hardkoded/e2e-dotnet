@@ -7,8 +7,8 @@ using R = E2E.Reports;
 
 namespace E2E.Tests.ContextCreate;
 
-/// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('context.create() on an engine with no room for another handle').</summary>
-public sealed class ContextCreateOnAnEngineWithNoRoomForAnotherHandleTests
+/// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('launch() on an engine with no room for another handle').</summary>
+public sealed class LaunchOnAnEngineWithNoRoomForAnotherHandleTests
 {
     [Fact]
     public async Task Fails_with_the_engines_own_error_as_the_engine_worded_it()
@@ -34,7 +34,7 @@ public sealed class ContextCreateOnAnEngineWithNoRoomForAnotherHandleTests
                             await session.App.OpenAsync();
                             try
                             {
-                                await session.Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer" });
+                                await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                             }
                             catch (E2EException cause)
                             {

@@ -8,8 +8,8 @@ namespace E2E.Tests.ContextCreate;
 
 /// <summary>
 /// .NET-only (#3851): a test on a v2 <see cref="Engine{TWorkerData}"/> reads the engine's <see cref="Engine{TWorkerData}.Sibling"/> for
-/// <c>context.create()</c>, the way <see cref="EngineSpec.Sibling"/> serves an engine handle: the made context runs on a fresh engine with a worker of
-/// its own, so its <c>prepare</c>, <c>start</c>, and <c>finish</c> hooks run once per <c>context.create()</c>. Upstream has no sibling on a v2
+/// <c>launch()</c>, the way <see cref="EngineSpec.Sibling"/> serves an engine handle: the made context runs on a fresh engine with a worker of
+/// its own, so its <c>prepare</c>, <c>start</c>, and <c>finish</c> hooks run once per <c>launch()</c>. Upstream has no sibling on a v2
 /// engine (a worker opens each context's handle itself), so no upstream <c>it</c> covers this.
 /// </summary>
 public sealed class ContextCreateOnAV2EngineTests
@@ -118,7 +118,7 @@ public sealed class ContextCreateOnAV2EngineTests
             {
                 Assert.Equal(["start:test:none", "open:test"], calls);
 
-                var context = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "second" });
+                var context = await session.LaunchAsync(new TestLaunchOptions { Name = "second" });
                 string[] during;
                 lock (calls)
                 {
@@ -194,7 +194,7 @@ public sealed class ContextCreateOnAV2EngineTests
             );
             try
             {
-                var context = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "second" });
+                var context = await session.LaunchAsync(new TestLaunchOptions { Name = "second" });
                 Assert.Equal(["start:test:none", "open:test", "open:test"], calls);
 
                 await context.CloseAsync();

@@ -56,7 +56,7 @@ public required Func<EngineOpenOptions, Task<EngineSessionHandle>> Open { get; i
 
 
 Opens one isolated client handle (a browser context, an app instance) with cookies, storage, and app data of its own, running beside any other
-this worker has open. Core opens one per attempt and one per `context.create()`, and disposes each when its context ends. Throw
+this worker has open. Core opens one per attempt and one per `launch()`, and disposes each when its context ends. Throw
 `UNSUPPORTED_CAPABILITY` when there is no room for another.
 
 **Value:** [Func&lt;EngineOpenOptions, Task&lt;EngineSessionHandle&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)

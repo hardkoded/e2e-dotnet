@@ -158,7 +158,7 @@ public Func<Engine<TWorkerData>>? Sibling { get; init; }
 
 
 .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's `sibling` lives on the engine
-handle `defineEngine` returns; here the engine is the handle). `context.create()` hosts the context it makes on one. Without it the
+handle `defineEngine` returns; here the engine is the handle). `launch()` hosts the context it makes on one. Without it the
 engine cannot host a second context beside the test's.
 
 **Value:** [Func&lt;Engine&lt;TWorkerData&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)

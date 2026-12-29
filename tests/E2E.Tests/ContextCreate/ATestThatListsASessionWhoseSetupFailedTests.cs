@@ -38,8 +38,8 @@ public sealed class ATestThatListsASessionWhoseSetupFailedTests
                         },
                         new InMemoryTest("needs the reviewer for a second context", async session =>
                         {
-                            await session.Context.Context!.CreateAsync(
-                                new ContextOptions { Name = "reviewer", Session = "reviewer" }
+                            await session.LaunchAsync(
+                                new TestLaunchOptions { Name = "reviewer", Session = "reviewer" }
                             );
                         }) { Sessions = ["reviewer"] },
                     ],

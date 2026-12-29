@@ -9,7 +9,7 @@ namespace E2E.Tests.FailOnAppError;
 /// <summary>
 /// Upstream's <c>describe('failOnAppError on targets')</c> (<c>packages/e2e/tests/integration/fail-on-app-error.test.ts</c>): the
 /// multi-target in-memory run pairs every test with each target it runs on. The <c>launch()</c> refusal is
-/// <see cref="AppErrors.ContextReportsNoErrors"/>'s, the port's <c>Context.CreateAsync</c> counterpart.
+/// <see cref="AppErrors.ContextReportsNoErrors"/>'s.
 /// </summary>
 public sealed class FailOnAppErrorOnTargetsTests
 {
@@ -125,17 +125,15 @@ public sealed class FailOnAppErrorOnTargetsTests
         InMemoryTest[] tests =
         [
             new("launches a silent client", async session =>
-                await session.Context.Context!.CreateAsync(
-                    new ContextOptions { Name = "silent-client", Target = "silent" }
-                )
+                await session.LaunchAsync(new TestLaunchOptions { Name = "silent-client", Target = "silent" })
             )
             {
                 Targets = ["reporting"],
             },
             new("launches it with the option off", async session =>
             {
-                var made = await session.Context.Context!.CreateAsync(
-                    new ContextOptions { Name = "silent-client", Target = "silent" }
+                var made = await session.LaunchAsync(
+                    new TestLaunchOptions { Name = "silent-client", Target = "silent" }
                 );
                 await made.CloseAsync();
             }) { Targets = ["reporting"], FailOnAppError = false },

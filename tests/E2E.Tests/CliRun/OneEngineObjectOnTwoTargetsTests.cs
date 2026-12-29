@@ -43,8 +43,8 @@ public sealed class OneEngineObjectOnTwoTargetsTests
                     Tests = [new("on the first target", async session =>
                         {
                             Log("first test");
-                            var guest = await session.Context.Context!.CreateAsync(
-                                new ContextOptions { Name = "guest", Target = "second" }
+                            var guest = await session.LaunchAsync(
+                                new TestLaunchOptions { Name = "guest", Target = "second" }
                             );
                             await guest.CloseAsync();
                         }) { Targets = ["first"] }, new("on the second target", session =>

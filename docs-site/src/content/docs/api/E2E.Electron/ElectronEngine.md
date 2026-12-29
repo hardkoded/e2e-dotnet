@@ -88,7 +88,7 @@ public static Engine<object> Create(ElectronOptions? options = null)
 
 Creates one Electron engine. A test launches the app with `app.open()`, on an empty user-data directory of its context's own;
 `app.restart()` relaunches it on the same data, `app.clearState()` on empty data, and every context ends with its app quit.
-Each `context.create()` opens another app process on a user-data directory of its own. Its windows are the screens of a context, which the
+Each `launch()` opens another app process on a user-data directory of its own. Its windows are the screens of a context, which the
 agent and a screen's `activate()` switch between: `screen` stays on the first, whichever one is active. Upstream's `electron()`.
 
 **Parameters**

@@ -170,7 +170,7 @@ public sealed class TheLookAfterScrollingToTextTests
         var directory = Directory.CreateTempSubdirectory("e2e-scroll-settle-").FullName;
         try
         {
-            await using var host = await Launch.LaunchAsync(
+            await using var host = Launch.Prepare(
                 engine,
                 new LaunchOptions
                 {
@@ -191,7 +191,8 @@ public sealed class TheLookAfterScrollingToTextTests
 
             async Task<ActResult> RunAsync()
             {
-                await using var session = await host.CreateAsync(
+                await using var session = await Launch.LaunchAsync(
+                    host,
                     new ContextOptions { Name = "reaches-and-taps-the-row" }
                 );
                 await session.Screen.NavigateAsync("/");

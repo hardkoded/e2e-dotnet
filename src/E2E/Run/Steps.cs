@@ -306,7 +306,7 @@ internal sealed class StepRecord
     public required string Label { get; init; }
 
     /// <summary>
-    /// The context the step ran on, when it is not the test's own: one the test made beside it with <see cref="Context.CreateAsync"/>, by its name.
+    /// The context the step ran on, when it is not the test's own: one the test made beside it with <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/>, by its name.
     /// Null for a step of the test's own session.
     /// </summary>
     public string? Actor { get; init; }

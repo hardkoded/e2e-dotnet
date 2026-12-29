@@ -294,7 +294,11 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
     [Fact]
     public async Task Evaluates_locator_class_assertions_in_the_tab_or_context_that_created_the_locator()
     {
-        var context = await LaunchWebAsync();
+        await using var browser = Launch.Prepare(
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
+            new PrepareOptions { App = new LaunchApp { Url = _url } }
+        );
+        var context = await Launch.LaunchAsync(browser);
         WebContext? other = null;
         try
         {
@@ -302,7 +306,7 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             await web.App.OpenAsync();
             var popup = await web.NewScreenAsync("/popup");
             // The second context is made beside the first, on the same worker (upstream's second `launch(browser)` on the prepared browser).
-            other = Assert.IsType<WebContext>(await web.CreateAsync(new ContextOptions()));
+            other = Assert.IsType<WebContext>(await Launch.LaunchAsync(browser));
             await other.App.OpenAsync();
             await Expect.That(web.Screen.GetByRole("heading")).ToHaveClassAsync("home");
             await Expect.That(popup.GetByRole("heading")).ToHaveClassAsync("popup");

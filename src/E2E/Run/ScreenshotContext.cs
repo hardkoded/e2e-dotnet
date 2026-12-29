@@ -31,7 +31,7 @@ internal sealed class ScreenshotContext
     public required string Title { get; init; }
 
     /// <summary>
-    /// The key of the context <c>context.CreateAsync()</c> made (<see cref="MadeContexts"/>), when the screenshots are of one: it goes into the name of an
+    /// The key of the context <c>launch()</c> made (<see cref="TestLaunch"/>), when the screenshots are of one: it goes into the name of an
     /// unnamed screenshot, so none is a file of the test's own context. Upstream's <c>context</c>.
     /// </summary>
     public string? Context { get; init; }

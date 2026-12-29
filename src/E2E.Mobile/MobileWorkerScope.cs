@@ -9,7 +9,7 @@ namespace E2E.Mobile;
 /// <summary>
 /// One worker's scope on a mobile target: the surface the worker's handle drives, started by its first attempt and
 /// ended by its last. Upstream's <c>MobileWorkerScope</c> (<c>mobile/src/worker.ts</c>), which <c>startWorker</c>
-/// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time. A second handle beside the first (<c>context.create()</c>, upstream's <c>openAnother</c>) is a
+/// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time. A second handle beside the first (<c>launch()</c>, upstream's <c>openAnother</c>) is a
 /// further handle of the worker's <c>Open</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
 /// device under a session named after the parent's. The surface itself outlives the attempt on a leased device, as
 /// upstream's does: ending an attempt keeps its worker booted for the next one on the slot.

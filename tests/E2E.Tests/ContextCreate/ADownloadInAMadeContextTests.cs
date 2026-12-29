@@ -23,9 +23,7 @@ public sealed class ADownloadInAMadeContextTests
                 {
                     Tests = [new InMemoryTest("keeps what the made context downloaded", async session =>
                         {
-                            var other = await session.Context.Context!.CreateAsync(
-                                new ContextOptions { Name = "other" }
-                            );
+                            var other = await session.LaunchAsync(new TestLaunchOptions { Name = "other" });
                             await other.App.OpenAsync();
                             await engine.EmitDownloadAsync(1, "report body", "report.txt");
                             await other.CloseAsync();

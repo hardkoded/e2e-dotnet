@@ -143,8 +143,8 @@ public sealed record LaunchOptions : PrepareOptions
 
 /// <summary>
 /// <c>launch</c> from <c>@e2e-dev/core</c>: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares
-/// the engine, starts one worker, and opens the first context on it; <see cref="Context.CreateAsync"/> opens siblings beside it, any number
-/// at once, on the same worker. Each context closes alone; the engine ends with the last context to close. Upstream's <c>core/launch.ts</c>.
+/// the engine, starts one worker, and opens the first context on it; <see cref="Prepare(IEngine, PrepareOptions)"/> shares
+/// one worker between any number of contexts. Each context closes alone; the engine ends with the last context to close. Upstream's <c>core/launch.ts</c>.
 /// </summary>
 public static class Launch
 {
@@ -153,7 +153,7 @@ public static class Launch
 
     /// <summary>
     /// Launches <paramref name="engine"/>: prepares it (a first-run browser download, a device lease), starts one worker scope, and opens the first
-    /// <see cref="Context"/> on it. <see cref="Context.CreateAsync"/> opens more beside it, any number at once, on the same worker. Contexts may share one
+    /// <see cref="Context"/> on it. <see cref="Prepare(IEngine, PrepareOptions)"/> opens several on one worker. Contexts may share one
     /// engine instance across calls: each call starts its own scope. Close the context with <see cref="Context.CloseAsync"/>, even inside a test:
     /// each context closes alone, and the last one to close ends the engine. Its steps and videos stay out of the report. Upstream's <c>launch</c>.
     /// </summary>
@@ -729,14 +729,6 @@ public sealed class PreparedEngine : IAsyncDisposable
     /// <summary>Upstream's <c>open</c> (<c>prepare</c>, <c>core/launch.ts</c>).</summary>
     internal async Task<Context> OpenAsync(ContextOptions client, CancellationToken cancellationToken)
     {
-        if (client.Target is not null || client.Session is not null)
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "launch on a prepared engine takes Name, Storage, Signal and Overrides: a target and a saved session belong to a test"
-            );
-        }
-
         var name = client.Name is null ? null : ContextOptionChecks.CheckContextName(client.Name, "launch()");
         // The context links both itself, so a cancel after this call returns still reaches it.
         var signal = client.Signal ?? default;
@@ -850,9 +842,9 @@ public sealed class PreparedEngine : IAsyncDisposable
 }
 
 /// <summary>
-/// The worker <see cref="Launch.LaunchAsync(IEngine, LaunchOptions, CancellationToken)"/> opened and what every context on it shares: it opens the first
-/// context, and each <see cref="Context.CreateAsync"/> opens a sibling beside it, on the same worker. Each context closes alone, and the worker ends when the
-/// last one has closed. Upstream's <c>Family</c> and its <c>openContext</c>, <c>closeContext</c> and <c>createSibling</c> (<c>core/launch.ts</c>).
+/// The worker <see cref="Launch.LaunchAsync(IEngine, LaunchOptions, CancellationToken)"/> opened and what every context on it shares: it opens each
+/// context, one for <c>launch(engine)</c> and any number for <c>prepare</c>. Each context closes alone, and the worker ends when the
+/// last one has closed. Upstream's <c>Family</c> and its <c>openClient</c> and <c>closeContext</c> (<c>core/launch.ts</c>).
 /// </summary>
 internal sealed class LaunchFamily
 {
@@ -1025,53 +1017,6 @@ internal sealed class LaunchFamily
         }
     }
 
-    /// <summary>Opens a sibling context on the same worker. Upstream's <c>createSibling</c>.</summary>
-    private Task<Context> CreateSiblingAsync(ContextOptions options)
-    {
-        string? name;
-        Blob? storage;
-        CancellationToken signal;
-        object? overrides;
-        try
-        {
-            if (options is null)
-            {
-                throw new TestException("INVALID_ARGUMENT", "context.create() takes { name, storage, signal }");
-            }
-
-            if (options.Session is not null)
-            {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    "context.create() on a launched context takes { name, storage, signal }: a saved session belongs to a test"
-                );
-            }
-
-            name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
-            (storage, _) = ContextOptionChecks.ContextState("context.create()", options);
-            overrides = ContextOptionChecks.CheckOverrides("context.create()", options.Overrides);
-            signal = options.Signal ?? default;
-            if (storage is not null)
-            {
-                StorageBlob.RestorableStorage(
-                    "context.create()",
-                    storage,
-                    _config.StorageIdentity,
-                    _config.Target,
-                    _config.Options.Clock
-                );
-            }
-        }
-#pragma warning disable CA1031 // A create() refused before anything is awaited rejects as one nobody handled, whatever refused it.
-        catch (Exception cause)
-#pragma warning restore CA1031
-        {
-            return Task.FromException<Context>(cause);
-        }
-
-        return OpenContextAsync(new ContextRequest("context.create()", name, storage, signal, overrides), first: false);
-    }
-
     /// <summary>Opens one context of the family. Upstream's <c>openContext</c>.</summary>
     private async Task<Context> OpenContextAsync(ContextRequest request, bool first)
     {
@@ -1221,7 +1166,7 @@ internal sealed class LaunchFamily
         catch (Exception cleanup)
         {
             throw new AggregateException(
-                $"context.create() failed, and so did closing what it opened: {opening.Message}",
+                $"launch() failed, and so did closing what it opened: {opening.Message}",
                 [opening, .. Flatten(cleanup)]
             );
         }
@@ -1403,7 +1348,6 @@ internal sealed class LaunchFamily
         var options = _config.Options;
         var agent =
             agents is not null && agents.TryGetValue("default", out var configured) ? configured : new AgentOptions();
-        var maker = new SiblingMaker(this, own);
         Func<Task> close = () => own.Closing.Value;
         return new E2ESessionOptions
         {
@@ -1476,7 +1420,7 @@ internal sealed class LaunchFamily
             RetainSteps = Launch.RetainedSteps,
             OnProgress = own.Failures.OnProgress,
             State = restored,
-            ContextOwner = new ContextOwner(maker, request.Name, request.Name ?? "default", close) { Launched = true },
+            ContextOwner = new ContextOwner(request.Name, request.Name ?? "default", close) { Launched = true },
         };
     }
 
@@ -1528,27 +1472,5 @@ internal sealed class LaunchFamily
 
         /// <summary>Shared by close, dispose, and any reentrant close from a cancel callback.</summary>
         public Lazy<Task> Closing { get; }
-    }
-
-    /// <summary>The <see cref="IContextMaker"/> of one context: it refuses to open a sibling once the context or the family is closed or cancelled.</summary>
-    private sealed class SiblingMaker(LaunchFamily family, ContextLifetime own) : IContextMaker
-    {
-        public Task<Context> CreateAsync(ContextOptions options)
-        {
-            // A context closed, or one of a family that is, opens no sibling: the worker is ending or the caller let it go.
-            if (own.Closing.IsValueCreated || family.Closing)
-            {
-                return Task.FromException<Context>(DisposedOf());
-            }
-
-            if (own.Linked.IsCancellationRequested)
-            {
-                return Task.FromException<Context>(
-                    new InfrastructureException("CANCELLED", "the context is cancelled: its signal aborted")
-                );
-            }
-
-            return family.CreateSiblingAsync(options);
-        }
     }
 }

@@ -157,7 +157,7 @@ internal static partial class ScreenshotAssertion
     /// <summary>
     /// A name for an unnamed call: the test's title, lowercase so titles that differ only in case never share a
     /// file on a case-insensitive disk, and a count, <c>checkout-pays-by-card-1</c>. A title cut to fit keeps a hash of the whole.
-    /// A context <c>context.CreateAsync()</c> made adds its key: <c>checkout-pays-by-card--alice-1</c>.
+    /// A context <c>launch()</c> made adds its key: <c>checkout-pays-by-card--alice-1</c>.
     /// </summary>
     private static string UnnamedStem(ScreenshotContext store)
     {

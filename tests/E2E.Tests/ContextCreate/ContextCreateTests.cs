@@ -31,8 +31,8 @@ public sealed class ContextCreateTests
                         {
                             var context = session.Context.Context!;
                             using var controller = new CancellationTokenSource();
-                            var other = await context.CreateAsync(
-                                new ContextOptions
+                            var other = await session.LaunchAsync(
+                                new TestLaunchOptions
                                 {
                                     Name = "guest",
                                     Storage = Blob.FromBytes(Encoding.UTF8.GetBytes("signed-in")),
@@ -90,11 +90,11 @@ public sealed class ContextCreateTests
                         }) { Saves = ["author"], Targets = ["site"] }, new("invalid destinations", async session =>
                         {
                             var context = session.Context.Context!;
-                            async Task<string> Refusal(ContextOptions options)
+                            async Task<string> Refusal(TestLaunchOptions options)
                             {
                                 try
                                 {
-                                    var made = await context.CreateAsync(options);
+                                    var made = await session.LaunchAsync(options);
                                     await made.CloseAsync();
                                     return "made";
                                 }
@@ -104,20 +104,20 @@ public sealed class ContextCreateTests
                                 }
                             }
 
-                            var first = context.CreateAsync(new ContextOptions { Name = "Alice" });
+                            var first = session.LaunchAsync(new TestLaunchOptions { Name = "Alice" });
                             Assert.StartsWith(
                                 "INVALID_ARGUMENT: ",
-                                await Refusal(new ContextOptions { Name = "alice", Target = "other" })
+                                await Refusal(new TestLaunchOptions { Name = "alice", Target = "other" })
                             );
                             await first;
                             Assert.StartsWith(
                                 "UNKNOWN_TARGET: ",
-                                await Refusal(new ContextOptions { Name = "buyer", Target = "missing" })
+                                await Refusal(new TestLaunchOptions { Name = "buyer", Target = "missing" })
                             );
                             Assert.StartsWith(
                                 "UNSUPPORTED_CAPABILITY: ",
                                 await Refusal(
-                                    new ContextOptions
+                                    new TestLaunchOptions
                                     {
                                         Name = "foreign",
                                         Target = "other",
@@ -127,7 +127,7 @@ public sealed class ContextCreateTests
                             );
                             Assert.StartsWith(
                                 "UNSUPPORTED_CAPABILITY: ",
-                                await Refusal(new ContextOptions { Name = "server", Target = "managed" })
+                                await Refusal(new TestLaunchOptions { Name = "server", Target = "managed" })
                             );
                         }) { Targets = ["site"], Sessions = ["author"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
@@ -206,8 +206,8 @@ public sealed class ContextCreateTests
                     {
                         Tests = [new InMemoryTest("profile", async session =>
                             {
-                                var guest = await session.Context.Context!.CreateAsync(
-                                    new ContextOptions { Name = "reviewer", Overrides = overrides }
+                                var guest = await session.LaunchAsync(
+                                    new TestLaunchOptions { Name = "reviewer", Overrides = overrides }
                                 );
                                 await guest.Screen.NavigateAsync("/");
                                 await guest.Agent.ActAsync("increment the counter");
@@ -287,11 +287,11 @@ public sealed class ContextCreateTests
                                     var context = session.Context.Context!;
                                     if (includeVisitor)
                                     {
-                                        await context.CreateAsync(new ContextOptions { Name = "visitor" });
+                                        await session.LaunchAsync(new TestLaunchOptions { Name = "visitor" });
                                     }
 
-                                    var buyer = await context.CreateAsync(
-                                        new ContextOptions
+                                    var buyer = await session.LaunchAsync(
+                                        new TestLaunchOptions
                                         {
                                             Name = "buyer",
                                             Target = "phone",
@@ -403,8 +403,8 @@ public sealed class ContextCreateTests
                 {
                     Tests = [new("launches active admin target", async session =>
                         {
-                            var guest = await session.Context.Context!.CreateAsync(
-                                new ContextOptions { Name = "admin-guest", Target = "admin" }
+                            var guest = await session.LaunchAsync(
+                                new TestLaunchOptions { Name = "admin-guest", Target = "admin" }
                             );
                             await guest.App.OpenAsync();
                             Assert.Equal(session.Context.Context!.Platform, guest.Platform);
@@ -494,7 +494,7 @@ public sealed class ContextCreateTests
                         {
                             var context = session.Context.Context!;
                             async Task<Context> Open(string name, string target) =>
-                                await context.CreateAsync(new ContextOptions { Name = name, Target = target });
+                                await session.LaunchAsync(new TestLaunchOptions { Name = name, Target = target });
 
                             var failed = await Assert.ThrowsAnyAsync<Exception>(() => Open("failed", "desk"));
                             Assert.Contains("startup failed", failed.Message, StringComparison.Ordinal);
@@ -559,7 +559,7 @@ public sealed class ContextCreateTests
                         {
                             var context = session.Context.Context!;
                             var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-                                context.CreateAsync(new ContextOptions { Name = "other", Target = "desk" })
+                                session.LaunchAsync(new TestLaunchOptions { Name = "other", Target = "desk" })
                             );
                             Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
                             Assert.Contains(
@@ -597,6 +597,57 @@ public sealed class ContextCreateTests
                 )
             );
             Assert.Equal([R.ResultStatus.Passed, R.ResultStatus.Passed], selected.Select(result => result.Status));
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_numeric_client_names_separate_from_the_main_video_segments()
+    {
+        var engine = new FakeScreensEngine(new FakeEngineBehavior { Video = true });
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("numeric names", async session =>
+                        {
+                            foreach (var name in new[] { "001", "002", "1000", "01", "a001", "001a" })
+                            {
+                                await using var client = await session.LaunchAsync(
+                                    new TestLaunchOptions { Name = name }
+                                );
+                            }
+                        })],
+                    EngineDefinition = engine.Engine,
+                    Config = """{ "cache": "off", "video": "on" }""",
+                }
+            );
+
+            var result = RunProject.ResultByTitle(outcome, "numeric names");
+            Assert.Equal(R.ResultStatus.Passed, result.Status);
+            var videos = result.Attempts[0].Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Video).ToList();
+            Assert.Equal(
+                [
+                    (null, "001.webm"),
+                    ("001", "~001.webm"),
+                    ("002", "~002.webm"),
+                    ("1000", "~1000.webm"),
+                    ("01", "01.webm"),
+                    ("a001", "a001.webm"),
+                    ("001a", "001a.webm"),
+                ],
+                videos.Select(video => ((string?)video.Actor, Path.GetFileName(video.Path!)))
+            );
+            foreach (var video in videos)
+            {
+                Assert.True(File.Exists(Path.Combine(project.Dir, ".e2e", "results", video.Path!)));
+            }
         }
         finally
         {

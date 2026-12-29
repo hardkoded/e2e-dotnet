@@ -10,7 +10,7 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
-/// The checks on what <c>context.create()</c> is given before a context reserves its name or opens an engine handle:
+/// The checks on what <c>launch()</c> is given before a context reserves its name or opens an engine handle:
 /// its name (upstream's <c>checkContextName</c>) and its cancellation (upstream's <c>checkSignal</c>), from
 /// <c>run/context-options.ts</c>. .NET-only holder name: C# has no free functions.
 /// </summary>
@@ -24,45 +24,17 @@ internal static class ContextOptionChecks
     );
 
     /// <summary>
-    /// The names a context may not take, each with why: a context's files are named after it beside the test's own, on a
-    /// disk that may not tell case apart. A later part of a video needs none: it is <c>&lt;key&gt;~part&lt;n&gt;</c>, and <c>~</c> is in no name.
-    /// </summary>
-    private static readonly (Regex Pattern, string Why)[] TakenNames =
-    [
-        (
-            new Regex(
-                "^" + Regex.Escape(Context.DefaultName) + @"\z",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(1)
-            ),
-            "that is the test's own"
-        ),
-        (
-            new Regex(@"^video\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),
-            "the test's own video is called that"
-        ),
-    ];
-
-    /// <summary>
-    /// Refuses a name <c>context.create()</c> cannot give a context: one outside the filename alphabet, or one the report already uses. Returns the name it
+    /// Refuses a name <c>launch()</c> cannot give a context: one outside the filename alphabet. Returns the name it
     /// checked (upstream's <c>checkContextName</c>, whose assertion narrows the <c>unknown</c> it is handed to a string).
     /// </summary>
-    public static string CheckContextName(string? name, string api = "context.create()")
+    public static string CheckContextName(string? name, string api = "launch()")
     {
         if (name is null || !SafeMatch(ContextNamePattern, name))
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"{api} needs a name of 1 through 64 ASCII letters, numbers, \"_\", \"-\", or \".\", got {JsonSerializer.Serialize(name)}: it names the context's steps, video, and recordings"
+                $"{api} needs a name of 1 through 64 ASCII letters, digits, \"_\", \"-\", or \".\" with at least one character other than \".\""
             );
-        }
-
-        foreach (var (pattern, why) in TakenNames)
-        {
-            if (SafeMatch(pattern, name))
-            {
-                throw new TestException("INVALID_ARGUMENT", $"{api} cannot name a context \"{name}\": {why}");
-            }
         }
 
         return name;
@@ -105,7 +77,7 @@ internal static class ContextOptionChecks
     /// (upstream's <c>contextState</c>): both checked, and a signal already cancelled refused with <c>CANCELLED</c>.
     /// </summary>
     /// <param name="api">The call opening the context, as its refusals name it.</param>
-    /// <param name="options">What <c>context.create()</c> was given.</param>
+    /// <param name="options">What <c>launch()</c> was given.</param>
     public static (Blob? Storage, CancellationToken? Signal) ContextState(string api, ContextOptions? options)
     {
         if (options is null)

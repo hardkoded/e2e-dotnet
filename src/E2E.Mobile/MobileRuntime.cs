@@ -21,7 +21,7 @@ internal sealed record MobileStartInfo
     public int WorkerSlot { get; init; }
 
     /// <summary>
-    /// The device and session a context opened beside a worker's drives (<c>context.create()</c>, upstream's <c>openAnother</c>), in place of the ones the
+    /// The device and session a context opened beside a worker's drives (<c>launch()</c>, upstream's <c>openAnother</c>), in place of the ones the
     /// worker's slot has from <c>prepare</c>.
     /// </summary>
     internal (SlotBinding Binding, string Session)? Another { get; init; }

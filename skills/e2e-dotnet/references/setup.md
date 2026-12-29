@@ -190,7 +190,7 @@ framework owns both).
 - `failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app
   threw an error nothing caught and the test passed otherwise. Set it at the
   config root or on a target; it counts the errors `app.errors` reads in the
-  test's context and every context it created with `Context.CreateAsync`
+  test's context and every context it opened with `LaunchAsync`
   (`console.error` does not count). Config root `failOnAppError` is inherited
   by targets whose own `failOnAppError` is unset; a test or class overrides it
   with `[FailOnAppError]` or `[FailOnAppError(false)]` (see the framework

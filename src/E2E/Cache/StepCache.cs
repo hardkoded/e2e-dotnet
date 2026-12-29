@@ -55,7 +55,7 @@ public sealed class CacheEntry
     public string? Agent { get; set; }
 
     /// <summary>
-    /// Upstream's <c>recordedFor.actor</c>: the name of the context the step ran on, when it is one <c>context.create()</c> made. Part of the key,
+    /// Upstream's <c>recordedFor.actor</c>: the name of the context the step ran on, when it is one <c>launch()</c> made. Part of the key,
     /// so two contexts given the same instruction record apart. Null for the test's own.
     /// </summary>
     public string? Actor { get; set; }

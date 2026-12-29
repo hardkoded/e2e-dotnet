@@ -26,7 +26,7 @@ internal sealed record AttemptGuestOptions
 }
 
 /// <summary>
-/// The contexts a test made beside its own with <see cref="Context.CreateAsync"/>, as one attempt keeps them: their steps in its record, each under the
+/// The contexts a test made beside its own with <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/>, as one attempt keeps them: their steps in its record, each under the
 /// context's name, the videos they recorded among its artifacts, and their end. What the test made and left open is closed with it. Upstream's <c>AttemptGuestSessions</c> (<c>run/guests.ts</c>).
 /// </summary>
 internal sealed class AttemptGuestSessions
@@ -111,7 +111,7 @@ internal sealed class AttemptGuestSessions
         Offer = new Offered(this);
     }
 
-    /// <summary>What the attempt hands the contexts the test makes (<see cref="MadeContexts"/>).</summary>
+    /// <summary>What the attempt hands the contexts the test makes (<see cref="TestLaunch"/>).</summary>
     public IAttemptGuests Offer { get; }
 
     /// <summary>
@@ -702,9 +702,11 @@ internal sealed class AttemptGuestSessions
             var earlier = _videos.Count(video => video.Key == key && video.File is not null);
 
             // `~` is in no session's name, so a part's file is no other session's: one named `guest-part2` keeps `guest-part2.webm`.
+            // Three or more digits is how the test's own segments are numbered, so such a context's video is told apart (upstream's `stem`).
+            var stem = key.Length >= 3 && key.All(char.IsAsciiDigit) ? "~" + key : key;
             name =
                 _options.FilePrefix
-                + key
+                + stem
                 + (earlier == 0 ? "" : $"~part{(earlier + 1).ToString(CultureInfo.InvariantCulture)}")
                 + Path.GetExtension(source.Path);
             file = VideoDir + "/" + name;
@@ -1080,14 +1082,14 @@ internal sealed class AttemptGuestSessions
         public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest made)
         {
             var name = new GuestName(made.Name, made.Key);
-            return owner.SeatFor<IGuestSession, IGuestSteps>("context.CreateAsync()", session =>
+            return owner.SeatFor<IGuestSession, IGuestSteps>("launch()", session =>
             {
                 lock (owner._gate)
                 {
                     owner._sessions.Add(session);
                     owner._members[session] = owner._member;
                     owner._logged.Add((session, name));
-                    owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
+                    owner._labels[session] = $"the context \"{made.Name}\" the test made with launch()";
                 }
 
                 return owner.MirrorOf(name, session.Root);

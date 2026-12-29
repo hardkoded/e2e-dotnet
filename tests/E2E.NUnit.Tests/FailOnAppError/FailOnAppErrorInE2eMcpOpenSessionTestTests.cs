@@ -179,7 +179,7 @@ public sealed class FailOnAppErrorSessionFixture : E2ETest
     public async Task Leaves_a_client_open()
     {
         await Screen.NavigateAsync("/quiet");
-        var made = await Context.Context!.CreateAsync(new ContextOptions { Name = "left-open" });
+        var made = await LaunchAsync(new TestLaunchOptions { Name = "left-open" });
         await made.Screen.NavigateAsync("/throws-on-close");
     }
 }

@@ -79,9 +79,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                     Tests = [new InMemoryTest("taps with timeout 0 in a made context", async session =>
                         {
                             await session.App.OpenAsync();
-                            var guest = await session.Context.Context!.CreateAsync(
-                                new ContextOptions { Name = "guest" }
-                            );
+                            var guest = await session.LaunchAsync(new TestLaunchOptions { Name = "guest" });
                             await guest.Screen.NavigateAsync("/");
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
@@ -157,9 +155,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                     Tests = [new InMemoryTest("taps with timeout 0 in a made context", async session =>
                         {
                             await session.App.OpenAsync();
-                            var guest = await session.Context.Context!.CreateAsync(
-                                new ContextOptions { Name = "guest" }
-                            );
+                            var guest = await session.LaunchAsync(new TestLaunchOptions { Name = "guest" });
                             await guest.Screen.NavigateAsync("/");
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Counter")).ToHaveTextAsync("1");

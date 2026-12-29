@@ -1,9 +1,9 @@
 ---
 title: Launch and contexts
-description: "API reference for Launch.LaunchAsync and the Context it returns: options, storage, secrets, agents, replay cache, CreateAsync, and CloseAsync, for a program with no test runner."
+description: "API reference for Launch.LaunchAsync and the Context it returns: options, storage, secrets, agents, replay cache, ContextOptions, and CloseAsync, for a program with no test runner."
 ---
 
-`Launch.LaunchAsync` is the API of a program that drives a browser, a device, or a Mac app with no test runner around it. It returns a `Context`, `context.CreateAsync` opens more, and `context.Agent` acts on one. The [guide](/docs/core/) shows each of them in use. This page ports upstream's `docs/reference/core.mdx` (`@e2e-dev/core`; e2e-inc/e2e#2969, #2989).
+`Launch.LaunchAsync` is the API of a program that drives a browser, a device, or a Mac app with no test runner around it. It returns a `Context`, `Launch.Prepare` shares one runtime between several, and `context.Agent` acts on one. The [guide](/docs/core/) shows each of them in use. This page ports upstream's `docs/reference/core.mdx` (`@e2e-dev/core`; e2e-inc/e2e#2969, #2989).
 
 ```csharp
 await using var context = await Launch.LaunchAsync(
@@ -18,7 +18,7 @@ Console.WriteLine(await context.Screen.GetByTestId("sale-price").TextContentAsyn
 
 Prepares an engine, starts a worker on it, and returns the first context. The first launch of the web engine downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), an `EngineHandle`, or an `Engine<TWorkerData>` (such as the engine `WebEngine.Create` returns).
 
-`LaunchAsync` runs independently of the test runner, even inside a test: the test does not close the context or include its steps, screenshots, or videos in the report. Close each context with `await using` or `CloseAsync()`. For automatic cleanup and reporting, call [`CreateAsync`](/reference/context/#createasync) on the test's own context.
+`LaunchAsync` runs independently of the test runner, even inside a test: the test does not close the context or include its steps, screenshots, or videos in the report. Close each context with `await using` or `CloseAsync()`. For automatic cleanup and reporting, call the test's [`LaunchAsync`](/reference/context/#launchasync).
 
 | `LaunchOptions` | Type | Default |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ A prepared engine stays open between launches, even after all its contexts close
 
 ## Context
 
-`LaunchAsync` and `CreateAsync` return a `Context`.
+`LaunchAsync` returns a `Context`.
 
 | Member | Returns |
 | --- | --- |
@@ -112,7 +112,6 @@ A prepared engine stays open between launches, even after all its contexts close
 | `Platform` | `string` |
 | `Storage` | `ContextStorage` |
 | `Members<T>()` | what the engine adds, such as `WebFixtures`, or `Device` on a mobile target |
-| [`CreateAsync`](#createasync) | `Task<Context>` |
 | [`CloseAsync`](#closeasync) | `Task` |
 
 Await every call. A call nothing awaits fails when its context is closed.
@@ -140,31 +139,32 @@ var storage = await context.Storage.GetAsync();
 await using var next = await Launch.LaunchAsync(WebEngine.Create(), new LaunchOptions { App = app, Storage = storage });
 ```
 
-### CreateAsync
+### ContextOptions
 
-Opens another context on the same worker, with storage of its own: a second user. Any number may be open at once, on an engine that can open more than one.
+What `Launch.LaunchAsync(prepared, options)` takes for one client.
 
 ```csharp
-await using var second = await context.CreateAsync(new ContextOptions { Storage = storage, Signal = token });
+await using var second = await Launch.LaunchAsync(prepared, new ContextOptions { Storage = storage, Signal = token });
 ```
 
 | `ContextOptions` | Type | Default |
 | --- | --- | --- |
-| `Name` | `string` | `context-<n>` |
+| `Name` | `string` | none |
 | `Storage` | `Blob` | none |
 | `Signal` | `CancellationToken` | none |
+| `Overrides` | `object` | engine defaults |
 
-`Name` separates recordings by flow. Use 1 to 64 ASCII letters, digits, underscores, dots, or hyphens, and never only dots. `default` and `video` are reserved, ignoring case, and a taken `context-<n>` or `launch-<n>` name is skipped when a name is generated. The context `LaunchAsync` returns and unnamed contexts share the default replay scope.
+`Name` separates recordings by flow. Use 1 to 64 ASCII letters, digits, underscores, dots, or hyphens, and never only dots. Unnamed contexts share the default replay scope.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | A `Name` `CreateAsync` does not take. |
+| `INVALID_ARGUMENT` | A `Name` that breaks the rules above or holds a secret. |
 | `SESSION_MISMATCH` | `Storage` is a `Blob` this process read on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | `Storage` is a `Blob` this process read whose storage has expired. |
 | `SESSION_INVALID` | `Storage` holds no storage the engine wrote. |
-| `CANCELLED` | The context you called `CreateAsync` on is closed or a `Signal` cancelled. |
+| `CANCELLED` | The prepared runtime is disposed or a `Signal` cancelled. |
 | `UNSUPPORTED_CAPABILITY` | The engine can't open another context beside the open ones. |
-| `ENGINE_FAILURE` | A context failed to clean up, or a launch was cut off while the engine still opened it, and the runtime can't open more contexts. Close the remaining contexts, then launch or prepare again. |
+| `ENGINE_FAILURE` | A context failed to clean up, or a launch was cut off while the engine still opened it, and the runtime can't open more contexts. Close the remaining contexts, then prepare again. |
 
 ### CloseAsync
 

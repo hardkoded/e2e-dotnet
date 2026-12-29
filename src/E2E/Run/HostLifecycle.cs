@@ -72,7 +72,7 @@ internal interface IClosingHandoff
 
 /// <summary>
 /// The output directory and the end of a host with a session on it, as a <c>launch()</c> worker (<c>core/launch.ts</c>) and a context
-/// <c>context.create()</c> makes share them, so the order of the cleanup lives once. Upstream's <c>run/host-lifecycle.ts</c>.
+/// <c>launch()</c> makes share them, so the order of the cleanup lives once. Upstream's <c>run/host-lifecycle.ts</c>.
 /// </summary>
 internal static class HostLifecycle
 {

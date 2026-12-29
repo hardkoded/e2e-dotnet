@@ -33,7 +33,7 @@ public sealed class AnOpeningTheTestNeverAwaitedWhichRejectsWhileTheTestRunsTest
                     Tests = [new InMemoryTest("never awaits a context that fails to open", async session =>
                         {
                             await session.App.OpenAsync();
-                            _ = session.Context.Context!.CreateAsync(new ContextOptions { Name = "late" });
+                            _ = session.LaunchAsync(new TestLaunchOptions { Name = "late" });
                             // Long enough for the opening to have failed while the body still runs.
                             await Task.Delay(300);
                         })],

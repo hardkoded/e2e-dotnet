@@ -282,8 +282,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
                     },
                 }
             );
-            await using var session = await root.CreateAsync(new ContextOptions());
-            return await Checkout(session);
+            return await Checkout(root);
         }
 
         Assert.Equal("missed", await Round(new CacheConfig()));

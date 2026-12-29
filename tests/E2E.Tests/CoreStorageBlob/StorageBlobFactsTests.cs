@@ -59,6 +59,17 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         return opened;
     }
 
+    private PreparedEngine Prepare(IEngine engine, LaunchApp? app = null) =>
+        Launch.Prepare(
+            engine,
+            new PrepareOptions
+            {
+                App = app ?? FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+
     private Task<Context> LaunchWith(IEngine engine, LaunchApp app, Blob storage) =>
         Launch.LaunchAsync(
             engine,
@@ -72,17 +83,18 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         );
 
     [Fact]
-    public async Task RefusesStoragePastItsExpiresAtWithSESSIONEXPIREDInStorageSetLaunchAndCreate()
+    public async Task RefusesStoragePastItsExpiresAtWithSESSIONEXPIREDInStorageSetAndBothFormsOfLaunch()
     {
         var fake = new CoreFakeEngine(state: true) { StateExpiresAt = "2000-01-01T00:00:00Z" };
         var context = await Host(fake, new LaunchOptions { App = FakeApp });
         var storage = await context.Storage.GetAsync();
         var set = await Assert.ThrowsAsync<ConfigurationException>(() => context.Storage.SetAsync(storage));
         var launch = await Assert.ThrowsAsync<ConfigurationException>(() => LaunchWith(fake, FakeApp, storage));
-        var create = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            context.CreateAsync(new ContextOptions { Storage = storage })
+        await using var runtime = Prepare(fake);
+        var shared = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage })
         );
-        foreach (var expired in new[] { set, launch, create })
+        foreach (var expired in new[] { set, launch, shared })
         {
             Assert.Equal("SESSION_EXPIRED", expired.Code);
             Assert.Contains("expired at 2000-01-01T00:00:00Z", expired.Message, StringComparison.Ordinal);
@@ -92,7 +104,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RefusesStorageAnotherAppReadWithSESSIONMISMATCHInStorageSetLaunchAndCreate()
+    public async Task RefusesStorageAnotherAppReadWithSESSIONMISMATCHInStorageSetAndBothFormsOfLaunch()
     {
         var fake = new CoreFakeEngine(state: true);
         var other = await Host(fake, new LaunchOptions { App = new LaunchApp { Url = "http://127.0.0.1:9/other" } });
@@ -100,10 +112,11 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         var context = await Host(fake, new LaunchOptions { App = FakeApp });
         var set = await Assert.ThrowsAsync<ConfigurationException>(() => context.Storage.SetAsync(storage));
         var launch = await Assert.ThrowsAsync<ConfigurationException>(() => LaunchWith(fake, FakeApp, storage));
-        var create = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            context.CreateAsync(new ContextOptions { Storage = storage })
+        await using var runtime = Prepare(fake);
+        var shared = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage })
         );
-        foreach (var mismatch in new[] { set, launch, create })
+        foreach (var mismatch in new[] { set, launch, shared })
         {
             Assert.Equal("SESSION_MISMATCH", mismatch.Code);
             Assert.Contains("another engine, engine version, or app", mismatch.Message, StringComparison.Ordinal);
@@ -148,10 +161,11 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
             )
         );
         Assert.Equal("SESSION_INVALID", passwd.Code);
-        var create = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            context.CreateAsync(new ContextOptions { Storage = Bytes("not json") })
+        await using var runtime = Prepare(new WebEngineAdapter(new WebEngineOptions { Headless = true }), app);
+        var shared = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Storage = Bytes("not json") })
         );
-        Assert.Equal("SESSION_INVALID", create.Code);
+        Assert.Equal("SESSION_INVALID", shared.Code);
         var launch = await Assert.ThrowsAsync<ConfigurationException>(() =>
             LaunchWith(new WebEngineAdapter(new WebEngineOptions { Headless = true }), app, Bytes("not json"))
         );
