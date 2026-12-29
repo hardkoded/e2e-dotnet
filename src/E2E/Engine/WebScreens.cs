@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -12,8 +13,14 @@ namespace E2E.Engine;
 /// </summary>
 public sealed partial class WebEngineAdapter
 {
-    /// <summary>How long a tab gets to say its document's title, as a window of <c>@e2e-dev/electron</c> does (upstream's <c>TITLE_MS</c>).</summary>
-    private static readonly TimeSpan TitleBudget = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// How long a Chromium tab gets to say its document's title before it is listed with the one the browser holds (upstream's
+    /// <c>TITLE_TIMEOUT_MS</c>).
+    /// </summary>
+    private static readonly TimeSpan TitleBudget = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The same for Firefox and WebKit, where the browser holds no title to fall back to (.NET-only: upstream is Chromium).</summary>
+    private static readonly TimeSpan UnshownTitleBudget = TimeSpan.FromSeconds(1);
 
     /// <summary>The least a tab gets to say its title when its call has next to no time left.</summary>
     private static readonly TimeSpan TitleFloor = TimeSpan.FromMilliseconds(50);
@@ -70,7 +77,7 @@ public sealed partial class WebEngineAdapter
         )
         {
             var id = IdOf(tab);
-            var title = await TitleOfAsync(tab.Page, context, cancellationToken).ConfigureAwait(false);
+            var title = await TitleOfAsync(tab, context, cancellationToken).ConfigureAwait(false);
             return new EngineScreen(id, title, ReferenceEquals(ShownTab(), tab), IsFirst(tab))
             {
                 Location = tab.Page.Url,
@@ -79,23 +86,52 @@ public sealed partial class WebEngineAdapter
 
         /// <summary>
         /// The document title of a tab. A read that loses its document to a navigation is made again of the document that replaced it: the
-        /// title a user reads is the new one. A tab that does not say it within <see cref="TitleBudget"/> (its page is busy) has an empty
-        /// one, so it holds back no listing of the others (upstream's <c>titleOf</c>).
+        /// title a user reads is the new one. A Chromium tab that does not say it within <see cref="TitleBudget"/> (its page is busy) has
+        /// the title the browser holds, so it holds back no listing of the others, and a later listing does not wait for the same read
+        /// again (upstream's <c>CdpPage.title</c>). A Firefox or WebKit tab has an empty one after <see cref="UnshownTitleBudget"/>.
         /// </summary>
         private static async Task<string> TitleOfAsync(
-            IPage page,
+            AttemptTab tab,
             OperationContext context,
             CancellationToken cancellationToken
         )
         {
-            // .NET-only floor: a read is an IPC round trip, which a deadline of upstream's `Math.max(1, ...)` milliseconds would cut off before it answers.
-            var limit = context.Timeout is { } timeout && timeout < TitleBudget ? timeout : TitleBudget;
+            var page = tab.Page;
+            var chromium = PageWorld.IsChromium(page);
+            var pending =
+                tab.TitleRead is { } held && held.Page == page && !held.Read.IsCompleted ? held : ReadTitle(tab);
+            var budget = chromium ? TitleBudget : UnshownTitleBudget;
+            var limit = budget - Stopwatch.GetElapsedTime(pending.StartedAt);
+            if (context.Timeout is { } timeout && timeout < limit)
+            {
+                limit = timeout;
+            }
+
+            // .NET-only floor: a read is an IPC round trip, which a deadline of upstream's `Math.max(0, ...)` milliseconds would cut off before it answers.
             limit = limit < TitleFloor ? TitleFloor : limit;
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(limit);
+            try
+            {
+                return await pending.Read.WaitAsync(limit, cancellationToken).ConfigureAwait(false);
+            }
+            catch (System.TimeoutException)
+            {
+                // The read may have answered as the wait ran out.
+                if (pending.Read.IsCompletedSuccessfully)
+                {
+                    return await pending.Read.ConfigureAwait(false);
+                }
+
+                return chromium ? await ShownTitleAsync(page, cancellationToken).ConfigureAwait(false) : "";
+            }
+        }
+
+        /// <summary>Starts a read of the title of the tab's document, which later listings share while it is unanswered (upstream's <c>readTitle</c>).</summary>
+        private static PendingTitle ReadTitle(AttemptTab tab)
+        {
+            var page = tab.Page;
             async Task<string> Read()
             {
-                for (; ; )
+                for (var tries = 0; tries < 3; tries++)
                 {
                     try
                     {
@@ -105,17 +141,62 @@ public sealed partial class WebEngineAdapter
                         when (!page.IsClosed
                             && cause is not System.TimeoutException
                             && WebErrors.IsNavigationRace(cause)
-                            && !cancellationToken.IsCancellationRequested
-                            && !deadline.IsCancellationRequested
                         ) { }
+                }
+
+                return "";
+            }
+
+            var pending = new PendingTitle(page, Read(), Stopwatch.GetTimestamp());
+            // A listing that gave up on the read leaves nobody to see it fail.
+            _ = pending.Read.ContinueWith(
+                static read => _ = read.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+            tab.TitleRead = pending;
+            return pending;
+        }
+
+        /// <summary>
+        /// The title the browser holds for a Chromium tab, which its process answers while the page is busy (upstream's <c>shownTitle</c>).
+        /// </summary>
+        private static async Task<string> ShownTitleAsync(IPage page, CancellationToken cancellationToken)
+        {
+            async Task<string> Read()
+            {
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                try
+                {
+                    var history = await session.SendAsync("Page.getNavigationHistory").ConfigureAwait(false);
+                    var current = history!.Value.GetProperty("currentIndex").GetInt32();
+                    return history.Value.GetProperty("entries")[current].GetProperty("title").GetString() ?? "";
+                }
+                finally
+                {
+                    _ = session
+                        .DetachAsync()
+                        .ContinueWith(
+                            static detach => _ = detach.Exception,
+                            CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default
+                        );
                 }
             }
 
+            var read = Read();
             try
             {
-                return await Read().WaitAsync(deadline.Token).ConfigureAwait(false);
+                return await read.WaitAsync(TitleBudget, cancellationToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (System.TimeoutException)
+            {
+                return "";
+            }
+            catch (PlaywrightException cause)
+                when (cause.Message.Contains("Not attached to an active page", StringComparison.Ordinal))
             {
                 return "";
             }
