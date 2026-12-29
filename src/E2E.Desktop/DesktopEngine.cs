@@ -303,7 +303,12 @@ public static partial class DesktopEngine
                 Close = async (target, call) =>
                     await held.Value.CloseScreenAsync(target.Id, Operation(call)).ConfigureAwait(false),
             },
-            Extend = (_, _) => new EngineExtension { Metadata = new DesktopMetadata(() => held.Value.DriverVersion) },
+            Extend = (_, _) =>
+                new EngineExtension
+                {
+                    Metadata = new DesktopMetadata(() => held.Value.DriverVersion),
+                    Screen = (_, _, step) => new DesktopScreenMembers(DesktopMouse.Create(() => held.Value, step)),
+                },
             Dispose = dispose =>
             {
                 ArgumentNullException.ThrowIfNull(dispose);

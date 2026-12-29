@@ -327,7 +327,8 @@ of either cancels the other, is a run error, and no test runs.
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
-  its todo in its arrange block.
+  its todo in its arrange block. The exception is a state held between a
+  desktop `Mouse.DownAsync()` and `Mouse.UpAsync()`, such as a drag preview.
 - **Test isolation:** each test owns its starting state. Clean up shared
   server data in the framework's teardown, never at the end of a test body,
   and never chain tests across shared state.

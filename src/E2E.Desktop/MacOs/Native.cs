@@ -249,6 +249,12 @@ internal static unsafe partial class Native
     );
 
     [LibraryImport(CoreGraphicsPath)]
+    public static partial nint CGEventCreate(nint source);
+
+    [LibraryImport(CoreGraphicsPath)]
+    public static partial CGPoint CGEventGetLocation(nint eventRef);
+
+    [LibraryImport(CoreGraphicsPath)]
     public static partial void CGEventSetFlags(nint eventRef, ulong flags);
 
     /// <summary><c>CGEventKeyboardSetUnicodeString(event, UniCharCount stringLength, const UniChar *unicodeString)</c>.</summary>
