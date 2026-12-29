@@ -390,6 +390,13 @@ public sealed record EngineOpenOptions
     /// The engine-specific settings for this client alone, as upstream's <c>EngineLaunchOptions.overrides</c>.
     /// </summary>
     public object? Overrides { get; init; }
+
+    /// <summary>
+    /// The budget of a call that brings none of its own, the config's <c>actionTimeout</c> or <c>launch</c>'s <c>Timeout</c>; null when
+    /// core opened no attempt. .NET-only: upstream gives every call its <c>operation.timeoutMs</c>, and the port's browser members pass
+    /// the web session a token alone, so the session takes the budget as it opens.
+    /// </summary>
+    internal TimeSpan? ActionTimeout { get; init; }
 }
 
 /// <summary>One worker or host scope, as <see cref="Engine{TWorkerData}.Start"/> returns it (upstream's <c>EngineWorker</c>).</summary>
