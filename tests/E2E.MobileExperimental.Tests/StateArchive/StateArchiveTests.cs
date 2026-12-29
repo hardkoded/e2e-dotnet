@@ -70,4 +70,12 @@ public sealed class StateArchiveTests : StateTestBase
 
         Assert.IsType<AndroidAppStateData>(state);
     }
+
+    [Fact]
+    public void Reads_the_last_of_two_equal_keys_below_the_top_level()
+    {
+        var parsed = StateCodec.ParseJson("""{"files":[{"name":"a","name":"b"}]}""");
+
+        Assert.Equal("b", (string?)parsed!["files"]![0]!["name"]);
+    }
 }
