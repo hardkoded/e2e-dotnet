@@ -260,7 +260,8 @@ public static class MobileTools
 
     private static int Times(JsonNode? requested) =>
         requested is JsonValue value
-        && value.TryGetValue<double>(out var number)
+        && value.GetValueKind() == JsonValueKind.Number
+        && double.Parse(value.ToJsonString(), CultureInfo.InvariantCulture) is var number
         && number == Math.Floor(number)
         && number is >= 1 and <= 20
             ? (int)number

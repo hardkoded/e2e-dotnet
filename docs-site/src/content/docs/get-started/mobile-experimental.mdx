@@ -81,29 +81,18 @@ public sealed class GreetingTests : MobileAppTest
 `MobileTools` in `E2E.MobileExperimental` builds the tools an agent needs beyond
 the screen: `MobileTools.Create` has `open_app` and `alert`,
 `MobileTools.TvTools` has `tv_remote`, and `MobileTools.FoldTools` has `fold`.
-Build each pack over the engine the test runs, so hold that engine and override
-`CreateEngineDefinition()` and `AgentTools`:
+Build each pack over the engine the test runs, which on a `MobileAppTest` is
+`CreateEngineDefinition()`, built from your `e2e.config.json`:
 
 ```csharp
 using E2E;
-using E2E.Engine;
 using E2E.MobileExperimental;
-using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.NUnit;
 
 public sealed class SettingsTests : MobileAppTest
 {
-    private static readonly IEngineDefinition s_iphone = MobileEngine.Create(
-        new MobileOptions
-        {
-            Platform = Platform.Ios,
-            App = new MobileAppOptions { BundleId = "com.apple.Preferences" },
-        }
-    );
-
-    protected override IEngineDefinition? CreateEngineDefinition() => s_iphone;
-
-    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => MobileTools.Create(s_iphone);
+    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
+        MobileTools.Create(CreateEngineDefinition()!);
 }
 ```
 

@@ -113,6 +113,44 @@ public sealed class EngineTests
         Assert.Empty(typeof(Device).GetMethod(nameof(Device.IsLockedAsync))!.GetParameters());
     }
 
+    [Fact]
+    public void Refuses_an_app_with_neither_an_installed_bundle_nor_a_build() =>
+        Assert.Equal(
+            "INVALID_CONFIG",
+            Assert
+                .ThrowsAny<E2EException>(() =>
+                    MobileEngine.Create(new MobileOptions { Platform = Platform.Ios, App = new MobileAppOptions() })
+                )
+                .Code
+        );
+
+    [Fact]
+    public void Takes_text_or_a_key_name_on_the_keyboard_and_a_readonly_viewport()
+    {
+        foreach (var name in new[] { nameof(MobileKeyboard.TypeAsync), nameof(MobileKeyboard.PressAsync) })
+        {
+            // A Secret overload is inherited from the core keyboard, which refuses it; there is no key code overload.
+            var first = typeof(MobileKeyboard)
+                .GetMethods()
+                .Where(method => method.Name == name)
+                .Select(method => method.GetParameters()[0].ParameterType)
+                .ToHashSet();
+            Assert.Equal([typeof(string), typeof(Secret)], first);
+            Assert.All(typeof(MobileKeyboard).GetMethods().Where(method => method.Name == name), method =>
+                Assert.Equal(typeof(E2E.Keyboard), method.DeclaringType)
+            );
+        }
+
+        foreach (var name in new[] { nameof(ViewportSize.Width), nameof(ViewportSize.Height) })
+        {
+            var setter = typeof(ViewportSize).GetProperty(name)!.SetMethod!;
+            Assert.Contains(
+                typeof(System.Runtime.CompilerServices.IsExternalInit),
+                setter.ReturnParameter.GetRequiredCustomModifiers()
+            );
+        }
+    }
+
     private static Type Parameter(string method) =>
         Assert.Single(typeof(Device).GetMethod(method)!.GetParameters()).ParameterType;
 }
