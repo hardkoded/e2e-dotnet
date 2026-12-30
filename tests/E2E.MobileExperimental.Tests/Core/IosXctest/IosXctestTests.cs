@@ -354,11 +354,17 @@ public sealed class IosXctestTests : IDisposable
         // The first request finds it busy, and from then on nothing answers, so the time ends before the input is sent again.
         using var listener = Listener();
         using var seen = new BlockingCollection<JsonObject>();
-        var taken = Task.Run(() =>
-        {
-            var count = 0;
-            Serve(listener.AcceptTcpClient(), seen, ref count, (_, _) => new Answer.Refuse("BUSY", false));
-        });
+        // A thread of its own, as upstream's: a pool thread can be slower to start than the call's time.
+        var taken = Task.Factory.StartNew(
+            () =>
+            {
+                var count = 0;
+                Serve(listener.AcceptTcpClient(), seen, ref count, (_, _) => new Answer.Refuse("BUSY", false));
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default
+        );
         using var client = new CoreClient(LinkTo(listener), restart: null);
         var failure = Fakes.Fails(() => client.Send(Effect.Act, TapRequest(), Call(1500)));
         Assert.Equal((DriverErrorCode.Timeout, false), (failure.Code, failure.Delivered));
