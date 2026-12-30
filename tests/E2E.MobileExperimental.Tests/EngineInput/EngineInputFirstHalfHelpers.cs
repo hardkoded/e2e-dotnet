@@ -480,6 +480,13 @@ public abstract class EngineInputTestBase : HarnessTestBase
 
     protected static EngineCall Operation(int timeoutMs = 30_000) => Harness.Operation(timeoutMs: timeoutMs);
 
+    /// <summary>
+    /// Upstream's <c>setTimeout(() => controller.abort(), ms)</c>. Call it before the operation starts and dispose it with the test: the clock then
+    /// holds the timer beside the operation's own, fires them in due-time order, and the cancel runs on the firing thread.
+    /// </summary>
+    protected static ITimer CancelAfter(Harness h, int ms, CancellationTokenSource controller) =>
+        h.Clock.CreateTimer(_ => controller.Cancel(), null, TimeSpan.FromMilliseconds(ms), Timeout.InfiniteTimeSpan);
+
     protected static Task Drive(Harness h, Task task) => Timers(h).DriveAsync(task);
 
     protected static Task<T> Drive<T>(Harness h, Task<T> task) => Timers(h).DriveAsync(task);
