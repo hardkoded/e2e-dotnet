@@ -77,7 +77,6 @@ public sealed class Harness
             )
             .ToLowerInvariant()[..8];
 
-    private readonly IStateCommandRunner? _stateRunner;
     private readonly List<EngineWorker> _workers = [];
     private readonly List<EngineSessionHandle> _handles = [];
     private readonly List<Prepared> _prepared = [];
@@ -87,7 +86,6 @@ public sealed class Harness
     private Harness(HarnessOptions options, bool pinned, IStateCommandRunner? stateRunner)
     {
         Options = options;
-        _stateRunner = stateRunner;
         Fake = new FakeDriver(options.Platform, options.Coordinates ?? AndroidCoordinates.Dp);
         Events = [];
         var app = BuildApp(options, pinned);
@@ -95,6 +93,11 @@ public sealed class Harness
         if (options.Time is not null)
         {
             Runtime = Runtime with { Time = options.Time };
+        }
+
+        if (stateRunner is not null)
+        {
+            Runtime = Runtime with { StateRunner = stateRunner };
         }
 
         Engine = MobileEngine.BuildEngine(Runtime);

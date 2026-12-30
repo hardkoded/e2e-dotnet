@@ -118,5 +118,7 @@ internal static class ApksimDoctor
     }
 
     public static IReadOnlyList<DoctorCheck> Examine(string? deviceId, Call call) =>
-        deviceId is null ? [Command(null, call)] : [Command(deviceId, call), Device(deviceId, call)];
+        deviceId is null
+            ? [Command(null, call)]
+            : [Command(deviceId, call), Device(deviceId, call) with { OnDevice = true }];
 }

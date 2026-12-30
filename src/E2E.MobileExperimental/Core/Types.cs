@@ -946,6 +946,10 @@ public sealed record DoctorCheck
     /// <summary>What to do about it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Hint { get; init; }
+
+    /// <summary>It is about the device that was asked for, and not about this machine.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OnDevice { get; init; }
 }
 
 public sealed record DoctorReport
