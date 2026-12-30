@@ -243,14 +243,11 @@ public sealed class OffPageLocateTests
         for (var i = 0; i < 100; i++)
         {
             var started = Stopwatch.StartNew();
-            try
-            {
-                Assert.Empty(await IdsAsync(none));
-            }
-            catch (EngineException ex) when (ex.Retryable)
-            {
-                // The frame is not there.
-            }
+            string[] ids = [];
+            var thrown = await Record.ExceptionAsync(async () => ids = await IdsAsync(none));
+            // It reads no match, or says the frame is not there.
+            Assert.True(thrown is null or EngineException { Retryable: true }, thrown?.ToString());
+            Assert.Empty(ids);
 
             // A read that waited for a missing frame would take the whole budget.
             Assert.True(started.Elapsed < Timeout / 2);
