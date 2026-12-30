@@ -468,7 +468,15 @@ internal static class HostTestFilters
         {
             Platform = offTarget.Platform,
         };
-        var selection = new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null);
+        // An off-target setup test is a non-run result too, which upstream drops; the report is still written.
+        var selection = test.Saves is null
+            ? new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null)
+            : new HostSelection(
+                new Dictionary<string, string>(StringComparer.Ordinal) { [test.Key] = offTarget.Skip.Reason },
+                [],
+                [],
+                null
+            );
         await WriteReportAsync(config, selection, cancellationToken, resultsRoot, runsOn).ConfigureAwait(false);
     }
 
@@ -570,7 +578,13 @@ internal static class HostTestFilters
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(selection);
-        if (selection.Changes is null && selection.Results.Count == 0 && selection.Previous is null)
+        // A left-out setup test has no result, so `Excluded` says a filter had a say when no result does.
+        if (
+            selection.Changes is null
+            && selection.Results.Count == 0
+            && selection.Excluded.Count == 0
+            && selection.Previous is null
+        )
         {
             return;
         }

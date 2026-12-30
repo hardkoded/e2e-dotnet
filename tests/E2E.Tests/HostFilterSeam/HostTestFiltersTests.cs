@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Reports;
 using E2E.Tests.Changes;
 using Wire = E2E.Reports;
@@ -359,6 +360,104 @@ public sealed class HostTestFiltersTests : IDisposable
         Assert.Equal(["App.Tests.Auth.AuthTests.Admin"], [.. selection.Excluded.Keys]);
         // Upstream drops a setup test from the non-run results, so the left-out setup test has no result.
         Assert.Empty(selection.Results);
+    }
+
+    // .NET-only: the host writes the report from the selection, where upstream's runner writes one for every run.
+    [Fact]
+    public async Task Writes_a_report_when_only_a_setup_test_is_left_out()
+    {
+        var (_, config) = Repo();
+        var results = Directory.CreateTempSubdirectory("e2e-setup-only-").FullName;
+        _dirs.Add(results);
+        DiscoveredTest[] discovered =
+        [
+            Found("App.Tests.Auth", "AuthTests", "Login") with
+            {
+                Saves = ["user"],
+                Fixme = true,
+                SkipReason = "fixme",
+            },
+        ];
+        var selection = await E2E.HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            discovered,
+            _ => { },
+            CancellationToken.None
+        );
+
+        await E2E.HostTestFilters.WriteReportAsync(
+            config,
+            selection,
+            CancellationToken.None,
+            Path.Combine(results, "results")
+        );
+
+        Assert.Empty(selection.Results);
+        Assert.True(File.Exists(E2E.ReportFile.PathFor(Path.Combine(results, "results"))));
+    }
+
+    // .NET-only: the adapters report an off-target test one at a time; upstream's runner drops a setup test from the non-run results.
+    [Fact]
+    public async Task Gives_an_off_target_setup_test_no_result()
+    {
+        var (_, config) = Repo();
+        var output = Directory.CreateTempSubdirectory("e2e-setup-off-target-").FullName;
+        _dirs.Add(output);
+        var results = Path.Combine(output, "results");
+        var test = Found("App.Tests.Auth", "AuthTests", "Login") with { Saves = ["user"] };
+
+        await E2E.HostTestFilters.ReportOffTargetAsync(
+            config,
+            test,
+            new E2E.OffTargetException(new E2E.SkipInfo("platform", "needs android"), "web", "web"),
+            config.Target,
+            results,
+            CancellationToken.None
+        );
+
+        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(E2E.ReportFile.PathFor(results)));
+        Assert.Empty(report.RootElement.GetProperty("run").GetProperty("results").EnumerateArray());
+    }
+
+    // .NET-only: upstream records its non-run results after an interrupt too (`pendingNonRun`); the in-memory run has no upstream `it`.
+    [Fact]
+    public async Task A_forced_interrupt_keeps_the_left_out_results_and_adds_none_for_a_setup_test()
+    {
+        var (_, config) = Repo();
+        DiscoveredTest[] discovered =
+        [
+            Found("App.Tests.Auth", "AuthTests", "Login") with
+            {
+                Saves = ["user"],
+            },
+            Found("App.Tests.Cart", "CartTests", "Adds_an_item") with
+            {
+                Fixme = true,
+                SkipReason = "fixme",
+            },
+            Found("App.Tests.Cart", "CartTests", "Views_an_order"),
+        ];
+        using var force = new CancellationTokenSource();
+        await force.CancelAsync();
+
+        var outcome = await E2E.Runner.RunDiscoveredAsync(
+            config,
+            discovered,
+            _ => Task.CompletedTask,
+            forceToken: force.Token
+        );
+
+        Assert.Equal(
+            [
+                ("Adds_an_item", E2E.Reports.ResultStatus.Skipped),
+                ("Views_an_order", E2E.Reports.ResultStatus.Interrupted),
+            ],
+            outcome
+                .Report.Run.Results.Select(result => (result.TitlePath[^1].Split('.')[^1], result.Status))
+                .OrderBy(result => result.Item1, StringComparer.Ordinal)
+        );
     }
 
     // .NET-only: see above.
