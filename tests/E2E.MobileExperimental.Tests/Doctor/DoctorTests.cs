@@ -442,7 +442,19 @@ public sealed class DoctorTests : HarnessTestBase, IDisposable
             "plutil",
             ["-convert", "binary1", Path.Combine(appDir, "Info.plist")]
         );
-        await convert.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            await convert.WaitForExitAsync(limit.Token);
+        }
+        finally
+        {
+            if (!convert.HasExited)
+            {
+                convert.Kill(entireProcessTree: true);
+            }
+        }
+
         Assert.Equal(0, convert.ExitCode);
         await AssertRefusedAsync();
     }

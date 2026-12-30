@@ -20,7 +20,9 @@ public sealed class EngineTests
         MobileApp app,
         MobileScreenMembers screen,
         MobileKeyboard keyboard,
-        MobileMetadata metadata
+        MobileMetadata metadata,
+        E2E.App core,
+        E2E.Screen page
     )
     {
         Engine<MobileResource> engine = MobileEngine.Create(
@@ -58,6 +60,25 @@ public sealed class EngineTests
         };
         ActionOptions navigate = new MobileNavigateOptions { App = "dev.example" };
         _ = (open, navigate);
+        await core.OpenAsync();
+        await core.OpenAsync(
+            new MobileAppOpenOptions
+            {
+                Restart = true,
+                LaunchArguments = ["-flag"],
+                Permissions = LaunchPermissions.Of(
+                    new Dictionary<Permission, PermissionState> { [Permission.Camera] = PermissionState.Grant }
+                ),
+                Timeout = TimeSpan.FromSeconds(60),
+            }
+        );
+        await page.NavigateAsync(
+            "myapp://orders/42",
+            new MobileNavigateOptions { App = "dev.example", Timeout = TimeSpan.FromSeconds(10) }
+        );
+        await page.BackAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
+        await core.CloseAsync();
+        await core.OpenAsync(open);
     }
 
     private static bool Declares(Type type, string member) =>
