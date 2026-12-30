@@ -39,6 +39,7 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
     private readonly DeviceAccess _access;
     private readonly IStateCommandRunner? _stateRunner;
     private readonly TimeProvider _time;
+    private readonly Func<IStorageBackend>? _createLocalStorageBackend;
     private readonly DriverLink _link;
     private readonly ScreenRest _rest;
     private readonly SurfaceApps _apps;
@@ -60,7 +61,8 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
         DeviceAccess access,
         SurfaceSettings? settings = null,
         IStateCommandRunner? stateRunner = null,
-        TimeProvider? time = null
+        TimeProvider? time = null,
+        Func<IStorageBackend>? createLocalStorageBackend = null
     )
     {
         ArgumentNullException.ThrowIfNull(access);
@@ -69,6 +71,7 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
         Settings = settings ?? SurfaceSettings.From(access.Options);
         _stateRunner = stateRunner;
         _time = time ?? TimeProvider.System;
+        _createLocalStorageBackend = createLocalStorageBackend;
         _link = new DriverLink(() => _handle?.OnTiming, _time);
         _rest = new ScreenRest(Options.Platform, Settings, _link, ReadScreen, _time);
         _apps = new SurfaceApps(this);
@@ -168,6 +171,11 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
         )
         {
             return null;
+        }
+
+        if (_createLocalStorageBackend is not null)
+        {
+            return _createLocalStorageBackend();
         }
 
         return MobileState.CreateLocalStorageBackend(

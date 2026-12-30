@@ -215,6 +215,13 @@ internal sealed class NextTimerClock : TimeProvider
 {
     private const int IdleMs = 60;
 
+    /// <summary>
+    /// The pause before a timer as far off as an operation's deadline fires. A loaded runner can stall the operation's own work for longer
+    /// than <see cref="IdleMs"/>, which vitest's fake timers cannot see happen.
+    /// </summary>
+    private const int FarIdleMs = 2_000;
+    private static readonly TimeSpan s_far = TimeSpan.FromSeconds(10);
+
     private readonly Lock _gate = new();
     private readonly List<PendingTimer> _timers = [];
     private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -346,12 +353,17 @@ internal sealed class NextTimerClock : TimeProvider
                 continue;
             }
 
-            if (!FireNext())
+            var fired = FireNext(Environment.TickCount64 - idleSince);
+            if (fired == false)
             {
                 await Task.Delay(2).ConfigureAwait(false);
             }
 
-            idleSince = Environment.TickCount64;
+            // A timer that is held back keeps the pause counting.
+            if (fired is not null)
+            {
+                idleSince = Environment.TickCount64;
+            }
         }
 
         return await task.ConfigureAwait(false);
@@ -369,7 +381,8 @@ internal sealed class NextTimerClock : TimeProvider
         return true;
     }
 
-    private bool FireNext()
+    /// <summary>Fires the next timer: false with none pending, null while a far one still waits for its longer pause.</summary>
+    private bool? FireNext(long idleMs)
     {
         PendingTimer? next;
         lock (_gate)
@@ -379,6 +392,11 @@ internal sealed class NextTimerClock : TimeProvider
             if (next is null)
             {
                 return false;
+            }
+
+            if (next.DueAt - _now.UtcTicks >= s_far.Ticks && idleMs < FarIdleMs)
+            {
+                return null;
             }
 
             if (next.DueAt > _now.UtcTicks)
