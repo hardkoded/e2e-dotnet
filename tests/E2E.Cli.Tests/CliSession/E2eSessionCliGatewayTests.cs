@@ -186,27 +186,28 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
         }
 
         process.StandardInput.Close();
-        var exitTask = process.WaitForExitAsync();
-        if (timeout is not null)
+        if (timeout is null)
         {
-            var delayTask = Task.Delay(timeout.Value);
-            var finished = await Task.WhenAny(exitTask, delayTask).ConfigureAwait(false);
-            if (finished == delayTask)
+            await process.WaitForExitAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            using var bound = new CancellationTokenSource(timeout.Value);
+            try
             {
-                try
+                await process.WaitForExitAsync(bound.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited)
                 {
                     process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                    // The process already exited.
                 }
 
                 throw new TimeoutException($"The CLI invocation did not exit within {timeout}.");
             }
         }
 
-        await exitTask.ConfigureAwait(false);
         return new CliResult(process.ExitCode, await stdout, await stderr);
     }
 
