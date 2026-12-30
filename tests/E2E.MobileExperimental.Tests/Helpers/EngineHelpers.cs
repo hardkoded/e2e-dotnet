@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.MobileExperimental;
 using E2E.MobileExperimental.Core;
@@ -144,6 +145,12 @@ internal static class EngineHelpers
         return (MobileKeyboard)
             handle.Extend!(step, screen).Keyboard!(core, new EngineScreen("first", "", false, true), step);
     }
+
+    /// <summary>Upstream's <c>remoteTool</c>: one press through the <c>tv_remote</c> agent tool.</summary>
+    public static Task<string> RemoteTool(Harness h, string key) =>
+        MobileTools
+            .TvTools(h.Engine)["tv_remote"]
+            .ExecuteAsync(new JsonObject { ["key"] = key }, CancellationToken.None);
 
     public static async Task<SemanticNode> Observed(Harness h, string name)
     {

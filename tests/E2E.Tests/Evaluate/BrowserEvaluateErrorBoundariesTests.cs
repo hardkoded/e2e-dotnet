@@ -45,7 +45,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         {
             var error = rejection.StartsWith("Target", StringComparison.Ordinal)
                 ? await EvaluateWhileAsync(session, () =>
-                    WebEngineAdapter.SurfaceOf(session.Engine)!.Page().CloseAsync()
+                    WebEngineAdapter.SurfaceOf(session.WebSession())!.Page().CloseAsync()
                 )
                 : await Assert.ThrowsAsync<EngineException>(() =>
                     session
@@ -80,7 +80,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            var surface = WebEngineAdapter.SurfaceOf(session.Engine)!;
+            var surface = WebEngineAdapter.SurfaceOf(session.WebSession())!;
             var error = await EvaluateWhileAsync(session, () =>
                 target == "page" ? surface.Page().CloseAsync() : surface.Context().CloseAsync()
             );
@@ -414,7 +414,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     }
 
     private static Task SetContentAsync(E2ESession session, string html) =>
-        WebEngineAdapter.SurfaceOf(session.Engine)!.Page().SetContentAsync(html);
+        WebEngineAdapter.SurfaceOf(session.WebSession())!.Page().SetContentAsync(html);
 
     /// <summary>Evaluates <paramref name="source"/> and expects <c>INVALID_ARGUMENT</c>, with <paramref name="message"/> when given.</summary>
     private static async Task AssertInvalidAsync(E2ESession session, string source, string? message)
@@ -432,7 +432,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         var started = new TaskCompletionSource();
         await WebEngineAdapter
-            .SurfaceOf(session.Engine)!
+            .SurfaceOf(session.WebSession())!
             .Page()
             .ExposeFunctionAsync("__e2eReady", () => started.TrySetResult());
         var pending = session.Web().EvaluateAsync<object>(Hang);
@@ -521,10 +521,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
                 BaseUrl = site.Url,
+                HookApp = HookApps.At(site.Url),
                 TestTitle = "context.evaluate error boundaries",
                 AssertionTimeout = TimeSpan.FromSeconds(5),
                 ActionTimeout = TimeSpan.FromSeconds(1),

@@ -77,36 +77,41 @@ public sealed class AppPermissionsTests
             // Every context of every attempt from here on answers like an older Chrome over CDP that does not know localNetworkAccess.
             var spying = false;
             var calls = new List<bool>();
-            var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true })
-            {
-                GrantContextPermissions = (context, names) =>
-                {
-                    if (spying)
+            var engine = EngineDefinitions.Of(
+                WebDefinition.DefineWebEngine(
+                    new WebEngineOptions { Headless = true },
+                    settings => new WebEngineAdapter(settings)
                     {
-                        lock (calls)
+                        GrantContextPermissions = (context, names) =>
                         {
-                            calls.Add(names.Contains("local-network-access"));
-                        }
+                            if (spying)
+                            {
+                                lock (calls)
+                                {
+                                    calls.Add(names.Contains("local-network-access"));
+                                }
 
-                        if (names.Contains("local-network-access"))
-                        {
-                            throw new PlaywrightException(
-                                "browserContext.grantPermissions: Unknown permission type: localNetworkAccess"
-                            );
-                        }
+                                if (names.Contains("local-network-access"))
+                                {
+                                    throw new PlaywrightException(
+                                        "browserContext.grantPermissions: Unknown permission type: localNetworkAccess"
+                                    );
+                                }
+                            }
+
+                            return context.GrantPermissionsAsync(names);
+                        },
                     }
-
-                    return context.GrantPermissionsAsync(names);
-                },
-            };
+                )
+            );
 
             async Task<E2ESession> StartAsync() =>
                 await E2ESession.StartAsync(
                     new E2ESessionOptions
                     {
-                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                        Definition = engine,
                         BaseUrl = site.Url,
-                        AllPermissions = true,
+                        HookApp = HookApps.At(site.Url) with { AllPermissions = true },
                         TargetName = "web",
                         ProjectRoot = projectRoot,
                         TestTitle = "app permissions",
@@ -161,12 +166,9 @@ public sealed class AppPermissionsTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                    ),
+                    Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
                     BaseUrl = site.Url,
-                    Permissions = permissions,
-                    AllPermissions = allPermissions,
+                    HookApp = HookApps.At(site.Url) with { Permissions = permissions, AllPermissions = allPermissions },
                     TargetName = "web",
                     ProjectRoot = projectRoot,
                     TestTitle = "app permissions",

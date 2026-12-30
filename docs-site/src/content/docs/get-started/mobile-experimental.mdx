@@ -14,9 +14,7 @@ managed code loaded into the test process, with no daemon and no Rust toolchain.
 It has the same API as `E2E.Mobile`, so a test written against `screen`,
 `expect`, `app`, `agent` and `context` runs on either one.
 
-This port is a work in progress: the engine, worker, device handle, pool, iOS
-simulator session, and the `MobileAppTest` framework base classes are ported,
-while the device agent tools (`tools.ts`) follow in a later slice (#4831). See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
+This port is a work in progress. See [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md#mobile-experimental)
 for the exact parity list.
 
 ## Set up
@@ -77,6 +75,32 @@ public sealed class GreetingTests : MobileAppTest
     }
 }
 ```
+
+## Agent tools
+
+`MobileTools` in `E2E.MobileExperimental` builds the tools an agent needs beyond
+the screen: `MobileTools.Create` has `open_app` and `alert`,
+`MobileTools.TvTools` has `tv_remote`, and `MobileTools.FoldTools` has `fold`.
+Build each pack over the engine the test runs, which on a `MobileAppTest` is
+`CreateEngineDefinition()`, built from your `e2e.config.json`:
+
+```csharp
+using E2E;
+using E2E.MobileExperimental;
+using E2E.MobileExperimental.NUnit;
+
+public sealed class SettingsTests : MobileAppTest
+{
+    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
+        MobileTools.Create(CreateEngineDefinition()!);
+}
+```
+
+`MobileTools.UnstableDeviceSession(engines)` gives a custom tool the open
+device's `DeviceSession`, the same object as `MobileContext.UnstableRaw`. Pass
+every device engine to each of these methods. Outside a test, or with several
+devices open, they fail with `INVALID_STATE`. Tool and driver calls are not
+replayed from the cache.
 
 ### iPhones and iPads
 
