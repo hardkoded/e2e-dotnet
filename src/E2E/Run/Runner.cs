@@ -2124,7 +2124,7 @@ internal static partial class Runner
                         finished.Add(test.Key);
                     }
 
-                    // A test left out is recorded once, with the filter that left it out when one did. A setup
+                    // A test left out is recorded once, with the filter that left it out when one did; a setup
                     // test has no left-out result, as upstream's non-run filter drops setup tests from the results.
                     if (test.Saves is null)
                     {
