@@ -6,6 +6,7 @@ using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.IosSim;
 using CoreAccessibility = E2E.MobileExperimental.Core.IosSim.Accessibility;
 using CoreCall = E2E.MobileExperimental.Core.Call;
+using CoreDevice = E2E.MobileExperimental.Core.IosSim.Device;
 using CoreHid = E2E.MobileExperimental.Core.IosSim.Hid;
 using CorePasteboard = E2E.MobileExperimental.Core.IosSim.Pasteboard;
 using CorePulse = E2E.MobileExperimental.Core.IosSim.Pulse;
@@ -31,7 +32,7 @@ public sealed class SimulatorsTests
         {
             CoreWorker.Apart(new CoreCall("session", TimeSpan.FromMinutes(5), new CancelToken()), call =>
             {
-                var device = Simulators.Connect().Devices().First(found => found.Family() == Family.Phone);
+                var device = Phone(Simulators.Connect());
                 device.Boot(call);
                 var manager = new SessionManager(Backends.Default(), claims) { Handoff = TimeSpan.Zero };
                 SessionInfo info;
@@ -101,7 +102,7 @@ public sealed class SimulatorsTests
                 Assert.True(check.Status == DoctorStatus.Pass, $"{check.Name}: {check.Detail}")
             );
             var simulators = Simulators.Connect();
-            var device = simulators.Devices().First(found => found.Family() == Family.Phone);
+            var device = Phone(simulators);
             Assert.Equal(device.Udid(), simulators.Find(device.Udid().ToLowerInvariant()).Udid());
             Assert.True(device.Screen().Size.Width > 0);
             Assert.NotEmpty(device.LinkPrompts());
@@ -171,6 +172,14 @@ public sealed class SimulatorsTests
             return true;
         });
     }
+
+    /// <summary>A booted iPhone, such as the one CI boots before the tests, or else any iPhone.</summary>
+    private static CoreDevice Phone(Simulators simulators) =>
+        simulators
+            .Devices()
+            .Where(found => found.Family() == Family.Phone)
+            .OrderByDescending(found => found.IsBooted())
+            .First();
 }
 
 /// <summary>A test that boots a simulator of this Mac and changes it, so it runs only where asked for.</summary>
