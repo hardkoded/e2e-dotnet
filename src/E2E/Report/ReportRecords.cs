@@ -413,6 +413,10 @@ internal sealed record ReportSerialGroup
 /// <summary>Helpers over the records of a run (upstream's <c>run/records.ts</c>).</summary>
 internal static class ReportRecords
 {
+    /// <summary>Upstream's <c>isFailedStatus</c>: an attempt status that is not passed, skipped, or flaky.</summary>
+    public static bool IsFailedStatus(E2E.Reports.AttemptStatus status) =>
+        status is not (E2E.Reports.AttemptStatus.Passed or E2E.Reports.AttemptStatus.Skipped);
+
     /// <summary>
     /// Whether a serial member's record is a run of its body: every record but a skip the runner wrote for a member it never started. A member
     /// that skipped itself started its body (upstream's <c>memberRan</c>, whose self skip causes are <c>explicit</c>, <c>fixme</c>, and <c>todo</c>).

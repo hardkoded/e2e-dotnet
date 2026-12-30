@@ -682,7 +682,9 @@ public static class MarkdownReport
             skipped ? "skipped: " + Cell(result.Skip?.Reason ?? "skipped", MaxCellChars, InTable)
             : expected?.Error is { } covered
                 ? $"failed as expected: {Cell(expected.Reason, MaxCellChars, InTable)}, {Cell(covered.Code, MaxCellChars, InTable)}: {Cell(covered.Message, MaxCellChars, InTable)}"
-            : result.Status == ResultStatus.Flaky ? Plural(final.FailedAttempts, "failed attempt") + " first"
+            : result.Status == ResultStatus.Flaky
+                ? final.FailedAttempts == 0 ? "its serial group passed on a retry"
+                    : Plural(final.FailedAttempts, "failed attempt") + " first"
             : "";
         var name = TestName(result, InTable) + (note.Length == 0 ? "" : " (" + note + ")");
         return Row([

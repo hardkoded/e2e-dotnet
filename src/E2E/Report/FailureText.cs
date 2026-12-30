@@ -989,6 +989,14 @@ internal static partial class FailureText
     internal static string KebabName<T>(T value)
         where T : struct, Enum => JsonNamingPolicy.KebabCaseLower.ConvertName(value.ToString());
 
+    /// <summary>Upstream's <c>flakyLine</c>: a flaky test that failed none of its own attempts passed on its serial group's retry.</summary>
+    private static string FlakyLine(Outcome final) =>
+        final.FailedAttempts == 0
+            ? "Its serial group passed on a retry; this test failed in none of its own attempts.  "
+            : "Passed after "
+                + Plural(final.FailedAttempts, "failed attempt")
+                + "; this page tells the last failure.  ";
+
     /// <summary>Renders one traced result as its own markdown page: a failed or flaky one tells its failure, a passing one its steps.</summary>
     public static string RenderTracePage(
         Report report,
@@ -1088,11 +1096,7 @@ internal static partial class FailureText
 
         if (result.Status == ResultStatus.Flaky)
         {
-            lines.Add(
-                "Passed after "
-                    + Plural(final.FailedAttempts, "failed attempt")
-                    + "; this page tells the last failure.  "
-            );
+            lines.Add(FlakyLine(final));
         }
 
         if (lines[^1].Length > 0)
