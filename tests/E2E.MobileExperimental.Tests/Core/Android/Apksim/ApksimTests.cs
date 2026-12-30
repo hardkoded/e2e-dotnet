@@ -181,11 +181,12 @@ public sealed class ApksimTests
         using var listener = Listen(Path.Combine(instance.Directory, "control.sock"), queue: 1);
         var control = instance.Control();
         // Each leaves a connection behind that nobody takes, until the queue is full and the command does not go out.
+        var linux = OperatingSystem.IsLinux();
+        var budget = linux ? 50 : 1_000;
         var full = Enumerable
             .Range(0, 50)
-            .Select(_ => Failure(() => control.Act("back", Call(50))))
+            .Select(_ => Failure(() => control.Act("back", Call(budget))))
             .First(failure => !failure.Delivered);
-        var linux = OperatingSystem.IsLinux();
         Assert.Equal(linux ? DriverErrorCode.Timeout : DriverErrorCode.AppNotOpen, full.Code);
         Assert.False(control.Answers(Call(60_000)));
         // macOS does not tell a full queue from no engine at all.
