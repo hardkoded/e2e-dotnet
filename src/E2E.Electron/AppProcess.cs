@@ -1331,15 +1331,18 @@ internal sealed partial class AppProcess
     private (RunningApp App, Action Launched, Task Attached) Start(LaunchSetup setup)
     {
         var appPath = setup.App.AppPath;
+        // An app launched from its path is held before its ready event until the engine attached. A packaged binary is
+        // not: its first window may run before the engine holds it.
+        var hold = appPath is null ? null : DevTools.HoldFirstWindows(setup.UserDataDir);
+        List<string> holdArgs = hold is null ? [] : [.. hold.Args, Path.GetFullPath(appPath!, setup.ProjectRoot)];
         List<string> args =
         [
             $"--user-data-dir={setup.UserDataDir}",
-            // The app makes its first window in its ready handler, maybe before the browser reads the engine's first command:
-            // that window may not be held, and its first document can start before it emulates a touchscreen. Every renderer
+            // A window that is not held can start its first document before it emulates a touchscreen. Every renderer
             // reads this switch as it starts, so every document has touch events from its first script. The switch alone
             // leaves `navigator.maxTouchPoints` at 0 and the pointer media queries on a mouse, which only emulation changes.
             .. (_options.Touchscreen ? new[] { "--touch-events=enabled" } : Array.Empty<string>()),
-            .. appPath is null ? [] : new[] { Path.GetFullPath(appPath, setup.ProjectRoot) },
+            .. holdArgs,
             .. setup.App.LaunchArguments ?? [],
             .. setup.Extra?.Args ?? [],
         ];
@@ -1395,7 +1398,7 @@ internal sealed partial class AppProcess
             TaskScheduler.Default
         );
         var app = new RunningApp(process, main, WithoutMain);
-        var watched = Watch(app, setup.Attempt);
+        var watched = Watch(app, setup.Attempt, hold?.Release);
         watchedLog = watched.Log;
         return (app, watched.Launched, watched.Attached);
     }
@@ -1425,13 +1428,15 @@ internal sealed partial class AppProcess
     /// <para>
     /// What a page logs waits until it is registered as a window or known never to be one, since a page logs before it answers, and until the
     /// launch that started it chose the window it ends on, which is the first: a splash registered before it is not. The main process's lines wait
-    /// in the same line during the launch, so the two keep the order they came in. It returns where the main process's lines go, and
-    /// <c>Launched</c>, which ends that second wait once the launch is over, and <c>Attached</c>, the hold of the app's new windows.
+    /// in the same line during the launch, so the two keep the order they came in. <c>releaseFile</c>, when set, is the file written so an app
+    /// held by <see cref="DevTools.HoldFirstWindows(string)"/> lets go. It returns where the main process's lines go, <c>Launched</c>, which ends
+    /// that second wait once the launch is over, and <c>Attached</c>, which settles once new windows are held and the held app, if any, let go.
     /// </para>
     /// </summary>
     private (Action<PageTarget?, AppLogEntry> Log, Action Launched, Task Attached) Watch(
         RunningApp app,
-        EngineAttemptContext attempt
+        EngineAttemptContext attempt,
+        string? releaseFile
     )
     {
         var root = app.Process.Browser.Root;
@@ -1617,8 +1622,9 @@ internal sealed partial class AppProcess
             }
         });
         Ignore(root.SendAsync("Target.setDiscoverTargets", new { discover = true }));
-        // Each new window waits, before its first document runs a script, for the scripts the reader depends on (`FollowAsync`).
-        var attached = DevTools.HoldNewWindowsAsync(root);
+        // Each new window waits, before its first document runs a script, for the scripts the reader depends on (`FollowAsync`), and an app
+        // held by a `--require` module lets go of its ready event.
+        var attached = DevTools.HoldNewWindowsAsync(root, releaseFile);
         app.Gone = app.Process.Exited.ContinueWith(
             exited =>
             {
