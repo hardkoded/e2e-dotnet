@@ -31,13 +31,15 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     /// The test's title: its cache identity, and the <c>Test:</c> line every prompt's context opens with.
     /// The default is the class and method name, with every argument in full, so each test and
     /// each data row keeps its own replay. The TUnit display name is not used, because a display name
-    /// can be changed by an attribute or shortened for long arguments.
+    /// can be changed by an attribute or shortened for long arguments. A generic class is written
+    /// with its type arguments by simple name, as NUnit writes it, so a new assembly version does
+    /// not change the title.
     /// </summary>
     protected virtual string CacheTitle(TUnitContext test)
     {
         ArgumentNullException.ThrowIfNull(test);
         var details = test.Metadata.TestDetails;
-        var name = details.ClassType.FullName + "." + details.MethodName;
+        var name = TypeDisplayName.GetDisplayName(details.ClassType) + "." + details.MethodName;
         return details.TestMethodArguments.Length > 0
             ? name
                 + "("
