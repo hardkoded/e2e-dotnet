@@ -15,7 +15,7 @@ public sealed class TheScriptsTheReaderDependsOnTests
     {
         var transport = new FakeTransport();
         var connection = new E2E.Electron.Cdp.Connection(transport);
-        _ = DevTools.HoldNewWindowsAsync(connection.Root);
+        _ = DevTools.HoldNewWindowsAsync(connection.Root, null);
         var sent = Assert.Single(transport.Sent);
         Assert.True(
             JsonNode.DeepEquals(

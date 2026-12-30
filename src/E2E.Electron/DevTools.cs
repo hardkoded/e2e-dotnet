@@ -626,12 +626,96 @@ internal class DevTools
             return result.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.True;
         });
 
+    /// <summary>What holds an app's first windows: the switches that load the hold into its main process, and the file that lets it go. Upstream's <c>FirstWindowsHold</c>.</summary>
+    /// <param name="Args">The switches that load the hold, before the app's path.</param>
+    /// <param name="Release">The file the engine writes to let a held app become ready.</param>
+    internal sealed record FirstWindowsHold(IReadOnlyList<string> Args, string Release);
+
+    /// <summary>
+    /// Electron's default app loads a <c>--require</c> module before the app's entry point: the file written here keeps the app's ready listeners
+    /// and <c>whenReady()</c> callers behind a barrier until the engine writes the release file, once the browser acknowledged auto-attach
+    /// (<see cref="HoldNewWindowsAsync"/>). Without it a window created in the ready handler runs its first script before the engine attached,
+    /// so an inline alert opens with no page handler to answer it and a closed shadow root it builds is missing from a locator's read. A file,
+    /// unlike the main process's inspector, reaches an app whose inspector address the engine never sees, and an app launched without a path (a
+    /// packaged binary) is not held: its first window may run before the engine holds it. Upstream's <c>holdFirstWindows</c>.
+    /// </summary>
+    public static FirstWindowsHold HoldFirstWindows(string directory)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        var file = Path.Combine(directory, $"e2e-start-{Guid.NewGuid()}.cjs");
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using (var stream = new FileStream(file, options))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(HoldPreload);
+        }
+
+        return new FirstWindowsHold(["--require", file], $"{file}.released");
+    }
+
+    /// <summary>
+    /// The JavaScript the hold file carries. It splices its own <c>--require</c> switch out of the app's arguments, keeps <c>app.whenReady()</c>
+    /// and <c>app.isReady()</c> answering behind a poll of the release file, and holds a <c>ready</c> event until then; a ready listener that
+    /// throws is re-raised as uncaught while <c>whenReady()</c> still resolves, as Electron's own ready event does. Upstream's template string in
+    /// <c>holdFirstWindows</c>.
+    /// </summary>
+    private const string HoldPreload = """
+        process.argv.splice(process.argv.indexOf('--require'), 2);
+        const fs = require('node:fs');
+        const release = __filename + '.released';
+        try { fs.unlinkSync(__filename); } catch {}
+        const { app } = require('electron');
+        const original = { emit: app.emit, whenReady: app.whenReady, isReady: app.isReady };
+        const attached = new Promise(resolve => {
+          const poll = setInterval(() => {
+            if (!fs.existsSync(release)) return;
+            clearInterval(poll);
+            try { fs.unlinkSync(release); } catch {}
+            resolve();
+          }, 5);
+        });
+        let notify;
+        let released = false;
+        const opened = Promise.all([original.whenReady.call(app), attached]).then(([event]) => {
+          released = true;
+          // As with Electron's own ready event, a listener that throws is uncaught and whenReady() still resolves.
+          try { notify?.(); } catch (error) { process.nextTick(() => { throw error; }); }
+          for (const name of Object.keys(held)) {
+            if (app[name] === held[name]) app[name] = original[name];
+          }
+          return event;
+        });
+        const held = {
+          whenReady: () => opened,
+          isReady: () => released,
+          emit(event, ...args) {
+            if (released || event !== 'ready') return original.emit.call(this, event, ...args);
+            notify = () => original.emit.call(this, event, ...args);
+            return this.listenerCount(event) > 0;
+          }
+        };
+        Object.assign(app, held);
+        """;
+
     /// <summary>
     /// Attaches to every window the app opens from here on, each held before its first document runs a script until
-    /// <see cref="StartWithReaderScripts"/> lets it go. A window already running when this is sent is attached and not held. Upstream's
-    /// <c>holdNewWindows</c>.
+    /// <see cref="StartWithReaderScripts"/> lets it go, and then lets an app that <see cref="HoldFirstWindows"/> held become ready. A window
+    /// already running when this is sent is attached and not held. Upstream's <c>holdNewWindows</c>.
     /// </summary>
-    public static async Task HoldNewWindowsAsync(CdpSession root) =>
+    /// <param name="root">The browser's root session.</param>
+    /// <param name="release">The file to write so a held app lets go, or null for an app that was not held.</param>
+    public static async Task HoldNewWindowsAsync(CdpSession root, string? release)
+    {
         await root.SendAsync(
                 "Target.setAutoAttach",
                 new
@@ -643,6 +727,28 @@ internal class DevTools
                 }
             )
             .ConfigureAwait(false);
+        if (release is not null)
+        {
+            WriteEmptyFile(release);
+        }
+    }
+
+    /// <summary>.NET-only: creates <paramref name="path"/> empty, with upstream's write mode for it (0600).</summary>
+    private static void WriteEmptyFile(string path)
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using var stream = new FileStream(path, options);
+    }
 
     /// <summary>
     /// Registers the scripts the reader depends on, before the app's own scripts in every document the window loads from here on and at once
