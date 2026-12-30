@@ -180,27 +180,8 @@ internal static class Phases
         }
         catch (Exception cause)
         {
-            var (_, classified, message, _) = ErrorSerializer.Classify(cause);
-            var code = cause is E2EException { Code: var runnerCode } ? runnerCode : classified;
-            // Redacted whole before the cut: a secret split over lines keeps no line of itself.
-            var first = (host.Redact is { } redact ? redact(message) : message).Split('\n')[0].Trim();
             host.Steps?.RecordEvent(
-                new StepEvent
-                {
-                    Kind = spec.Kind,
-                    StartedAt = startedAt,
-                    DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                    Status = string.Equals(code, ErrorSerializer.Cancelled, StringComparison.Ordinal)
-                        ? StepEventStatus.Cancelled
-                        : StepEventStatus.Failed,
-                    Name = spec.Name,
-
-                    // The runner's or the engine's code, or the error's type for a failure of neither.
-                    Code = string.Equals(code, "ERROR", StringComparison.Ordinal) ? cause.GetType().Name : code,
-
-                    // What went wrong, not only its code: the tool result the model read said it too.
-                    Detail = first.Length == 0 ? null : (spec.Name is null ? "" : spec.Name + ": ") + first,
-                }
+                FailureEvent(spec, startedAt, Stopwatch.GetElapsedTime(started), cause, host.Redact)
             );
 
             // Upstream's toAgentError: the caller reads the agent's error, the engine's own as its cause.
@@ -216,6 +197,38 @@ internal static class Phases
         {
             host.Debug.Record(spec.Phase, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
+    }
+
+    /// <summary>The event of a phase that failed (the <c>catch</c> of upstream's <c>instrumentPhase</c>).</summary>
+    public static StepEvent FailureEvent(
+        PhaseSpec spec,
+        DateTimeOffset startedAt,
+        TimeSpan duration,
+        Exception cause,
+        Func<string, string>? redact
+    )
+    {
+        var (_, classified, message, _) = ErrorSerializer.Classify(cause);
+        var code = cause is E2EException { Code: var runnerCode } ? runnerCode : classified;
+
+        // Redacted whole before the cut: a secret split over lines keeps no line of itself.
+        var first = (redact is null ? message : redact(message)).Split('\n')[0].Trim();
+        return new StepEvent
+        {
+            Kind = spec.Kind,
+            StartedAt = startedAt,
+            DurationMs = (long)duration.TotalMilliseconds,
+            Status = string.Equals(code, ErrorSerializer.Cancelled, StringComparison.Ordinal)
+                ? StepEventStatus.Cancelled
+                : StepEventStatus.Failed,
+            Name = spec.Name,
+
+            // The runner's or the engine's code, or the error's type for a failure of neither.
+            Code = string.Equals(code, "ERROR", StringComparison.Ordinal) ? cause.GetType().Name : code,
+
+            // What went wrong, not only its code: the tool result the model read said it too.
+            Detail = first.Length == 0 ? null : (spec.Name is null ? "" : spec.Name + ": ") + first,
+        };
     }
 }
 

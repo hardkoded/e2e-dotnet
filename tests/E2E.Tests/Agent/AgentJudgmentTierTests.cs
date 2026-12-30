@@ -5,6 +5,8 @@
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Tests.AgentAct;
+using E2E.Tests.CacheModelProvenance;
+using E2E.Tests.ReportJson;
 
 namespace E2E.Tests.Agent;
 
@@ -336,6 +338,52 @@ public sealed class AgentJudgmentTierTests
         Assert.DoesNotContain("<ledger>", everything, StringComparison.Ordinal);
         Assert.DoesNotContain("the Home heading is visible", everything, StringComparison.Ordinal);
         Assert.DoesNotContain("the observation supports the assertion", everything, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Writes_a_schema_valid_report_with_agent_metrics_and_model_provenance()
+    {
+        var judge = new NamedModel(
+            new ScriptedModel(_ => new ModelResponse
+            {
+                ToolCalls = ModelResponses.Done("passed", "the observation supports the assertion").ToolCalls,
+                Usage = new ModelCallUsage { InputTokens = 11, OutputTokens = 3 },
+            }),
+            "fake/judge"
+        );
+        using var report = new ReportDirectory();
+        var result = await RunAsync(
+            async ctx =>
+            {
+                await ctx.Screen.NavigateAsync("/");
+                await ctx.Agent.AssertAsync("the Home heading is visible");
+                await ctx.Agent.AssertAsync("the Increment button is visible");
+                await ctx.Agent.AssertAsync("the counter reads 0");
+                await ctx.Agent.AssertAsync("the About link is visible");
+                await ctx.Agent.WaitForAsync("the Late arrival button exists");
+            },
+            judge: judge,
+            report: report
+        );
+
+        Assert.Null(result.Error);
+        var steps = report.LastAttempt()["steps"]!.AsArray();
+        var agentSteps = steps.Where(step => (string?)step!["kind"] == "agent").ToList();
+        Assert.True(agentSteps.Count > 4);
+        Assert.All(agentSteps, step => Assert.NotNull(step!["metrics"]));
+        var judged = report.Step("agent.assert");
+        Assert.Equal(1, (int?)judged["metrics"]!["modelCalls"]);
+        Assert.Equal(0, (int?)judged["metrics"]!["actionSteps"]);
+        Assert.True((int)judged["metrics"]!["observationBytes"]! > 0);
+        var model = judged["model"]!;
+        Assert.Equal("fake", (string?)model["provider"]);
+        Assert.Equal("judge", (string?)model["model"]);
+        Assert.Equal("provider-default", (string?)model["endpoint"]);
+        Assert.Equal("policy-0.3", (string?)model["policyVersion"]);
+        Assert.Equal(1, (int?)model["calls"]);
+        Assert.Equal("provider", (string?)model["tokenAccounting"]);
+        Assert.Contains(judged["events"]!.AsArray(), each => (string?)each!["kind"] == "observation");
+        Assert.Contains(judged["events"]!.AsArray(), each => (string?)each!["kind"] == "model");
     }
 
     // Upstream also checks the policy version the system prompt names, which the port does not have.
@@ -779,9 +827,10 @@ public sealed class AgentJudgmentTierTests
         Func<TestContext, Task> body,
         Engine<object>? engine = null,
         ScriptedModel? actor = null,
-        ScriptedModel? judge = null,
+        IAgentModel? judge = null,
         string? context = null,
-        IReadOnlyDictionary<string, JsonElement>? providerOptions = null
+        IReadOnlyDictionary<string, JsonElement>? providerOptions = null,
+        ReportDirectory? report = null
     )
     {
         await using var session = await E2ESession.StartAsync(
@@ -794,6 +843,7 @@ public sealed class AgentJudgmentTierTests
                 ProviderOptions = providerOptions,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment tier",
+                ResultsDirectory = report?.Results,
                 AssertionTimeout = TimeSpan.FromSeconds(2),
                 TestTimeout = TimeSpan.FromSeconds(10),
                 StepTimeout = TimeSpan.FromSeconds(5),

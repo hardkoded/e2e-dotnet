@@ -176,10 +176,9 @@ internal sealed record StepMetrics
 }
 
 /// <summary>
-/// Model usage for one model-backed step (upstream's <c>StepModelInfo</c>). Of the provenance fields upstream also reports, the port keeps
-/// <c>endpoint</c> and <c>adapterVersion</c> where a model names them, and not <c>policyVersion</c>.
-/// <see cref="IAgentModel.Name"/> already spells provider and model id together, so a step normally carries it in <see cref="Model"/>
-/// and no <see cref="Provider"/>.
+/// Model usage for one model-backed step (upstream's <c>StepModelInfo</c>), with the provenance fields upstream reports:
+/// <c>endpoint</c>, <c>adapterVersion</c>, and <c>policyVersion</c>. <see cref="IAgentModel.Name"/> already spells provider and model
+/// id together, so a step normally carries it in <see cref="Model"/> and no <see cref="Provider"/>.
 /// </summary>
 internal sealed record StepModelInfo
 {
@@ -192,8 +191,15 @@ internal sealed record StepModelInfo
     /// <summary>Where the model answered; absent for a model that does not say, which the report writes as <c>provider-default</c>.</summary>
     public string? Endpoint { get; init; }
 
-    /// <summary>What called the model; absent for a model that does not say, which the report writes as the package version.</summary>
+    /// <summary>What called the model; absent for a model that does not say, which the report writes as the SDK adapter version.</summary>
     public string? AdapterVersion { get; init; }
+
+    /// <summary>
+    /// The policy the calls ran under: <c>policy-0.3</c> for a judgment (upstream's <c>POLICY_VERSION</c>), or
+    /// <c>&lt;executor&gt;/&lt;version&gt;</c> for an executor step (upstream's <c>StepAccounting.modelInfo</c>). Absent for a record
+    /// that does not say, which the report writes as <c>unversioned</c>.
+    /// </summary>
+    public string? PolicyVersion { get; init; }
 
     public int Calls { get; init; }
 
@@ -264,6 +270,9 @@ internal enum CacheWrite
 internal sealed record StepAgentDetails
 {
     public StepMetrics? Metrics { get; init; }
+
+    /// <summary>The model provenance and usage the step reports (upstream's <c>StepAgentDetails.model</c>).</summary>
+    public StepModelInfo? Model { get; init; }
 
     public CacheInfo? Cache { get; init; }
 

@@ -166,11 +166,14 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
         Assert.Equal("house-1", waited.Model?.Model);
         Assert.Equal("local", waited.Model?.Endpoint);
         Assert.Equal("executor/3", waited.Model?.AdapterVersion);
+        Assert.Equal("policy-0.3", waited.Model?.PolicyVersion);
         Assert.True(waited.Model?.Calls > 0);
         Assert.Equal(TokenAccounting.Provider, waited.Model?.TokenAccounting);
         var extracted = _steps.First(step => step.Api == "agent.extract");
         Assert.Equal("house-brain", extracted.Model?.Provider);
         Assert.Equal("house-1", extracted.Model?.Model);
+        Assert.Equal("executor/3", extracted.Model?.AdapterVersion);
+        Assert.Equal("policy-0.3", extracted.Model?.PolicyVersion);
         Assert.Equal(TokenAccounting.AdapterUpperBound, extracted.Model?.TokenAccounting);
     }
 

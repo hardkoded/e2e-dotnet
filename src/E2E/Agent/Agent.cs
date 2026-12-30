@@ -1461,35 +1461,56 @@ public sealed partial class Agent
         schema = schema is { } responseSchema
             ? ToolDefinitions.MaskSchemaDescriptions(responseSchema, _scope.Redactor.Redact, "the response schema")
             : null;
+        // Upstream's consumeModelCall: the call counts before the model runs, so a call that throws still leaves the adapter's
+        // provenance and its count on the step.
+        _scope.ModelCalls++;
+        _scope.Steps.CountModelCall(ModelInfo(model));
+
         var redactedSystem = _scope.Redactor.Redact(system);
         CheckInputBound(redactedSystem, messages, agent.MaxInputTokens);
         ModelResponse response;
         var started = DateTimeOffset.UtcNow;
         try
         {
-            var request = new ModelRequest
+            try
             {
-                System = redactedSystem,
-                Messages = messages,
-                Tools = tools,
-                ProviderOptions = agent.ProviderOptions,
-                MarkLatest = markLatest,
-                Schema = schema,
-                SchemaName = schema is null ? null : schemaName,
-                MaxInputTokens = agent.MaxInputTokens,
-                Redactor = _scope.Redactor,
-            };
-            response = await _scope
-                .Debug.Time(Phases.Model, () => AiTraceModel.CompleteAsync(_scope.AiTrace, model, request, token))
-                .ConfigureAwait(false);
+                var request = new ModelRequest
+                {
+                    System = redactedSystem,
+                    Messages = messages,
+                    Tools = tools,
+                    ProviderOptions = agent.ProviderOptions,
+                    MarkLatest = markLatest,
+                    Schema = schema,
+                    SchemaName = schema is null ? null : schemaName,
+                    MaxInputTokens = agent.MaxInputTokens,
+                    Redactor = _scope.Redactor,
+                };
+                response = await _scope
+                    .Debug.Time(Phases.Model, () => AiTraceModel.CompleteAsync(_scope.AiTrace, model, request, token))
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+                when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+            {
+                throw new AgentException("STEP_TIMEOUT", "Agent step timed out.");
+            }
         }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+        catch (Exception cause)
         {
-            throw new AgentException("STEP_TIMEOUT", "Agent step timed out.");
+            // Upstream's instrumentPhase records the model event of a call that failed too, so the step counts it where it lists it.
+            _scope.Steps.RecordEvent(
+                Phases.FailureEvent(
+                    new PhaseSpec(StepEventKind.Model, Phases.Model, schema is null ? null : schemaName),
+                    started,
+                    DateTimeOffset.UtcNow - started,
+                    cause,
+                    _scope.Redactor.Redact
+                )
+            );
+            throw;
         }
 
-        _scope.ModelCalls++;
         _scope.Steps.AddModelCall(
             new ExecutorModelCall
             {
@@ -1505,7 +1526,8 @@ public sealed partial class Agent
                 Reasoning = response.ReasoningText,
             },
             response.Usage?.Accounting,
-            model as ExecutorJudge
+            ModelInfo(model),
+            counted: true
         );
         if (response.Usage is { } usage)
         {
@@ -1535,6 +1557,22 @@ public sealed partial class Agent
         }
 
         return response;
+    }
+
+    // Upstream's Invocation.modelInfo: the adapter's provenance with the policy version a judgment reports. An executor judge names
+    // itself local and executor/<version>; any other model is a built-in SDK client or the caller's own, with the port's SDK adapter
+    // version.
+    private static StepModelInfo ModelInfo(IAgentModel model)
+    {
+        var judge = model as ExecutorJudge;
+        return new StepModelInfo
+        {
+            Provider = judge?.Provider,
+            Model = model.Name,
+            Endpoint = judge?.Endpoint ?? "provider-default",
+            AdapterVersion = judge?.AdapterVersion ?? ModelHttp.SdkAdapterVersion(),
+            PolicyVersion = Prompts.PolicyVersion,
+        };
     }
 
     internal static string? Redact(string? text, Redactor redactor)

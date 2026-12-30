@@ -2108,6 +2108,23 @@ internal sealed partial class StepRecorder : IStepReport
                 }
             : details.ObservationBytes is null ? current.Metrics
             : (current.Metrics ?? new StepMetrics()) with { ObservationBytes = largest };
+        if (details.Model is { } model)
+        {
+            lock (_gate)
+            {
+                var before = current.Model;
+                MergeModel(
+                    current,
+                    model with
+                    {
+                        Provider = before?.Provider ?? model.Provider,
+                        Model = before?.Model ?? model.Model,
+                    },
+                    Math.Max(1, before?.Calls ?? 0)
+                );
+            }
+        }
+
         current.ObservationRevision = details.ObservationRevision ?? current.ObservationRevision;
         current.Cache = details.Cache ?? current.Cache;
         current.Turns = details.Turns ?? current.Turns;
@@ -2133,13 +2150,35 @@ internal sealed partial class StepRecorder : IStepReport
     }
 
     /// <summary>
+    /// Counts one model call of the running step before the model is called (upstream's <c>consumeModelCall</c> of
+    /// <c>agent/invocation.ts</c>), so a call that throws still leaves the adapter's provenance and its call count on the step.
+    /// Outside a running step this does nothing.
+    /// </summary>
+    public void CountModelCall(StepModelInfo provenance)
+    {
+        lock (_gate)
+        {
+            if (CurrentLocked() is not { } current)
+            {
+                return;
+            }
+
+            var metrics = current.Metrics ?? new StepMetrics();
+            current.Metrics = metrics with { ModelCalls = metrics.ModelCalls + 1 };
+            MergeModel(current, provenance, (current.Model?.Calls ?? 0) + 1);
+        }
+    }
+
+    /// <summary>
     /// Adds one model call to the running step's usage (upstream's <c>StepAccounting.usage</c>, which the step's model info reports),
-    /// and records it as a <c>model</c> event, as upstream's <c>recordModelCall</c> does. Outside a running step this does nothing.
+    /// and records it as a <c>model</c> event, as upstream's <c>recordModelCall</c> does. With <paramref name="counted"/> the call was
+    /// already counted by <see cref="CountModelCall"/>, so only its usage and provenance are recorded. Outside a running step this does nothing.
     /// </summary>
     public void AddModelCall(
         ExecutorModelCall? call,
         E2E.Reports.TokenAccounting? accounting = null,
-        ExecutorJudge? judge = null
+        StepModelInfo? provenance = null,
+        bool counted = false
     )
     {
         StepRecord current;
@@ -2164,16 +2203,10 @@ internal sealed partial class StepRecorder : IStepReport
             );
             tokens = current.Usage.Record(usage);
             fields = ModelUsage.TokenFields(usage);
-            current.Model = current.Usage.Report(
-                new StepModelInfo
-                {
-                    // A key given as a model id or an agent's model label is redacted like any other text the report holds.
-                    Provider = call?.Provider is { } provider ? RedactText(provider) : before?.Provider,
-                    Model = call?.ModelId is { } modelId ? RedactText(modelId) : before?.Model,
-                    Endpoint = judge?.Endpoint ?? before?.Endpoint,
-                    AdapterVersion = judge is null ? before?.AdapterVersion : RedactText(judge.AdapterVersion),
-                },
-                (before?.Calls ?? 0) + 1
+            MergeModel(
+                current,
+                provenance ?? new StepModelInfo { Provider = call?.Provider, Model = call?.ModelId },
+                counted ? Math.Max(1, before?.Calls ?? 0) : (before?.Calls ?? 0) + 1
             );
         }
 
@@ -2191,6 +2224,27 @@ internal sealed partial class StepRecorder : IStepReport
                 Reasoning = ModelUsage.ReasoningField(call?.Reasoning, RedactText),
             }
         );
+    }
+
+    // Merges a model call's provenance into the step's record and reports its usage with that call count. A later call's provider and
+    // model win, and one it leaves out stands, as upstream's recordModelCall keeps them. All of it is redacted like any other text the
+    // report holds. A name that spells provider and model together stays whole here: the report splits it when no provider is named.
+    private void MergeModel(StepRecord current, StepModelInfo provenance, int calls)
+    {
+        var before = current.Model;
+        var merged = new StepModelInfo
+        {
+            Provider = provenance.Provider is { } provider ? RedactText(provider) : before?.Provider,
+            Model = provenance.Model is { } model ? RedactText(model) : before?.Model,
+            Endpoint = provenance.Endpoint ?? before?.Endpoint,
+            AdapterVersion = provenance.AdapterVersion is not null
+                ? RedactText(provenance.AdapterVersion)
+                : before?.AdapterVersion,
+            PolicyVersion = provenance.PolicyVersion is not null
+                ? RedactText(provenance.PolicyVersion)
+                : before?.PolicyVersion,
+        };
+        current.Model = current.Usage.Report(merged, calls);
     }
 
     /// <summary>

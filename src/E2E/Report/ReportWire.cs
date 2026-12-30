@@ -301,8 +301,11 @@ internal static partial class ReportWire
             ("provider", NonBlank().IsMatch(provider ?? "") ? Clip(provider!, 300) : "unknown"),
             ("model", NonBlank().IsMatch(name ?? "") ? Clip(name!, 300) : "unknown"),
             ("endpoint", model.Endpoint ?? "provider-default"),
-            ("adapterVersion", model.AdapterVersion is { } adapter ? Clip(adapter, 300) : ModelHttp.PackageVersion()),
-            ("policyVersion", "unversioned"),
+            (
+                "adapterVersion",
+                model.AdapterVersion is { } adapter ? Clip(adapter, 300) : ModelHttp.SdkAdapterVersion()
+            ),
+            ("policyVersion", model.PolicyVersion is { Length: > 0 } policy ? Clip(policy, 300) : "unversioned"),
             ("calls", Math.Max(1, model.Calls)),
             (
                 "tokenAccounting",

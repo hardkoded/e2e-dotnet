@@ -580,6 +580,7 @@ public sealed partial class Agent
                         ObservationBytes = feed.MaxObservationBytes,
                         PixelBytes = feed.PixelBytes,
                     },
+                    Model = budget.ModelInfo(executor),
                     Cache = session?.CacheInfo,
                     Turns = context?.Turns,
                     ObservationTruncated = feed.ReportDetails().ObservationTruncated,

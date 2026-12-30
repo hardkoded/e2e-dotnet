@@ -181,6 +181,9 @@ public sealed class AgentActWithTheDefaultToolLoopAgentExecutorTests
             )
         );
         Assert.True((int)step["model"]!["inputTokens"]! > 0);
+        Assert.Equal("provider-default", (string?)step["model"]!["endpoint"]);
+        Assert.Equal("executor/e2e-default-agent@2", (string?)step["model"]!["adapterVersion"]);
+        Assert.Equal("e2e-default-agent/2", (string?)step["model"]!["policyVersion"]);
         Assert.Equal(calls, step["events"]!.AsArray().Count(each => (string)each!["kind"]! == "model"));
     }
 

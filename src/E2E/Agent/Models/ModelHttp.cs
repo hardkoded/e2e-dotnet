@@ -724,6 +724,12 @@ internal static class ModelHttp
         return version.Split('+')[0];
     }
 
+    /// <summary>
+    /// The <c>adapterVersion</c> of a built-in model client: <c>e2e-dotnet/&lt;version&gt;</c>, the port's stand-in for upstream's
+    /// <c>ai-sdk/&lt;version&gt;</c> (<c>agent/model/sdk.ts</c>).
+    /// </summary>
+    internal static string SdkAdapterVersion() => "e2e-dotnet/" + PackageVersion();
+
     /// <summary>The operating system by Node's <c>process.platform</c> name, as upstream reports it.</summary>
     private static string Platform()
     {

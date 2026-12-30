@@ -91,7 +91,7 @@ public static class DefaultAgent
     }
 
     // The built-in agent: the act loop, and the assertion loop for a step of that kind. It takes an assertion's vision (upstream's `vision: true`).
-    private sealed class BuiltInExecutor(IStepExecutor act, IStepExecutor assertion) : IStepExecutor
+    private sealed class BuiltInExecutor(IStepExecutor act, IStepExecutor assertion) : IToolLoopExecutor
     {
         public string Name => act.Name;
 

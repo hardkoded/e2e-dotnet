@@ -308,6 +308,33 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
         }
     }
 
+    /// <summary>
+    /// Upstream's <c>StepAccounting.modelInfo</c>: the provenance an executor's step reports once it has made at least one model
+    /// call. The executor's name stands in for a provider or model no call named (not the provider of a
+    /// <see cref="IToolLoopExecutor"/>, whose calls go to a model that the report names as a judgment does), the endpoint is <c>provider-default</c>, the
+    /// adapterVersion <c>executor/&lt;name&gt;@&lt;version&gt;</c> and the policyVersion <c>&lt;name&gt;/&lt;version&gt;</c>, with
+    /// <c>0</c> when the executor has no version. The step recorder fills the token usage and keeps a provider and model a call
+    /// already reported.
+    /// </summary>
+    public StepModelInfo? ModelInfo(IStepExecutor executor)
+    {
+        ArgumentNullException.ThrowIfNull(executor);
+        if (ModelCalls == 0)
+        {
+            return null;
+        }
+
+        var version = executor.Version ?? "0";
+        return new StepModelInfo
+        {
+            Provider = executor is IToolLoopExecutor ? null : executor.Name,
+            Model = executor.Name,
+            Endpoint = "provider-default",
+            AdapterVersion = "executor/" + executor.Name + "@" + version,
+            PolicyVersion = executor.Name + "/" + version,
+        };
+    }
+
     /// <summary>Whether the step records its trace, so its tool calls need the checks a recording takes (upstream's <c>trace.recording</c>).</summary>
     public bool TraceRecording { get; set; }
 
