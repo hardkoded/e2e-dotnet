@@ -357,6 +357,8 @@ public sealed class HostTestFiltersTests : IDisposable
         );
 
         Assert.Equal(["App.Tests.Auth.AuthTests.Admin"], [.. selection.Excluded.Keys]);
+        // Upstream drops a setup test from the non-run results, so the left-out setup test has no result.
+        Assert.Empty(selection.Results);
     }
 
     // .NET-only: see above.
