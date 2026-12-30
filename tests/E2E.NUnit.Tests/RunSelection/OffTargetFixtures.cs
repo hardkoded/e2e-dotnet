@@ -331,6 +331,34 @@ public sealed class PartlyLeftOutFixture(string target) : E2ETest
     public void Passes_on_web_only() => Assert.That(TargetName, Is.EqualTo("web"));
 }
 
+// A fixture NUnit builds once per target, but one instance cannot be built, so the test is unplaced; its test passes on web only.
+[Explicit("Run by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("other")]
+[TestFixture("throws")]
+public sealed class UnplacedLeftOutFixture : E2ETest
+{
+    private readonly string _target;
+
+    public UnplacedLeftOutFixture(string target) =>
+        _target = target == "throws" ? throw new InvalidOperationException(target) : target;
+
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => _target;
+
+    protected override string? ResultsDirectory => OffTargetResults.Of(GetType());
+
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        DocumentEngine.Create(new DocumentWorld()) with
+        {
+            Platform = "web",
+        };
+
+    [Test]
+    public void Only_on_web() => Assert.That(TargetName, Is.EqualTo("web"));
+}
+
 // No [Test] on the member: e2e mcp's collection reads every test of the assembly, and would refuse the run for this one.
 [Serial]
 public sealed class OverridingSerialFixture : E2ETest

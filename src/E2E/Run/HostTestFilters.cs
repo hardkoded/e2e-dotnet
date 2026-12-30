@@ -270,20 +270,14 @@ internal static class HostTestFilters
 
         var excluded = new Dictionary<string, string>(StringComparer.Ordinal);
         var results = new List<ReportResult>();
-        // An unplaced setup test has a pair per target, and is left out only when none of them runs it.
+        // The tests that run: the ids of the tests with at least one pair with disposition run.
         var running = filtered
             .Selection.Pairs.Where(pair => pair.Disposition == Disposition.Run)
             .Select(pair => pair.Test.Id)
             .ToHashSet(StringComparer.Ordinal);
         // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it;
-        // every (test, target) pair left out has a result, as upstream reports every pair. A test that still runs on another target is left out on
-        // this one alone, which needs its fixture to have been placed: an unplaced test's instance may run on any target, so it is left out only on all.
-        foreach (
-            var pair in filtered.Selection.Pairs.Where(pair =>
-                pair.Skip is { Cause: "filtered" or "fixme" }
-                && (pair.Test.FixtureTargets is not null || !running.Contains(pair.Test.Id))
-            )
-        )
+        // every (test, target) pair left out has a result, as upstream reports every pair; a test that still runs on another target is left out on this one alone.
+        foreach (var pair in filtered.Selection.Pairs.Where(pair => pair.Skip is { Cause: "filtered" or "fixme" }))
         {
             var key = keys[pair.Test.Id];
             _ = excluded.TryAdd(
