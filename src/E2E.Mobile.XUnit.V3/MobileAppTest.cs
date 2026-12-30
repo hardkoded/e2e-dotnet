@@ -82,17 +82,19 @@ public abstract class MobileAppTest : E2ETest
     public override async ValueTask InitializeAsync()
     {
         var cancellationToken = Xunit.TestContext.Current.CancellationToken;
-        // A test the filters left out must not make the shared engine: the base class skips it, but only after this call.
-        RunSelection.SkipIfLeftOut(
-            GetType(),
-            (
-                Xunit.TestContext.Current.Test
-                ?? throw new InvalidOperationException("The E2E session starts inside a running xUnit test.")
-            )
-                .TestCase
-                .TestMethodName,
-            () => DeclaredTarget.Name
-        );
+        // A test the filters left out must not make the shared engine: the base class titles its report row and skips it.
+        var method = (
+            Xunit.TestContext.Current.Test
+            ?? throw new InvalidOperationException("The E2E session starts inside a running xUnit test.")
+        )
+            .TestCase
+            .TestMethodName;
+        if (RunSelection.ReasonFor(GetType(), method, () => DeclaredTarget.Name) is not null)
+        {
+            await base.InitializeAsync();
+            return;
+        }
+
         MobileAppHost.ShareEngine(CreateMobileOptions);
         await base.InitializeAsync();
         await MobileAppHost.InstallAndOpenAsync(FixtureContext, AppId, AppPath, cancellationToken);

@@ -169,7 +169,8 @@ of either cancels the other, is a run error, and no test runs.
   the same target, or a selecting run fails with `COLLECTION_ERROR`. Each
   attempt's result row and artifact directory name its target, so a test on two
   targets keeps two rows and two directories; each target a test is left out on
-  (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, and only that
+  (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, with the `id`,
+  `titlePath`, and `file` of the executed one, and only that
   target's instance skips (topic `writing-tests`, "Scope a test to targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with

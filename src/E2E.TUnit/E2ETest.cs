@@ -149,7 +149,13 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         var details = context.Metadata.TestDetails;
         // TUnit reuses one context for every [Retry] attempt, so what an earlier attempt's body did must not read as this attempt's.
         LooksBeforeTeardownExecutor.Forget(context);
-        RunSelection.SkipIfLeftOut(GetType(), details.MethodName, () => DeclaredTarget.Name);
+        if (RunSelection.ReasonFor(GetType(), details.MethodName, () => DeclaredTarget.Name) is { } leftOut)
+        {
+            // Its row in the report takes this instance's title.
+            await TitleLeftOutAsync(details.MethodName, CacheTitle(context), cancellationToken).ConfigureAwait(false);
+            Skip.Test(leftOut);
+        }
+
         RunSelection.SkipIfSetupRan(GetType(), details.MethodName);
 
         var serial = IsSerial ? Serial.GroupOf(GetType(), () => 0) : null;
@@ -215,7 +221,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             // Upstream's standing: platforms and targets are judged before a skip.
             if (TestMethodOf(details) is { } method && OffTargetWithoutSession(method) is { } offTarget)
             {
-                await SkipOffTargetAsync(offTarget, details, cancellationToken).ConfigureAwait(false);
+                await SkipOffTargetAsync(offTarget, context, cancellationToken).ConfigureAwait(false);
             }
 
             var discovered = RunSelection
@@ -225,6 +231,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             {
                 await HostTestFilters
                     .ReportFixmeAsync(Config, discovered, DeclaredTarget, ResultsDirectory, cancellationToken)
+                    .ConfigureAwait(false);
+                await TitleLeftOutAsync(details.MethodName, CacheTitle(context), cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -251,12 +259,12 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         }
         catch (OffTargetException offTarget)
         {
-            await SkipOffTargetAsync(offTarget, details, cancellationToken).ConfigureAwait(false);
+            await SkipOffTargetAsync(offTarget, context, cancellationToken).ConfigureAwait(false);
         }
         catch (SetupFailedException failure)
         {
             // The setup test that saves the session this test restores failed: the test is reported skipped, as upstream's scheduler does.
-            await SkipSetupFailedAsync(failure, details, cancellationToken).ConfigureAwait(false);
+            await SkipSetupFailedAsync(failure, context, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (serial is not null && ex is not OperationCanceledException)
         {
@@ -328,10 +336,11 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     // A test its [Platforms] or [Targets] keep off this target is reported, and skips before its session starts.
     private async Task SkipOffTargetAsync(
         OffTargetException offTarget,
-        TestDetails details,
+        TUnitContext context,
         CancellationToken cancellationToken
     )
     {
+        var details = context.Metadata.TestDetails;
         var discovered = RunSelection
             .Discover([GetType()], GetType().Assembly, includeExplicit: true)
             .FirstOrDefault(test => test.Title == details.MethodName);
@@ -347,6 +356,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            await TitleLeftOutAsync(details.MethodName, CacheTitle(context), cancellationToken).ConfigureAwait(false);
         }
 
         Skip.Test(offTarget.Skip.Reason);
@@ -354,10 +364,11 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
 
     private async Task SkipSetupFailedAsync(
         SetupFailedException failure,
-        TestDetails details,
+        TUnitContext context,
         CancellationToken cancellationToken
     )
     {
+        var details = context.Metadata.TestDetails;
         var discovered = RunSelection
             .Discover([GetType()], GetType().Assembly, includeExplicit: true)
             .FirstOrDefault(test => test.Title == details.MethodName);
@@ -373,6 +384,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            await TitleLeftOutAsync(details.MethodName, CacheTitle(context), cancellationToken).ConfigureAwait(false);
         }
 
         Skip.Test(E2E.Units.SetupFailedSkip(failure.Session, failure.SetupTestId).Reason);

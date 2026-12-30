@@ -360,7 +360,11 @@ public sealed class RunSelectionTests
     {
         try
         {
-            E2E.TUnit.RunSelection.SkipIfLeftOut(fixture, method, () => "web");
+            if (E2E.TUnit.RunSelection.ReasonFor(fixture, method, () => "web") is { } reason)
+            {
+                Skip.Test(reason);
+            }
+
             return null;
         }
         catch (SkipTestException ex)
