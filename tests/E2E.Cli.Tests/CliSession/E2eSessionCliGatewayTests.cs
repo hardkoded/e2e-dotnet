@@ -25,6 +25,9 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
 
     private const string ToolSecret = "zq9toolsecretvalue";
 
+    // A CLI invocation that waits for a session's web target to start can outlast the daemon's own request budget on a busy runner.
+    private static readonly TimeSpan CliInvocationTimeout = TimeSpan.FromSeconds(60);
+
     private FixtureApp _app = null!;
     private FixtureProject _project = null!;
     private readonly List<string> _sessionDirs = [];
@@ -141,7 +144,8 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
         string cwd,
         Dictionary<string, string?> env,
         string[] args,
-        string? input = null
+        string? input = null,
+        TimeSpan? timeout = null
     )
     {
         var info = new ProcessStartInfo("dotnet")
@@ -182,7 +186,27 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
         }
 
         process.StandardInput.Close();
-        await process.WaitForExitAsync();
+        var exitTask = process.WaitForExitAsync();
+        if (timeout is not null)
+        {
+            var delayTask = Task.Delay(timeout.Value);
+            var finished = await Task.WhenAny(exitTask, delayTask).ConfigureAwait(false);
+            if (finished == delayTask)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // The process already exited.
+                }
+
+                throw new TimeoutException($"The CLI invocation did not exit within {timeout}.");
+            }
+        }
+
+        await exitTask.ConfigureAwait(false);
         return new CliResult(process.ExitCode, await stdout, await stderr);
     }
 
@@ -910,15 +934,20 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
         var bareDir = Directory.CreateTempSubdirectory("e2e-cli-bare-").FullName;
         _sessionDirs.Add(bareDir);
 
-        var opened = await RunSessionAsync(bareDir, env, ["open", "--engine", "@e2e-dev/web", "--url", _app.Url]);
+        var opened = await RunSessionAsync(
+            bareDir,
+            env,
+            ["open", "--engine", "@e2e-dev/web", "--url", _app.Url],
+            timeout: CliInvocationTimeout
+        );
         Assert.True(opened.Status == 0, opened.Stderr);
         Assert.Contains("no config file: one target on @e2e-dev/web", opened.Stdout, StringComparison.Ordinal);
 
-        var obs = await RunSessionAsync(bareDir, env, ["call", "observe"]);
+        var obs = await RunSessionAsync(bareDir, env, ["call", "observe"], timeout: CliInvocationTimeout);
         Assert.True(obs.Status == 0, obs.Stderr);
         Assert.Contains("Current screen", obs.Stdout, StringComparison.Ordinal);
 
-        var closed = await RunSessionAsync(bareDir, env, ["close"]);
+        var closed = await RunSessionAsync(bareDir, env, ["close"], timeout: CliInvocationTimeout);
         Assert.True(closed.Status == 0, closed.Stderr);
     }
 
