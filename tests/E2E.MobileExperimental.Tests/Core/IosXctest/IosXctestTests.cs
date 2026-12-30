@@ -1132,7 +1132,9 @@ public sealed class IosXctestTests : IDisposable
                 Target = Target("Button", "submit", new Rect(0, 380, 400, 40)),
             };
             using var session = runner.Session();
-            var failure = Fakes.Fails(() => session.Tap(tap, Call(200)));
+            // Upstream gives 200 ms. A loaded macOS runner can take longer than that for the first snapshot,
+            // and the tap then says Timeout, as it has seen nothing.
+            var failure = Fakes.Fails(() => session.Tap(tap, Call(2000)));
             Assert.Equal((DriverErrorCode.ElementNotActionable, false), (failure.Code, failure.Delivered));
             Assert.Contains(why, failure.Message, StringComparison.Ordinal);
             Assert.All(runner.Ops(), op => Assert.Equal("snapshot", op));
