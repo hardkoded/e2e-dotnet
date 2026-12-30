@@ -9,10 +9,21 @@ using E2E.Internal;
 // The public report types share their names with the internal records of the run, so this lives beside them.
 namespace E2E.Reports;
 
-/// <summary>What a rerun's collection found: the tests it collected by id, and the files it discovered but could not collect (upstream's <c>RerunCollection</c>).</summary>
+/// <summary>What a rerun's collection found: the tests it collected by id, the files it discovered but could not collect, and the targets it still has, with, for the files it could not collect, the targets each was found for (upstream's <c>RerunCollection</c>).</summary>
 /// <param name="TestIds">The id of every test collection found, a setup no selected test needed among them.</param>
 /// <param name="UncollectedFiles">The files the run found but could not collect. The port finds tests by reflection, so it has none.</param>
-internal sealed record RerunCollection(IReadOnlySet<string> TestIds, IReadOnlySet<string> UncollectedFiles);
+/// <param name="TargetIds">The ids of the targets the rerun still has.</param>
+/// <param name="UncollectedTargets">The targets each uncollected file was found for; null when the run found none.</param>
+/// <param name="Reported">The pair ids a rerun that skipped a test without failing it reported.</param>
+/// <param name="Runs">The pair ids a rerun selected to run.</param>
+internal sealed record RerunCollection(
+    IReadOnlySet<string> TestIds,
+    IReadOnlySet<string> UncollectedFiles,
+    IReadOnlySet<string> TargetIds,
+    IReadOnlyDictionary<string, IReadOnlySet<string>>? UncollectedTargets = null,
+    IReadOnlySet<string>? Reported = null,
+    IReadOnlySet<string>? Runs = null
+);
 
 /// <summary>
 /// The report a <c>--last-failed</c> rerun selected from, with the JSON it was read from (.NET-only: the typed <see cref="Report"/> is what upstream
@@ -450,6 +461,354 @@ internal static class LastRun
             && a.Scope.TitlePath.SequenceEqual(b.Scope.TitlePath);
     }
 
+    // The rerun's collection still has a result: it collected the test, or the run found the file but could not collect it, and the target is still there.
+    private static bool Retainable(ReportResult result, RerunCollection collection)
+    {
+        if (!collection.TargetIds.Contains(result.TargetId))
+        {
+            return false;
+        }
+
+        if (collection.TestIds.Contains(result.TestId))
+        {
+            var allowed =
+                result.Status == ResultStatus.Skipped && !DidNotPass(result) ? collection.Reported : collection.Runs;
+            return allowed is null || allowed.Contains(RerunPairKey(result.TestId, result.TargetId));
+        }
+
+        return collection.UncollectedFiles.Contains(result.File)
+            && UncollectedFileHasTarget(result.File, result.TargetId, collection);
+    }
+
+    // The rerun's collection still runs a result: it collected the test and selected its pair, or the run found the file but could not collect it, with its target.
+    private static bool StillRunnable(ReportResult result, RerunCollection collection) =>
+        StillRunnable(result.TestId, result.TargetId, result.File, collection);
+
+    private static bool StillRunnable(string testId, string targetId, string file, RerunCollection collection)
+    {
+        if (!collection.TargetIds.Contains(targetId))
+        {
+            return false;
+        }
+
+        if (collection.TestIds.Contains(testId))
+        {
+            return collection.Runs is null || collection.Runs.Contains(RerunPairKey(testId, targetId));
+        }
+
+        return collection.UncollectedFiles.Contains(file) && UncollectedFileHasTarget(file, targetId, collection);
+    }
+
+    // Whether an uncollected file was found for the target, when the collection names the uncollected files' targets at all.
+    private static bool UncollectedFileHasTarget(string file, string targetId, RerunCollection collection)
+    {
+        if (collection.UncollectedTargets is not { } uncollectedTargets)
+        {
+            return true;
+        }
+
+        return !uncollectedTargets.TryGetValue(file, out var targets) || targets.Contains(targetId);
+    }
+
+    // The id upstream's rerunPairKey builds: the target, then the test, so a pair is one id.
+    private static string RerunPairKey(string testId, string targetId) => $"{targetId}\u0000{testId}";
+
+    // The key of a result's group member: the group id, then the test.
+    private static string MemberKey(string? serialGroupId, string testId) => $"{serialGroupId}\u0000{testId}";
+
+    // The members and artifacts a serial attempt keeps once the members it does not keep retire: their failure and artifacts go too.
+    private static ReportSerialAttempt WithoutRetired(ReportSerialAttempt attempt, Func<string, bool> has)
+    {
+        var members = attempt.Members.Where(member => has(member.TestId)).ToList();
+        var retired = attempt.Members.Where(member => !has(member.TestId)).ToList();
+        var artifacts = attempt
+            .Artifacts.Where(artifact => !retired.Any(member => artifact.Id.StartsWith($"{member.Id}:artifact:")))
+            .ToList();
+        var settled = members.All(member =>
+            member.Status == AttemptStatus.Passed
+            || (
+                member.Status == AttemptStatus.Skipped
+                && !UndeliveredSkips.Contains(member.Skip?.Cause ?? SkipCause.InfrastructureUnavailable)
+            )
+        );
+        var hookFailed = attempt.Error is not null && IsSuiteHookFailure(attempt.Error);
+        if (retired.Count == 0 || attempt.Status == AttemptStatus.Interrupted || !settled || hookFailed)
+        {
+            return attempt with { Members = members, Artifacts = artifacts };
+        }
+
+        var hook = attempt.SecondaryErrors.FirstOrDefault(IsSuiteHookFailure);
+        if (hook is not null)
+        {
+            return attempt with
+            {
+                Members = members,
+                Artifacts = artifacts,
+                Status = AttemptStatus.Failed,
+                Error = hook,
+                SecondaryErrors = attempt.SecondaryErrors.Where(error => !ReferenceEquals(error, hook)).ToList(),
+            };
+        }
+
+        return attempt with
+        {
+            Members = members,
+            Artifacts = artifacts,
+            Status = AttemptStatus.Passed,
+            Error = null,
+        };
+    }
+
+    // The group's status over the attempts that count: the last reached attempt's status, flaky when it passed after an earlier one did not.
+    private static ResultStatus GroupVerdict(IReadOnlyList<ReportSerialAttempt> attempts)
+    {
+        var reached = new List<ReportSerialAttempt>();
+        for (var index = 0; index < attempts.Count; index++)
+        {
+            var attempt = attempts[index];
+            if (attempt.CutRetry || Retry.IsCutSerialRetry(attempt.Status, index, true))
+            {
+                continue;
+            }
+
+            reached.Add(attempt);
+        }
+
+        var last = AttemptStatus.Failed;
+        if (reached.Count > 0)
+        {
+            last = reached[reached.Count - 1].Status;
+        }
+        else if (attempts.Count > 0)
+        {
+            last = attempts[attempts.Count - 1].Status;
+        }
+
+        return last == AttemptStatus.Passed && reached.Any(attempt => attempt.Status != AttemptStatus.Passed)
+            ? ResultStatus.Flaky
+            : ResultStatusOf(last);
+    }
+
+    // The status an attempt's end maps to in a group's or result's status.
+    private static ResultStatus ResultStatusOf(AttemptStatus status) =>
+        status switch
+        {
+            AttemptStatus.Passed => ResultStatus.Passed,
+            AttemptStatus.TimedOut => ResultStatus.TimedOut,
+            AttemptStatus.Interrupted => ResultStatus.Interrupted,
+            AttemptStatus.Skipped => ResultStatus.Skipped,
+            _ => ResultStatus.Failed,
+        };
+
+    // The counts of the kept results over the members their serial groups ran: the port's analog of upstream's summarizeResults (report/summary.ts).
+    private static ReportSummary SummarizeResults(
+        IReadOnlyList<ReportResult> results,
+        IReadOnlyList<ReportSerialGroup> serialGroups
+    )
+    {
+        var ranMembers = new HashSet<string>();
+        foreach (var group in serialGroups)
+        {
+            foreach (var attempt in group.Attempts)
+            {
+                foreach (var member in attempt.Members.Where(member => member.Ran))
+                {
+                    ranMembers.Add($"{group.Id}\u0000{member.TestId}");
+                }
+            }
+        }
+
+        var selected = 0;
+        var executed = 0;
+        var passed = 0;
+        var failed = 0;
+        var interrupted = 0;
+        var flaky = 0;
+        var skipped = 0;
+        foreach (var result in results)
+        {
+            if (
+                result.Attempts.Count > 0
+                || (result.SerialGroupId is { } groupId && ranMembers.Contains($"{groupId}\u0000{result.TestId}"))
+            )
+            {
+                executed++;
+            }
+
+            if (!result.Selected)
+            {
+                continue;
+            }
+
+            selected++;
+            switch (result.Status)
+            {
+                case ResultStatus.Passed:
+                    passed++;
+                    break;
+                case ResultStatus.Flaky:
+                    flaky++;
+                    break;
+                case ResultStatus.Failed or ResultStatus.TimedOut:
+                    failed++;
+                    break;
+                case ResultStatus.Interrupted:
+                    interrupted++;
+                    break;
+                case ResultStatus.Skipped:
+                    skipped++;
+                    break;
+            }
+        }
+
+        return new ReportSummary
+        {
+            Discovered = results.Count,
+            Selected = selected,
+            Executed = executed,
+            Passed = passed,
+            Failed = failed,
+            Interrupted = interrupted,
+            Flaky = flaky,
+            Skipped = skipped,
+        };
+    }
+
+    /// <summary>
+    /// What a rerun's history keeps: the results the collection still has, and the serial groups those results' member attempts live on,
+    /// with a retired member's failure and artifacts dropped and a group's verdict recomputed over what is left (upstream's
+    /// <c>retainCollectedHistory</c>). A result the collection no longer has is dropped; a member of a serial group the collection retired
+    /// is dropped from its attempt, with the attempt's artifacts of retired members, and the group's status is recomputed from the attempts
+    /// that remain. A result of a group whose recomputed status is <c>passed</c> or <c>flaky</c> takes that status. The run's summary is
+    /// recomputed, and so is its count of discovered results.
+    /// </summary>
+    /// <param name="report">The report whose history is kept.</param>
+    /// <param name="collection">What the rerun's collection found.</param>
+    /// <returns>The report with the kept results and serial groups.</returns>
+    public static Report RetainCollectedHistory(Report report, RerunCollection collection)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(collection);
+        var run = report.Run;
+        var retained = run.Results.Where(result => Retainable(result, collection)).ToList();
+        var carried = run.Carried;
+        var retainedCarried = carried?.Results.Where(result => StillRunnable(result, collection)).ToList();
+        if (retained.Count == run.Results.Count && (retainedCarried?.Count ?? 0) == (carried?.Results.Count ?? 0))
+        {
+            return report;
+        }
+
+        var kept = new List<ReportResult>(retained);
+        if (retainedCarried is not null)
+        {
+            kept.AddRange(retainedCarried);
+        }
+
+        var groups = new HashSet<string?>(kept.Select(result => result.SerialGroupId));
+        var keptMembers = new HashSet<string>(kept.Select(result => MemberKey(result.SerialGroupId, result.TestId)));
+        var clearedGroups = new Dictionary<string, ResultStatus>();
+        var keepMembers = (ReportSerialGroup group) =>
+        {
+            var has = (string testId) =>
+                keptMembers.Contains(MemberKey(group.Id, testId))
+                || StillRunnable(testId, group.TargetId, group.File, collection);
+            if (group.MemberTestIds.All(has))
+            {
+                return new List<ReportSerialGroup> { group };
+            }
+
+            var pruned = group.Attempts.Select(attempt => WithoutRetired(attempt, has)).ToList();
+            var attempts = pruned.Where(attempt => attempt.Members.Count > 0).ToList();
+            if (group.Status != ResultStatus.Skipped && attempts.Count == 0)
+            {
+                return new List<ReportSerialGroup>();
+            }
+
+            var listed = group.MemberTestIds.Where(has).ToList();
+            List<string> memberTestIds;
+            if (listed.Count > 0)
+            {
+                memberTestIds = listed;
+            }
+            else
+            {
+                memberTestIds =
+                [
+                    .. attempts.SelectMany(attempt => attempt.Members.Select(member => member.TestId)).Distinct(),
+                ];
+            }
+
+            if (memberTestIds.Count == 0)
+            {
+                return new List<ReportSerialGroup>();
+            }
+
+            var cleared =
+                group.Status != ResultStatus.Skipped
+                && Enumerable.Range(0, pruned.Count).Any(index => pruned[index].Status != group.Attempts[index].Status);
+            var status = cleared ? GroupVerdict(attempts) : group.Status;
+            if (cleared)
+            {
+                clearedGroups[group.Id] = status;
+            }
+
+            return new List<ReportSerialGroup>
+            {
+                group with
+                {
+                    Status = status,
+                    MemberTestIds = memberTestIds,
+                    Attempts = attempts,
+                },
+            };
+        };
+        var withGroupVerdict = (ReportResult result) =>
+        {
+            if (
+                result.SerialGroupId is not { } serialGroupId
+                || !clearedGroups.TryGetValue(serialGroupId, out var status)
+            )
+            {
+                return result;
+            }
+
+            var passesStatus = status is ResultStatus.Passed or ResultStatus.Flaky;
+            var passesResult = result.Status is ResultStatus.Passed or ResultStatus.Flaky;
+            return passesStatus && passesResult ? result with { Status = status } : result;
+        };
+
+        var retainedGroups = run
+            .SerialGroups.Where(group => groups.Contains(group.Id))
+            .SelectMany(keepMembers)
+            .ToList();
+        var settled = retained.Select(withGroupVerdict).ToList();
+        ReportCarried? newCarried = null;
+        if (carried is not null && retainedCarried is not null && retainedCarried.Count > 0)
+        {
+            newCarried = new ReportCarried
+            {
+                Results = retainedCarried,
+                SerialGroups = carried
+                    .SerialGroups.Where(group => groups.Contains(group.Id))
+                    .SelectMany(keepMembers)
+                    .ToList(),
+                Errors = carried
+                    .Errors.Where(error => retainedCarried.Any(result => InHookScope(result, error)))
+                    .ToList(),
+            };
+        }
+
+        var newRun = run with
+        {
+            Results = settled,
+            SerialGroups = retainedGroups,
+            Summary = SummarizeResults(settled, retainedGroups),
+            Usage = run.Usage with { DiscoveredResults = retained.Count },
+            Carried = newCarried,
+        };
+        return report with { Run = newRun };
+    }
+
     /// <summary>
     /// What a <c>--last-failed</c> rerun carries forward from the report it selected from: every result that report owed a rerun and this run did not run,
     /// as the run that last ran it reported it; the suite hook failures whose scope still holds one of them; and the rejections no test carries. A result is
@@ -542,8 +901,9 @@ internal static class LastRun
             current.Run.SerialGroups.Select(group => group.Id),
             StringComparer.Ordinal
         );
-        var serialGroups = lastRun
-            .Run.SerialGroups.Concat(lastRun.Run.Carried?.SerialGroups ?? [])
+        var pruned = RetainCollectedHistory(lastRun, collected);
+        var serialGroups = pruned
+            .Run.SerialGroups.Concat(pruned.Run.Carried?.SerialGroups ?? [])
             .Where(group => groupIds.Contains(group.Id) && !currentGroupIds.Contains(group.Id))
             .ToList();
         return new ReportCarried

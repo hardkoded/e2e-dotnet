@@ -88,7 +88,8 @@ public sealed class CarryForwardTests : IDisposable
                     [.. current.Report.Run.Results.Select(result => result.TestId), .. collected ?? []],
                     StringComparer.Ordinal
                 ),
-                new HashSet<string>(uncollected ?? [], StringComparer.Ordinal)
+                new HashSet<string>(uncollected ?? [], StringComparer.Ordinal),
+                new HashSet<string>(current.Report.Run.Targets.Select(target => target.Id), StringComparer.Ordinal)
             )
         );
 

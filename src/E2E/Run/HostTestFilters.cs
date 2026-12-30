@@ -314,7 +314,8 @@ internal static class HostTestFilters
                 ? null
                 : new RerunCollection(
                     new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal),
-                    new HashSet<string>(StringComparer.Ordinal)
+                    new HashSet<string>(StringComparer.Ordinal),
+                    new HashSet<string>(config.Targets.Select(target => target.Name), StringComparer.Ordinal)
                 ),
             rerunDir,
             relevance,
