@@ -2124,23 +2124,28 @@ internal static partial class Runner
                         finished.Add(test.Key);
                     }
 
-                    // A test left out is recorded once, with the filter that left it out when one did.
-                    results.Add(
-                        leftOut.GetValueOrDefault(test.Key)
-                            ?? new ReportResult
-                            {
-                                Id = Guid.CreateVersion7().ToString(),
-                                File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
-                                Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
-                                    ?? new SourceLocation("unknown", 0, 0),
-                                TestId = test.Key,
-                                TitlePath = [.. test.TypeName.Split('+'), test.Title],
-                                Selected = false,
-                                Status = ResultStatus.Skipped,
-                                Skip = new ReportSkip("filtered", reason!),
-                                Attempts = [],
-                            }
-                    );
+                    // A test left out is recorded once, with the filter that left it out when one did. A setup
+                    // test has no left-out result, as upstream's non-run filter drops setup tests from the results.
+                    if (test.Saves is null)
+                    {
+                        results.Add(
+                            leftOut.GetValueOrDefault(test.Key)
+                                ?? new ReportResult
+                                {
+                                    Id = Guid.CreateVersion7().ToString(),
+                                    File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                                    Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                                        ?? new SourceLocation("unknown", 0, 0),
+                                    TestId = test.Key,
+                                    TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                                    Selected = false,
+                                    Status = ResultStatus.Skipped,
+                                    Skip = new ReportSkip("filtered", reason!),
+                                    Attempts = [],
+                                }
+                        );
+                    }
+
                     continue;
                 }
 
