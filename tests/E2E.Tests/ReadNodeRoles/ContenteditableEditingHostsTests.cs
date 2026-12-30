@@ -157,7 +157,7 @@ public sealed class ContenteditableEditingHostsTests
         await WebSemanticsTests.RunAsync(session, async () =>
         {
             await session.Screen.NavigateAsync("/");
-            var directPage = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
+            var directPage = WebEngineAdapter.SurfaceOf(session.WebSession())!.Page();
             Assert.False(
                 await session
                     .Web()
@@ -291,7 +291,7 @@ public sealed class ContenteditableEditingHostsTests
     // One observation of the page, by test id: the nodes the agent and the locator reads see.
     private static async Task<Dictionary<string, SemanticNode>> NodesAsync(E2ESession session) =>
         WebSemanticsTests
-            .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots)
+            .Flatten((await session.WebSession().ObserveAsync(CancellationToken.None)).Roots)
             .Where(node => node.TestId is not null)
             .ToDictionary(node => node.TestId!);
 

@@ -1298,20 +1298,22 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(
+                    Definition = EngineDefinitions.Of(
+                        WebDefinition.DefineWebEngine(
                             new WebEngineOptions
                             {
                                 Headless = true,
                                 Headers = new Dictionary<string, string> { ["X-Gate"] = "open-sesame" },
                                 CredentialOrigins = [listed.Origin],
+                            },
+                            settings => new WebEngineAdapter(settings)
+                            {
+                                FetchRoute = fetchRoute ?? ((route, options) => route.FetchAsync(options)),
                             }
                         )
-                        {
-                            FetchRoute = fetchRoute ?? ((route, options) => route.FetchAsync(options)),
-                        }
                     ),
                     BaseUrl = site.Origin + "/",
+                    HookApp = HookApps.At(site.Origin + "/"),
                     ProjectRoot = projectRoot,
                     TestTitle = "context.route decisions",
                     ActionTimeout = TimeSpan.FromSeconds(10),
@@ -1337,18 +1339,18 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         session.Web(),
                         session.Screen.Members<WebScreenMembers>(),
                         projectRoot,
-                        WebEngineAdapter.SurfaceOf(session.Engine)!.Page(),
-                        session.Engine,
+                        WebEngineAdapter.SurfaceOf(session.WebSession())!.Page(),
+                        session.WebSession(),
                         attached,
                         async () =>
                         {
-                            await session.Engine.RestartAsync(CancellationToken.None);
+                            await session.WebSession().RestartAsync(CancellationToken.None);
                             await session.Screen.NavigateAsync("/");
                         },
                         session.Steps,
                         async () =>
                         {
-                            await ((IEngineSession)EngineSession.Unwrap(session.Engine)).SettleAttemptAsync(
+                            await ((IEngineSession)EngineSession.Unwrap(session.WebSession())).SettleAttemptAsync(
                                 TimeSpan.FromSeconds(10),
                                 CancellationToken.None
                             );
