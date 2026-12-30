@@ -339,12 +339,11 @@ public sealed class ReadThroughNavigationTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(
-                            new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) }
-                        )
+                    Definition = EngineDefinitions.Of(
+                        WebEngine.Create(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
                     ),
                     BaseUrl = site.Url,
+                    HookApp = HookApps.At(site.Url),
                     ProjectRoot = projectRoot,
                     TestTitle = "readThroughNavigation",
                     ActionTimeout = TimeSpan.FromSeconds(10),
@@ -354,7 +353,7 @@ public sealed class ReadThroughNavigationTests
             await WebEngineTests.RunAsync(session, async () =>
             {
                 await session.Screen.NavigateAsync("/page?name=first");
-                var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session.WebSession())!.Page();
                 await page.GotoAsync(site.Url + "page?name=first");
                 await body(page, site, CancellationToken.None);
             });

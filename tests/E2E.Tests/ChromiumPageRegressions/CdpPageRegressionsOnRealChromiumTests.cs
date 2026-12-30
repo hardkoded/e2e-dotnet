@@ -250,7 +250,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         {
             await AttemptAsync(async session =>
             {
-                var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session.WebSession())!.Page();
                 await page.GotoAsync(
                     _site.Url.TrimEnd('/') + path,
                     new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded }
@@ -270,7 +270,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     {
         await AttemptAsync(async session =>
         {
-            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session.WebSession())!.Page();
             await page.EvaluateAsync(
                 "() => { customElements.define('product-viewer', class extends HTMLElement { getAnimations() { return { Spin: [] }; } }); document.body.innerHTML = '<product-viewer><button onclick=\"this.textContent = \\'Spinning\\'\">Spin</button></product-viewer>'; }"
             );
@@ -297,7 +297,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 );
             Assert.Equal(
                 "interactive",
-                await WebEngineAdapter.SurfaceOf(session.Engine)!.Page().EvaluateAsync<string>("document.readyState")
+                await WebEngineAdapter
+                    .SurfaceOf(session.WebSession())!
+                    .Page()
+                    .EvaluateAsync<string>("document.readyState")
             );
         });
     }
@@ -309,7 +312,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         {
             var options = new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle, Timeout = TimeSpan.FromSeconds(5) };
             await session.Web().GotoAsync("/open-frame", options);
-            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session.WebSession())!.Page();
             await page.EvaluateAsync("() => { fetch('/stream').then(response => response.body.getReader().read()); }");
             await session.Web().GotoAsync("/open-frame#shipments", options);
             Assert.Equal(_site.Url.TrimEnd('/') + "/open-frame#shipments", page.Url);
@@ -321,7 +324,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     {
         await AttemptAsync(async session =>
         {
-            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session.WebSession())!.Page();
             await session.Web().GotoAsync("/plain");
             await page.WaitForLoadStateAsync(
                 LoadState.NetworkIdle,
@@ -401,8 +404,9 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
                 BaseUrl = _site.Url,
+                HookApp = HookApps.At(_site.Url),
                 TestTitle = "web > WebKeyboard",
                 AssertionTimeout = TimeSpan.FromSeconds(5),
                 ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(10),

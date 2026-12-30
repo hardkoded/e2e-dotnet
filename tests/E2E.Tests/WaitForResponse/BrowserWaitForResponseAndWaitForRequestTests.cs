@@ -22,7 +22,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
             Assert.Equal(200, response.Status);
             Assert.Equal("text/html", response.Headers["content-type"]);
             Assert.Contains("<h1>Bodies</h1>", await response.TextAsync(), StringComparison.Ordinal);
-            var live = WebEngineAdapter.SurfaceOf(session.Engine)!;
+            var live = WebEngineAdapter.SurfaceOf(session.WebSession())!;
             Assert.Equal([live.Page()], live.Context().Pages);
         });
     }
@@ -357,7 +357,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             await session.Screen.NavigateAsync("/");
             // The waits listen on the context, for every tab.
-            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Context();
+            var page = WebEngineAdapter.SurfaceOf(session.WebSession())!.Context();
             var before = ListenerCount(page);
             using var step = new CancellationTokenSource();
             var calls = 0;
@@ -574,9 +574,10 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Origin + "/",
+                HookApp = HookApps.At(site.Origin + "/"),
                 TestTitle = "context.waitForResponse and waitForRequest",
                 ActionTimeout = actionTimeout,
             }
