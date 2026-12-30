@@ -42,7 +42,7 @@ WebEngine.Create(new WebEngineOptions { Touchscreen = true }); // default: false
 
 #### Per-context options
 
-Pass `Overrides = new WebLaunchOptions { ... }` to `Launch.LaunchAsync` or `Context.CreateAsync` to set `Viewport`, `Locale`, `TimezoneId`, or [`DedicatedProcess`](#dedicatedprocess) for one client. Settings you leave out come from `WebEngineOptions`. `Viewport = null` on its own emulates no size, as on the engine; leaving `Viewport` out keeps the engine's. In this example, Alice and Bob share a browser process and keep separate settings.
+Pass `Overrides = new WebLaunchOptions { ... }` to `Launch.LaunchAsync` or a test's `LaunchAsync` to set `Viewport`, `Locale`, `TimezoneId`, or [`DedicatedProcess`](#dedicatedprocess) for one client. Settings you leave out come from `WebEngineOptions`. `Viewport = null` on its own emulates no size, as on the engine; leaving `Viewport` out keeps the engine's. In this example, Alice and Bob share a browser process and keep separate settings.
 
 ```csharp
 var engine = WebEngine.Create(new WebEngineOptions { Locale = "en-US" });
@@ -84,6 +84,31 @@ var buyer = await Launch.LaunchAsync(
 | `INVALID_CONFIG` | `WebEngineOptions.DedicatedProcess` is enabled with `Connect` or a `Browser` provider. |
 | `INVALID_ARGUMENT` | A launch override breaks the same rule. |
 
+#### Attach to a running Chromium
+
+Use `WebEngineOptions.Connect` when another process or service already owns the Chromium browser. For a WebSocket connection, use the complete browser-level CDP endpoint, including its path and any query parameters. The [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) shows one way to obtain an authenticated browser-level endpoint. Keep it in a secret environment variable.
+
+```csharp
+var endpoint = Environment.GetEnvironmentVariable("BROWSER_CDP_URL")
+    ?? throw new InvalidOperationException("Set BROWSER_CDP_URL to the browser's CDP endpoint.");
+
+await using var engine = new WebEngine(new WebEngineOptions
+{
+    Connect = new WebConnectOptions
+    {
+        CdpEndpoint = _ => Task.FromResult<CdpTarget>(endpoint),
+    },
+});
+
+await using var session = await Launch.LaunchAsync(
+    engine,
+    new LaunchOptions { App = new LaunchApp { Url = "https://example.com" } }
+);
+await session.App.OpenAsync();
+```
+
+`Launch.LaunchAsync` attaches to the remote browser and creates the attempt. `App.OpenAsync` opens the configured app URL. Each attempt creates an isolated browser context when `ReconnectEndpoint` is omitted. Disposing the session closes that context. The browser owner still controls browser shutdown and any connection-link revocation. If the CDP connection needs headers, return a `CdpTarget` with `Endpoint` and `Headers`. For a dedicated browser whose active tab must survive a transport dropout, see [Recovering a CDP transport](#recovering-a-cdp-transport).
+
 #### Recovering a CDP transport
 
 `WebConnectOptions.ReconnectEndpoint` opts into recovery of the same remote browser after its CDP transport disconnects. This mode uses the browser's persistent default context, because Chrome deletes ordinary Playwright contexts when their transport detaches.
@@ -107,7 +132,7 @@ Either resolver can return a `CdpTarget` (`new CdpTarget { Endpoint = ..., Heade
 
 A recovery after the attempt used [`WebContext.Clock`](#clock) fails the attempt with `ENGINE_FAILURE`: the open pages keep their clock, but the reconnected browser cannot restore it.
 
-Persistent recovery does not support `Headers`, `app.basicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). With `ReconnectEndpoint` the engine drives one persistent browser per worker, so `context.CreateAsync()` while a handle is open fails with `UNSUPPORTED_CAPABILITY`; a provider with `Scope = BrowserProviderScope.Attempt` leases a fresh browser for each context instead. `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens, and `Touchscreen = false` is accepted. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
+Persistent recovery does not support `Headers`, `app.basicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). With `ReconnectEndpoint` the engine drives one persistent browser per worker, so opening a second context while a handle is open fails with `UNSUPPORTED_CAPABILITY`; a provider with `Scope = BrowserProviderScope.Attempt` leases a fresh browser for each context instead. `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens, and `Touchscreen = false` is accepted. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
 
 ### The web context
 
@@ -136,7 +161,7 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 #### Crashed tabs
 
-When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay, but its session storage starts empty. On Chromium the tab keeps its history, so `BackAsync()` and `ForwardAsync()` recover it too; on Firefox and WebKit they fail on a crashed tab. The history is rebuilt with empty documents that the app gets no request for, and the context's init scripts run in each. An entry `pushState` added comes back as a document of its own, without its `history.state`. A crash of a cross-site iframe's renderer counts as a crash of the whole tab, because Playwright cannot use the page afterwards. Upstream e2e fails only the calls into that iframe.
+When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay. On Chromium the tab keeps its session storage, except that of an origin its history no longer holds and of a cross-origin iframe; on Firefox and WebKit session storage starts empty. On Chromium the tab also keeps its history, so `BackAsync()` and `ForwardAsync()` recover it too; on Firefox and WebKit they fail on a crashed tab. The history and session storage are restored with empty documents that the app gets no request for, and the context's init scripts run in each. An entry `pushState` added comes back as a document of its own, without its `history.state`. A crash of a cross-site iframe's renderer counts as a crash of the whole tab, because Playwright cannot use the page afterwards. Upstream e2e fails only the calls into that iframe.
 
 After a local Chromium crash, `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with empty cookies and browser storage.
 
@@ -667,7 +692,7 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 - `Connect` with `ReconnectEndpoint` rides one persistent context and does not
   take `Headers`, `app.basicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`,
   `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or
-  `Context.Storage.ClearAsync`. `Context.CreateAsync` is
+  `Context.Storage.ClearAsync`. Opening a second context is
   `UNSUPPORTED_CAPABILITY` with `ReconnectEndpoint`. After a reconnect, observe
   again before acting on an observed node: a stale ref is a retryable
   `NODE_STALE`.

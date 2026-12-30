@@ -1,6 +1,6 @@
 ---
 title: "MobilePrepareResult"
-description: "What prepare reports back: the workers the target can use, and the environment its workers read."
+description: "What prepare reports back: the workers the target can use, and what it bound for each."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record MobilePrepareResult : IEquatable<MobilePrepareResult>
 ```
 
 
-What prepare reports back: the workers the target can use, and the environment its workers read.
+What prepare reports back: the workers the target can use, and what it bound for each.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -28,19 +28,6 @@ What prepare reports back: the workers the target can use, and the environment i
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Mobile/DevicePool.cs)
 
 ## Properties
-
-<a id="E2E_Mobile_MobilePrepareResult_Env_"></a>
-<a id="E2E_Mobile_MobilePrepareResult_Env"></a>
-
-### Env
-
-
-```csharp
-public IReadOnlyDictionary<string, string> Env { get; init; }
-```
-
-
-**Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
 <a id="E2E_Mobile_MobilePrepareResult_Limit_"></a>
 <a id="E2E_Mobile_MobilePrepareResult_Limit"></a>
@@ -86,6 +73,22 @@ public IReadOnlyList<string>? ReservedResources { get; init; }
 The ids of the local devices this prepare bound, normalized as `Reservations` does. Upstream's `reservedResources` of `prepareLocal`.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_Mobile_MobilePrepareResult_Resources_"></a>
+<a id="E2E_Mobile_MobilePrepareResult_Resources"></a>
+
+### Resources
+
+
+```csharp
+public IReadOnlyList<MobileResource>? Resources { get; init; }
+```
+
+
+One resource per bound worker, each with its device and warmed session. Upstream's `resources` of `EngineProvisionResult`. Null when
+prepare bound nothing.
+
+**Value:** [IReadOnlyList&lt;MobileResource&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Mobile_MobilePrepareResult_Workers_"></a>
 <a id="E2E_Mobile_MobilePrepareResult_Workers"></a>

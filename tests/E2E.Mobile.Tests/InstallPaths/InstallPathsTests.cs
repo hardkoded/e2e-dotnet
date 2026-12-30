@@ -54,7 +54,7 @@ public sealed class InstallPathsTests
             project.Root
         );
         var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(1, "android"), CancellationToken.None);
-        var session = await h.Boot("android", 0, Harness.WorkerEnv(prepared));
+        var session = await h.Boot("android", 0, Harness.BindingOf(prepared));
         string[] respondTo = [DeviceMethods.AppsInstall, DeviceMethods.AppsReinstall];
         foreach (var wire in respondTo)
         {
@@ -253,7 +253,7 @@ public sealed class InstallPathsTests
                 TargetName = "target",
                 WorkerSlot = 0,
                 ProjectRoot = Harness.ProjectRoot,
-                Env = Harness.WorkerEnv(prepared),
+                Binding = Harness.BindingOf(prepared),
                 ActionTimeout = E2EDefaults.ActionTimeout,
             },
             CancellationToken.None

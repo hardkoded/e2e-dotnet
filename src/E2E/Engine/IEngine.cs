@@ -1193,7 +1193,7 @@ public sealed record EnginePrepareResult
 
     /// <summary>
     /// Variables every worker of this target is started with, on top of the run's environment: how prepare hands what it provisioned
-    /// (a device binding) to each worker's start, in <see cref="EngineStartOptions.Env"/>. The run's own variables win on a clash.
+    /// (a leased browser) to each worker's start, in <see cref="EngineStartOptions.Env"/>. The run's own variables win on a clash.
     /// </summary>
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
 

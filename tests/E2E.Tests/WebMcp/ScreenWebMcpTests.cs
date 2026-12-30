@@ -711,7 +711,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
             @"web\(\{ WebMcp \}\) is a launch setting, and with browser provider ""hosted"" the engine does not launch the browser",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngineAdapter(new WebEngineOptions { WebMcp = true, Browser = provider })
+                    WebEngine.Create(new WebEngineOptions { WebMcp = true, Browser = provider })
                 )
                 .Message
         );
@@ -719,7 +719,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
             "with connect the engine does not launch the browser",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngineAdapter(
+                    WebEngine.Create(
                         new WebEngineOptions
                         {
                             WebMcp = true,
@@ -736,12 +736,12 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
             @"web\(\{ WebMcp \}\) requires the chromium or firefox browser; WebKit does not implement WebMCP",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngineAdapter(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Webkit })
+                    WebEngine.Create(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Webkit })
                 )
                 .Message
         );
-        _ = new WebEngineAdapter(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Firefox });
-        _ = new WebEngineAdapter(new WebEngineOptions { WebMcp = false, Browser = provider });
+        _ = WebEngine.Create(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Firefox });
+        _ = WebEngine.Create(new WebEngineOptions { WebMcp = false, Browser = provider });
     }
 
     private sealed class HostedProvider : IBrowserProvider

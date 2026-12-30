@@ -105,7 +105,7 @@ internal static class AttachFixture
         );
 
     public static IReadOnlyList<SlotBinding> Bindings(MobilePrepareResult prepared) =>
-        DeviceBindings.Decode(prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]) ?? [];
+        [.. (prepared.Resources ?? []).Select(resource => resource.Binding!)];
 
     /// <summary>Starts the worker of slot 0 on what prepare left, as a worker that did <c>init</c> and <c>startAttempt</c> does.</summary>
     public static async Task<MobileSurface> OpenAsync(
@@ -114,7 +114,7 @@ internal static class AttachFixture
         string? artifactsDir = null,
         string target = "ios",
         object? overrides = null
-    ) => await h.Boot(target, env: Harness.WorkerEnv(prepared), artifactsDir: artifactsDir, overrides: overrides);
+    ) => await h.Boot(target, binding: Harness.BindingOf(prepared), artifactsDir: artifactsDir, overrides: overrides);
 
     /// <summary>A worker started without prepare's data, as a run starts it: the first attempt of slot 0.</summary>
     public static async Task<(TestWorker Worker, EngineSessionHandle Handle)> StartUnpreparedAsync(

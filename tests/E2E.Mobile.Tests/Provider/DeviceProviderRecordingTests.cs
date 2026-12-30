@@ -23,9 +23,10 @@ public sealed class DeviceProviderRecordingTests : IDisposable
 
     private readonly string _artifactsDir = Directory.CreateTempSubdirectory("e2e-device-provider-").FullName;
 
-    public void Dispose() => Directory.Delete(_artifactsDir, recursive: true);
+    /// <summary>The binding the last <see cref="LeasedWorker"/> prepared, which another attempt on that worker drives.</summary>
+    private SlotBinding? _workerBinding;
 
-    private Dictionary<string, string?> _workerEnv = [];
+    public void Dispose() => Directory.Delete(_artifactsDir, recursive: true);
 
     /// <summary>The path the last recording start asked the device to write: a file of the recording's own, in a directory of its own below the engine's.</summary>
     private static string StartedPath(FakeDeviceClient fake) =>
@@ -166,9 +167,18 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         var runner = Over(provider);
         var result = await runner.Engine.PrepareAsync(runner.PrepareInfo(1, env: Token), CancellationToken.None);
         var worker = Over(provider);
-        var env = Harness.WorkerEnv(result).Concat(Token).ToDictionary(pair => pair.Key, pair => pair.Value);
-        _workerEnv = env;
-        return (worker, await worker.Boot("ios", 0, env, _artifactsDir, attemptId: attemptId));
+        _workerBinding = Harness.BindingOf(result);
+        return (
+            worker,
+            await worker.Boot(
+                "ios",
+                0,
+                binding: _workerBinding,
+                env: Token,
+                artifactsDir: _artifactsDir,
+                attemptId: attemptId
+            )
+        );
     }
 
     private static int Records(Harness h) => h.Fake.Methods().Count(method => method == DeviceMethods.RecordingRecord);
@@ -295,7 +305,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
     {
         var cloud = new RecordingCloud();
         var worker = Over(cloud);
-        var session = await worker.Boot("ios", 0, _workerEnv, _artifactsDir);
+        var session = await worker.Boot("ios", 0, artifactsDir: _artifactsDir);
         await session.StartVideoAsync(CancellationToken.None);
         Assert.Empty(cloud.Recorded);
         Assert.Equal(1, Records(worker));
@@ -401,7 +411,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         Assert.Equal(2, cloud.Stopped.Count);
 
         // Stopped for good: the next attempt starts with nothing recording.
-        var next = await worker.Boot("ios", 0, _workerEnv, _artifactsDir);
+        var next = await worker.Boot("ios", 0, binding: _workerBinding, env: Token, artifactsDir: _artifactsDir);
         await next.DisposeAsync();
         Assert.Equal(2, cloud.Stopped.Count);
     }
@@ -464,7 +474,14 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await Assert.ThrowsAsync<EngineException>(() => session.StopVideoAsync(CancellationToken.None));
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
         var nextDir = Path.Combine(_artifactsDir, "retry");
-        var starting = worker.Boot("ios", 0, _workerEnv, nextDir, attemptId: "a2");
+        var starting = worker.Boot(
+            "ios",
+            0,
+            binding: _workerBinding,
+            env: Token,
+            artifactsDir: nextDir,
+            attemptId: "a2"
+        );
         try
         {
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -502,14 +519,21 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
         var nextDir = Path.Combine(_artifactsDir, "retry");
         var blocked = await Assert.ThrowsAsync<EngineException>(() =>
-            worker.Boot("ios", 0, _workerEnv, nextDir, attemptId: "a2")
+            worker.Boot("ios", 0, binding: _workerBinding, env: Token, artifactsDir: nextDir, attemptId: "a2")
         );
         Assert.Contains("stop unavailable", blocked.Message, StringComparison.Ordinal);
         Assert.Single(cloud.Recorded);
         AssertOneRecordingDir(Dirs(cloud), 3);
 
         unavailable = false;
-        var next = await worker.Boot("ios", 0, _workerEnv, nextDir, attemptId: "a2");
+        var next = await worker.Boot(
+            "ios",
+            0,
+            binding: _workerBinding,
+            env: Token,
+            artifactsDir: nextDir,
+            attemptId: "a2"
+        );
         var retainedDir = AssertOneRecordingDir(Dirs(cloud), 4);
         Assert.False(Directory.Exists(retainedDir));
         await next.StartVideoAsync(CancellationToken.None);
@@ -541,8 +565,9 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         var starting = worker.Boot(
             "ios",
             0,
-            _workerEnv,
-            Path.Combine(_artifactsDir, "retry"),
+            binding: _workerBinding,
+            env: Token,
+            artifactsDir: Path.Combine(_artifactsDir, "retry"),
             cancellationToken: budget.Token,
             attemptId: "a2"
         );
@@ -585,7 +610,14 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         replacement.Fake.Respond(DeviceMethods.RecordingRecord, args =>
             NativeRecording(args, ref replacementActive, failStop: false)
         );
-        var booted = await replacement.Boot("ios", 0, _workerEnv, _artifactsDir, attemptId: "a2");
+        var booted = await replacement.Boot(
+            "ios",
+            0,
+            binding: _workerBinding,
+            env: Token,
+            artifactsDir: _artifactsDir,
+            attemptId: "a2"
+        );
         await booted.StartVideoAsync(CancellationToken.None);
         Assert.Empty(await booted.StopVideoAsync(CancellationToken.None));
         JsonAssert.Args(
@@ -605,7 +637,14 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         );
         await session.StartVideoAsync(CancellationToken.None);
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
-        var next = await worker.Boot("ios", 0, _workerEnv, _artifactsDir, attemptId: "a2");
+        var next = await worker.Boot(
+            "ios",
+            0,
+            binding: _workerBinding,
+            env: Token,
+            artifactsDir: _artifactsDir,
+            attemptId: "a2"
+        );
         await next.StartVideoAsync(CancellationToken.None);
         Assert.Equal(
             [
@@ -632,7 +671,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await session.StartVideoAsync(CancellationToken.None);
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
         var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
-            worker.Boot("ios", 0, _workerEnv, _artifactsDir, attemptId: "a2")
+            worker.Boot("ios", 0, binding: _workerBinding, env: Token, artifactsDir: _artifactsDir, attemptId: "a2")
         );
         Assert.Contains("reset failed", failure.Message, StringComparison.Ordinal);
         Assert.Equal(
@@ -725,7 +764,14 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         var failure = await Assert.ThrowsAsync<EngineException>(() => session.StopVideoAsync(CancellationToken.None));
         Assert.Contains("finished without naming a file", failure.Message, StringComparison.Ordinal);
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
-        var next = await worker.Boot("ios", 0, _workerEnv, _artifactsDir, attemptId: "a2");
+        var next = await worker.Boot(
+            "ios",
+            0,
+            binding: _workerBinding,
+            env: Token,
+            artifactsDir: _artifactsDir,
+            attemptId: "a2"
+        );
         await next.StartVideoAsync(CancellationToken.None);
         Assert.Equal<VideoSegment>(
             [

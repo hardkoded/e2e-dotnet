@@ -21,13 +21,22 @@ internal sealed record MobileStartInfo
     public int WorkerSlot { get; init; }
 
     /// <summary>
-    /// The device and session a context opened beside a worker's drives (<c>context.create()</c>, upstream's <c>openAnother</c>), in place of the ones the
+    /// The device and session a context opened beside a worker's drives (<c>launch()</c>, upstream's <c>openAnother</c>), in place of the ones the
     /// worker's slot has from <c>prepare</c>.
     /// </summary>
     internal (SlotBinding Binding, string Session)? Another { get; init; }
 
     /// <summary>The <c>launch()</c> host this worker belongs to; the target is held by one host.</summary>
     public string? HostId { get; init; }
+
+    /// <summary>
+    /// The device and session this worker's slot drives, from the <see cref="MobileResource"/> <c>prepare</c> handed it. Null for a worker started without
+    /// <c>prepare</c>'s data, which acquires a free device of its own.
+    /// </summary>
+    public SlotBinding? Binding { get; init; }
+
+    /// <summary>The agent-device session this worker drives, from its <see cref="MobileResource"/> when it has one.</summary>
+    public string? Session { get; init; }
 
     /// <summary>Engine-specific settings for this launch, as upstream's <c>EngineLaunchOptions.overrides</c>: <see cref="MobileLaunchOptions.Device"/> names a local device.</summary>
     public object? Overrides { get; init; }
@@ -40,7 +49,7 @@ internal sealed record MobileStartInfo
     /// <summary>The directory the worker keeps its storage cleanup receipts in, shared by the workers of a run and by a replacement worker. Upstream's <c>MobileResource.receiptDir</c>. Default: the one <c>prepare</c> made, else one of the worker's own.</summary>
     public string? ReceiptDir { get; init; }
 
-    /// <summary>The environment the worker reads its binding from, never the process environment.</summary>
+    /// <summary>The environment the worker reads <c>E2E_DEVICE</c> and provider options from: the process environment with the run's variables over it.</summary>
     public IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 
     public Action<string> Log { get; init; } = static _ => { };
@@ -939,6 +948,7 @@ internal sealed partial class MobileRuntime
         return result with
         {
             ReceiptDir = directory,
+            Resources = result.Resources?.Select(resource => resource with { ReceiptDir = directory }).ToList(),
         };
     }
 
@@ -955,7 +965,7 @@ internal sealed partial class MobileRuntime
     }
 
     /// <summary>The core hook of upstream's <c>prepare</c>: <see cref="PrepareAsync"/> for this runtime's app.</summary>
-    internal async Task<EnginePrepareResult> PrepareEngineAsync(
+    internal async Task<MobilePrepareResult> PrepareEngineAsync(
         EnginePrepareInfo info,
         CancellationToken cancellationToken
     )
@@ -978,20 +988,9 @@ internal sealed partial class MobileRuntime
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return new EnginePrepareResult
-        {
-            Workers = prepared.Workers,
-            Env = prepared.ReceiptDir is null
-                ? prepared.Env
-                : new Dictionary<string, string>(prepared.Env)
-                {
-                    [DeviceBindings.ReceiptVariable(info.TargetName, info.HostId)] = prepared.ReceiptDir,
-                },
-            // .NET-only: a coordinated parallel fixture's lease is its reservation while the attempt lives; a run-scoped reservation
-            // would keep the device reserved for the next fixture after this attempt gives it back.
-            ReservedResources = HasCoordinatedDevice() ? null : prepared.ReservedResources,
-            Limit = prepared.Limit,
-        };
+        // .NET-only: a coordinated parallel fixture's lease is its reservation while the attempt lives; a run-scoped reservation
+        // would keep the device reserved for the next fixture after this attempt gives it back.
+        return HasCoordinatedDevice() ? prepared with { ReservedResources = null } : prepared;
     }
 
     private bool HasCoordinatedDevice()

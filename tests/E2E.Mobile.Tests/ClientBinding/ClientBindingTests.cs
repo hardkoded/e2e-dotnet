@@ -40,10 +40,8 @@ public sealed class ClientBindingTests
                 RunId = "run",
                 TargetName = "ios",
                 ProjectRoot = "/project",
-                Env = new Dictionary<string, string?>
-                {
-                    [DeviceBindings.Variable("ios")] = DeviceBindings.Encode([binding]),
-                },
+                Binding = binding,
+                Session = Harness.SessionFor("ios", 0, "run"),
             },
             CancellationToken.None
         );

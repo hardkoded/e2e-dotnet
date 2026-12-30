@@ -40,7 +40,7 @@ public string? Actor { get; init; }
 ```
 
 
-The context the step ran on, when it is not the test's own: one the test made beside it with `context.create()`, by its name. Null for a step of the test's own session.
+The context the step ran on, when it is not the test's own: one the test made beside it with `launch()`, by its name. Null for a step of the test's own session.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

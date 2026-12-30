@@ -268,8 +268,8 @@ public sealed class InitScriptsTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(
                         new WebEngineOptions
                         {
                             Headless = true,
@@ -279,6 +279,7 @@ public sealed class InitScriptsTests : IDisposable
                         }
                     )
                 ),
+                HookApp = HookApps.At(site.Url),
                 BaseUrl = site.Url,
                 TestTitle = "web > init scripts",
                 AssertionTimeout = TimeSpan.FromSeconds(5),

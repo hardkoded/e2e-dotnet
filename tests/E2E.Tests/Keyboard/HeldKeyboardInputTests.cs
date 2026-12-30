@@ -134,9 +134,8 @@ public sealed class HeldKeyboardInputTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 BaseUrl = site.Url,
                 TestTitle = "web > held keyboard input",
                 AssertionTimeout = TimeSpan.FromSeconds(5),

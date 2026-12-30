@@ -591,12 +591,7 @@ public sealed class InputFreshnessTests
                     Client = new JsonObject { ["leaseProvider"] = "revyl" },
                 }
                 : new SlotBinding { LeaseId = "lease-1", Daemon = new DeviceDaemon("https://daemon.example") };
-        var session = await h.Boot(
-            env: new Dictionary<string, string?>
-            {
-                [DeviceBindings.Variable("ios-simulator")] = DeviceBindings.Encode([binding]),
-            }
-        );
+        var session = await h.Boot(binding: binding);
         await session.RestartAsync(CancellationToken.None);
 
         await session.PressAsync("Enter", CancellationToken.None);
@@ -621,7 +616,7 @@ public sealed class InputFreshnessTests
             }
         );
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, "ios"), CancellationToken.None);
-        var session = await h.Boot("ios", 0, Harness.WorkerEnv(result));
+        var session = await h.Boot("ios", 0, Harness.BindingOf(result));
         await session.RestartAsync(CancellationToken.None);
         var field = await Observed(session, "Search");
 

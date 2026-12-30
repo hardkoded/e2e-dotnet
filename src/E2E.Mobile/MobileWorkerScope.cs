@@ -9,7 +9,7 @@ namespace E2E.Mobile;
 /// <summary>
 /// One worker's scope on a mobile target: the surface the worker's handle drives, started by its first attempt and
 /// ended by its last. Upstream's <c>MobileWorkerScope</c> (<c>mobile/src/worker.ts</c>), which <c>startWorker</c>
-/// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time. A second handle beside the first (<c>context.create()</c>, upstream's <c>openAnother</c>) is a
+/// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time. A second handle beside the first (<c>launch()</c>, upstream's <c>openAnother</c>) is a
 /// further handle of the worker's <c>Open</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
 /// device under a session named after the parent's. The surface itself outlives the attempt on a leased device, as
 /// upstream's does: ending an attempt keeps its worker booted for the next one on the slot.
@@ -23,6 +23,7 @@ internal sealed class MobileWorkerScope(
     private int _slot;
     private string _target = "";
     private EngineInitInfo? _init;
+    private MobileResource? _resource;
     private MobileSurface? _surface;
     private RevocableHandle<MobileSurface>? _held;
     private Task? _disposal;
@@ -30,11 +31,15 @@ internal sealed class MobileWorkerScope(
     private readonly CancellationTokenSource _closing = new();
     private readonly HashSet<Task> _pending = [];
 
-    /// <summary>What the worker's <c>init</c> named: its target, slot, and the environment <c>prepare</c> left. Upstream's worker data of <c>startWorker</c>.</summary>
-    internal void Init(EngineInitInfo info)
+    /// <summary>
+    /// What the worker's <c>init</c> named: its target, slot, and the run's environment, and the <see cref="MobileResource"/> <c>prepare</c>
+    /// handed it, when it had one. Upstream's worker data of <c>startWorker</c>.
+    /// </summary>
+    internal void Init(EngineInitInfo info, MobileResource? resource = null)
     {
         ArgumentNullException.ThrowIfNull(info);
         _init = info;
+        _resource = resource;
     }
 
     /// <summary>The surface of the attempt running on this worker, if one is.</summary>
@@ -162,7 +167,7 @@ internal sealed class MobileWorkerScope(
     )
     {
         var env = _init?.Env ?? new Dictionary<string, string?>();
-        if (runtime.Pool.IsPrepared(new SessionOwner(_target, _init?.HostId, _init?.RunId), env))
+        if (_resource?.Binding is not null)
         {
             return null;
         }
@@ -412,6 +417,9 @@ internal sealed class MobileWorkerScope(
                     TargetName = _init?.TargetName ?? runtime.Options.TargetName,
                     WorkerSlot = _slot,
                     HostId = _init?.HostId,
+                    Binding = _resource?.Binding,
+                    Session = _resource?.Session,
+                    ReceiptDir = _resource?.ReceiptDir,
                     AttemptId = context.AttemptId,
                     ProjectRoot = _init?.ProjectRoot ?? Directory.GetCurrentDirectory(),
                     Env = _init?.Env ?? new Dictionary<string, string?>(),

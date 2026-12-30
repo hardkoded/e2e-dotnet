@@ -172,6 +172,40 @@ public sealed class ACrashedTabTests
         );
     }
 
+    // .NET-only, as above: upstream's CDP page keeps the tab's session storage.
+    [Fact]
+    public async Task Keeps_the_session_storage_of_each_origin()
+    {
+        var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var site = await StartSiteAsync(requests);
+        using var other = await StartSiteAsync(requests);
+        await using var session = await StartAsync(site.Url);
+        var browser = (IBrowserSession)session;
+        Task<System.Text.Json.JsonElement?> RunAsync(string script) =>
+            browser.EvaluateAsync(script, null, false, CancellationToken.None);
+        async Task<string?> StoredAsync() =>
+            (await RunAsync("JSON.stringify(Object.entries(sessionStorage).sort())"))?.ToString();
+
+        await session.OpenAsync(other.Url + "settings", CancellationToken.None);
+        await RunAsync("sessionStorage.setItem('other', 'kept')");
+        await session.OpenAsync("/analytics", CancellationToken.None);
+        await RunAsync("sessionStorage.setItem('draft', 'unsaved'), sessionStorage.setItem('clicks', '1')");
+        // Half of a surrogate pair, as a cut text leaves.
+        await RunAsync("sessionStorage.setItem('cut', '\\ud83d')");
+        await session.OpenAsync("/tickets", CancellationToken.None);
+
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        requests.Clear();
+        await browser.ReloadAsync(CancellationToken.None);
+
+        Assert.Equal("""[["clicks","1"],["cut","\ud83d"],["draft","unsaved"]]""", await StoredAsync());
+        Assert.Equal(["/tickets"], requests.Where(path => path != "/favicon.ico"));
+        await browser.BackAsync(CancellationToken.None);
+        await browser.BackAsync(CancellationToken.None);
+        await AssertShownAsync(session, "/settings", "Settings");
+        Assert.Equal("""[["other","kept"]]""", await StoredAsync());
+    }
+
     private static Task<string> UrlAsync(IEngineSession session) =>
         ((IBrowserSession)session).GetUrlAsync(CancellationToken.None);
 

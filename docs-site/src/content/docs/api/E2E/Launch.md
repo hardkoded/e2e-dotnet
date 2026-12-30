@@ -20,8 +20,8 @@ public static class Launch
 
 
 `launch` from `@e2e-dev/core`: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares
-the engine, starts one worker, and opens the first context on it; [CreateAsync(ContextOptions)](/api/E2E/Context/#E2E_Context_CreateAsync_E2E_ContextOptions_) opens siblings beside it, any number
-at once, on the same worker. Each context closes alone; the engine ends with the last context to close. Upstream's `core/launch.ts`.
+the engine, starts one worker, and opens the first context on it; `Prepare` shares
+one worker between any number of contexts. Each context closes alone; the engine ends with the last context to close. Upstream's `core/launch.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -64,7 +64,7 @@ public static Task<Context> LaunchAsync(IEngine engine, LaunchOptions? options =
 
 
 Launches `engine`: prepares it (a first-run browser download, a device lease), starts one worker scope, and opens the first
-[Context](/api/E2E/Context/) on it. [CreateAsync(ContextOptions)](/api/E2E/Context/#E2E_Context_CreateAsync_E2E_ContextOptions_) opens more beside it, any number at once, on the same worker. Contexts may share one
+[Context](/api/E2E/Context/) on it. `Prepare` opens several on one worker. Contexts may share one
 engine instance across calls: each call starts its own scope. Close the context with [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), even inside a test:
 each context closes alone, and the last one to close ends the engine. Its steps and videos stay out of the report. Upstream's `launch`.
 

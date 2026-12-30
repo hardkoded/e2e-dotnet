@@ -22,7 +22,7 @@ public sealed class PrepareTests
         );
         var lines = new List<string>();
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
-        Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
+        Assert.Equal("U-16E", Harness.BindingOf(result).DeviceId);
         Assert.Matches(@"^e2e-h[0-9a-f]{6}-p[1-9][0-9]*-boot-[0-9a-f]{8}$", h.Sessions[0]);
         Assert.Equal(Harness.SessionFor("ios", 0), h.Sessions[1]);
         Assert.Equal(
@@ -37,7 +37,7 @@ public sealed class PrepareTests
         // A daemon that names no id leaves the device as configured.
         var unnamed = Harness.Create(options => options with { Device = "iPhone 16e" });
         var left = await unnamed.Engine.PrepareAsync(unnamed.PrepareInfo(), CancellationToken.None);
-        Assert.Equal("""[{"device":"iPhone 16e"}]""", left.Env[Harness.PoolVariableIn(left.Env, "IOS")]);
+        Assert.Equal("iPhone 16e", Harness.BindingOf(left).Device);
     }
 
     private static JsonObject Booted(string id, string? name = null) =>
@@ -64,7 +64,7 @@ public sealed class PrepareTests
             CancellationToken.None
         );
         Assert.Equal(["U-17P"], prepared.ReservedResources);
-        var session = await h.Boot("ios", env: Harness.WorkerEnv(prepared), overrides: overrides);
+        var session = await h.Boot("ios", binding: Harness.BindingOf(prepared), overrides: overrides);
         Assert.Equal(new DeviceSelection(MobilePlatform.Ios, Udid: "U-17P"), session.Selection);
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
             h.Engine.PrepareAsync(

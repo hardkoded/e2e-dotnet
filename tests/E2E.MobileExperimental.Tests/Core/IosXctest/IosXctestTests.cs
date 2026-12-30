@@ -171,8 +171,11 @@ public sealed class IosXctestTests : IDisposable
                     {
                         client = _listener.AcceptTcpClient();
                     }
-                    catch (Exception error) when (error is SocketException or InvalidOperationException)
+                    catch (Exception)
                     {
+                        // Stopping the listener while this thread is about to accept
+                        // throws from inside the accept, and no client will ever
+                        // arrive, so the thread ends.
                         return;
                     }
 

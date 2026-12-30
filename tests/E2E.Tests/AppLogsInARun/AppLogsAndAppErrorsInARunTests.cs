@@ -133,9 +133,7 @@ public sealed class AppLogsAndAppErrorsInARunTests(AppLogsAndAppErrorsInARunTest
             }) { Scopes = [members] }, new InMemoryTest("reads its own context only", async session =>
             {
                 await session.Screen.NavigateAsync("/own").ConfigureAwait(false);
-                var made = await session
-                    .Context.Context!.CreateAsync(new ContextOptions { Name = "made" })
-                    .ConfigureAwait(false);
+                var made = await session.LaunchAsync(new TestLaunchOptions { Name = "made" }).ConfigureAwait(false);
                 await made.Screen.NavigateAsync("/made").ConfigureAwait(false);
                 _facts.Own = await ReadAsync(session.App).ConfigureAwait(false);
                 _facts.Made = await ReadAsync(made.App).ConfigureAwait(false);

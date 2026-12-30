@@ -21,14 +21,14 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
         new("fails on an error in a client it launched", async session =>
         {
             await session.Screen.NavigateAsync("/quiet");
-            var made = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "made" });
+            var made = await session.LaunchAsync(new TestLaunchOptions { Name = "made" });
             await made.Screen.NavigateAsync("/boom-made");
             await made.CloseAsync();
         }),
         new("fails on an error a client it left open throws as it closes", async session =>
         {
             await session.Screen.NavigateAsync("/quiet");
-            var made = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "left-open" });
+            var made = await session.LaunchAsync(new TestLaunchOptions { Name = "left-open" });
             await made.Screen.NavigateAsync("/throws-on-close");
         }),
         new("keeps its own failure", async session =>

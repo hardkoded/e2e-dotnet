@@ -170,6 +170,26 @@ public sealed class DeviceProviderTests
     ) => Harness.Create(options => options with { Provider = provider }, pinned, app);
 
     [Fact]
+    public void A_printed_worker_resource_leaves_out_the_daemon_token_and_client_configuration()
+    {
+        var resource = new MobileResource
+        {
+            RunId = "run",
+            TargetName = "ios",
+            Binding = new SlotBinding
+            {
+                Daemon = new DeviceDaemon("https://daemon.example", "daemon-token"),
+                Client = new JsonObject { ["leaseId"] = "client-secret" },
+            },
+        };
+
+        var printed = resource.ToString();
+
+        Assert.DoesNotContain("daemon-token", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("client-secret", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Rejects_a_provider_without_a_name()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
@@ -187,7 +207,7 @@ public sealed class DeviceProviderTests
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, env: env), CancellationToken.None);
         Assert.Equal([0], cloud.Acquired.Select(request => request.Slot));
         Assert.Equal(1, result.Workers);
-        Assert.Contains("lease-0", result.Env.Values.Single(), StringComparison.Ordinal);
+        Assert.Equal("lease-0", Harness.BindingOf(result).LeaseId);
     }
 
     [Fact]
@@ -259,20 +279,22 @@ public sealed class DeviceProviderTests
         );
         Assert.Equal(["devices.boot", "devices.boot", "command.prepare", "command.prepare"], h.Fake.Methods());
         JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"sim-0"}""", h.Fake.Calls[3].Args);
-        var variable = Harness.PoolVariableIn(result.Env, "IOS");
-        JsonAssert.Args(
-            """
-            [
-              {"leaseId":"lease-0","device":"sim-0","daemon":{"baseUrl":"https://0.example","authToken":"token-0"}},
-              {"leaseId":"lease-1","device":"sim-1","daemon":{"baseUrl":"https://1.example","authToken":"token-1"}}
-            ]
-            """,
-            JsonNode.Parse(result.Env[variable])
+        Assert.Equal(
+            ["lease-0", "lease-1"],
+            (result.Resources ?? []).Select(resource => resource.Binding!.LeaseId!).ToArray()
+        );
+        Assert.Equal(
+            ["sim-0", "sim-1"],
+            (result.Resources ?? []).Select(resource => resource.Binding!.Device!).ToArray()
+        );
+        Assert.Equal(
+            [new DeviceDaemon("https://0.example", "token-0"), new DeviceDaemon("https://1.example", "token-1")],
+            (result.Resources ?? []).Select(resource => resource.Binding!.Daemon!).ToArray()
         );
 
-        // A child worker reads its binding from the environment and drives that daemon and device.
+        // A child worker drives its own binding's daemon and device.
         var worker = Over(cloud);
-        await worker.Boot("ios", 1, Harness.WorkerEnv(result));
+        await worker.Boot("ios", 1, Harness.BindingOf(result, 1));
         Assert.Equal(
             [new DeviceDaemon("https://1.example", "token-1")],
             worker.Connections.Select(connection => connection?.Daemon)
@@ -313,8 +335,8 @@ public sealed class DeviceProviderTests
         var h = Over(provider);
         var first = await h.Engine.PrepareAsync(h.PrepareInfo(1, hostId: "host-a"), CancellationToken.None);
         var second = await h.Engine.PrepareAsync(h.PrepareInfo(1, hostId: "host-b"), CancellationToken.None);
-        Assert.Contains("lease-0", first.Env.Values.Single(), StringComparison.Ordinal);
-        Assert.Contains("lease-1", second.Env.Values.Single(), StringComparison.Ordinal);
+        Assert.Equal("lease-0", Harness.BindingOf(first).LeaseId);
+        Assert.Equal("lease-1", Harness.BindingOf(second).LeaseId);
         await h.Engine.FinishAsync(Harness.FinishInfo(hostId: "host-a"), CancellationToken.None);
         Assert.Equal(["lease-0"], provider.Released.Select(lease => lease.Id));
         await h.Engine.FinishAsync(Harness.FinishInfo(hostId: "host-b"), CancellationToken.None);
@@ -332,7 +354,7 @@ public sealed class DeviceProviderTests
         // The lease installed nothing: the build is not on the device, so warm-up boots and starts the runner only, and the worker installs nothing.
         Assert.Equal(["devices.boot", "command.prepare"], h.Fake.Methods());
         var worker = Over(cloud, app => app with { AppPath = "build/App.app" });
-        var session = await worker.Boot("ios", 0, Harness.WorkerEnv(result));
+        var session = await worker.Boot("ios", 0, Harness.BindingOf(result));
         Assert.Equal(["devices.boot"], worker.Fake.Methods());
 
         // The suite's context.installApp() installs the build on the leased device.
@@ -352,7 +374,7 @@ public sealed class DeviceProviderTests
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
 
         Assert.Equal(["devices.boot", "command.prepare"], h.Fake.Methods());
-        var session = await h.Boot("ios", 0, Harness.WorkerEnv(result));
+        var session = await h.Boot("ios", 0, Harness.BindingOf(result));
         Assert.DoesNotContain("apps.install", h.Fake.Methods());
         await session.RestartAsync(CancellationToken.None);
         var opened = h.Fake.LastArgs("apps.open")!;
@@ -402,7 +424,7 @@ public sealed class DeviceProviderTests
         var h = Over(cloud);
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(0), CancellationToken.None);
         Assert.Null(result.Workers);
-        Assert.Empty(result.Env);
+        Assert.Null(result.Resources);
         Assert.Empty(cloud.Acquired);
         await h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         Assert.Empty(cloud.Released);
@@ -427,10 +449,8 @@ public sealed class DeviceProviderTests
         });
         var h = Over(bookkeeping);
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
-        JsonAssert.Args(
-            """[{"leaseId":"l-0","daemon":{"baseUrl":"https://d.example"}}]""",
-            JsonNode.Parse(result.Env[Harness.PoolVariableIn(result.Env, "IOS")])
-        );
+        Assert.Equal("l-0", Harness.BindingOf(result).LeaseId);
+        Assert.Equal(new DeviceDaemon("https://d.example"), Harness.BindingOf(result).Daemon);
         await h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         Assert.Equal(granted, bookkeeping.Released);
         Assert.Same(granted[0], bookkeeping.Released[0]);
@@ -466,11 +486,9 @@ public sealed class DeviceProviderTests
         Assert.True(JsonNode.DeepEquals(scope, h.Connections[0]!.Client));
         Assert.Equal(new DeviceDaemon("https://1.example"), h.Connections[1]!.Daemon);
         JsonAssert.Args("""{"providerOsVersion":"18.0"}""", h.Connections[1]!.Client);
-        var variable = Harness.PoolVariableIn(result.Env, "IOS");
-        var handed = JsonNode.Parse(result.Env[variable])!.AsArray();
-        Assert.True(JsonNode.DeepEquals(scope, handed[0]!["client"]));
+        Assert.True(JsonNode.DeepEquals(scope, Harness.BindingOf(result, 0).Client));
         var worker = Over(scoped);
-        await worker.Boot("ios", 0, Harness.WorkerEnv(result));
+        await worker.Boot("ios", 0, Harness.BindingOf(result));
         Assert.True(JsonNode.DeepEquals(scope, worker.Connections[0]!.Client));
     }
 
@@ -500,7 +518,7 @@ public sealed class DeviceProviderTests
         var name = platform == MobilePlatform.Ios ? "ios" : "android";
         var h = Harness.Create(options => options with { Provider = cloud, Platform = platform, TargetName = name });
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, name), CancellationToken.None);
-        var session = await h.Boot(name, 0, Harness.WorkerEnv(result));
+        var session = await h.Boot(name, 0, Harness.BindingOf(result));
         await session.RestartAsync(CancellationToken.None);
         var before = h.Fake.Calls.Count;
         var pressed = session.PressAsync("Backspace", CancellationToken.None);
@@ -625,26 +643,6 @@ public sealed class DeviceProviderTests
         Assert.Equal(["lease-0", "bad"], mixed.Released.Select(lease => lease.Id));
         Assert.Same(bad, mixed.Released[1]);
         Assert.Empty(h.Fake.Methods());
-    }
-
-    [Fact]
-    public async Task Rejects_bindings_too_large_for_a_worker_environment_by_bytes()
-    {
-        // Multi-byte characters: the cap is on bytes, not string length.
-        var oversized = new ScriptedProvider("huge", request =>
-            Task.FromResult(
-                new DeviceLease
-                {
-                    Id = $"l-{request.Slot}",
-                    Daemon = new DeviceDaemon("https://d.example", new string('ż', 9_000)),
-                }
-            )
-        );
-        var h = Over(oversized);
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None)
-        );
-        Assert.Contains("the worker environment carries at most 16384", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1123,15 +1121,15 @@ public sealed class DeviceProviderTests
         var cloud = new ToyCloud();
         var runner = Over(cloud);
         var prepared = await runner.Engine.PrepareAsync(runner.PrepareInfo(1), CancellationToken.None);
-        var env = Harness.WorkerEnv(prepared);
+        var binding = Harness.BindingOf(prepared);
         using var reuse = new CancellationTokenSource();
         var retired = Over(cloud);
-        await retired.Boot("ios", 0, env);
+        await retired.Boot("ios", 0, binding);
         await retired.Engine.DisposeAsync(TimeSpan.FromSeconds(5), reuse.Token, CancellationToken.None);
         Assert.Equal([DeviceMethods.DevicesBoot], retired.Fake.Methods());
 
         var replacement = Over(cloud);
-        await replacement.Boot("ios", 0, env);
+        await replacement.Boot("ios", 0, binding);
         Assert.Equal([Harness.SessionFor("ios", 0)], retired.Sessions);
         Assert.Equal([Harness.SessionFor("ios", 0)], replacement.Sessions);
         var connection = Assert.IsType<SlotBinding>(Assert.Single(replacement.Connections));
@@ -1162,7 +1160,7 @@ public sealed class DeviceProviderTests
         var runner = Over(cloud);
         var prepared = await runner.Engine.PrepareAsync(runner.PrepareInfo(1), CancellationToken.None);
         var worker = Over(cloud);
-        await worker.Boot("ios", 0, Harness.WorkerEnv(prepared));
+        await worker.Boot("ios", 0, Harness.BindingOf(prepared));
         using var reuse = new CancellationTokenSource();
         if (permission == "revoked")
         {
@@ -1194,7 +1192,7 @@ public sealed class DeviceProviderTests
 
             return new JsonObject { ["locale"] = args?["state"]?.DeepClone(), ["previousLocale"] = "en-GB" };
         });
-        var session = await worker.Boot("ios", 0, Harness.WorkerEnv(prepared));
+        var session = await worker.Boot("ios", 0, Harness.BindingOf(prepared));
         await session.Device.SetLocaleAsync("fr-FR");
         await Assert.ThrowsAsync<EngineException>(() =>
             worker.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None)

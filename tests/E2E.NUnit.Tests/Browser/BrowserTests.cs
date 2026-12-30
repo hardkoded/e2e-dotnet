@@ -94,7 +94,7 @@ public sealed class BrowserTests : E2ETest
             .EvaluateAsync<object>("() => { console.log('default context'); return null; }");
         await Expect.Poll(async () => await TextsAsync(App.Logs)).ToEqualAsync(new List<string> { "default context" });
 
-        var other = await Context.Context!.CreateAsync(new ContextOptions { Name = "other" });
+        var other = await LaunchAsync(new TestLaunchOptions { Name = "other" });
         Assert.That(await other.App.Logs.SnapshotAsync(), Is.Empty);
         var otherScreen = ((WindowContext)other).Screen;
         await otherScreen.NavigateAsync("/browser");

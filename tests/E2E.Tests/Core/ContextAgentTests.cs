@@ -17,6 +17,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-core-agent-tests-").FullName;
 
     private readonly List<Context> _hosts = [];
+    private readonly List<PreparedEngine> _runtimes = [];
 
     private readonly List<Exception> _cleanupErrors = [];
 
@@ -24,6 +25,11 @@ public sealed class ContextAgentTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        foreach (var prepared in _runtimes)
+        {
+            await prepared.DisposeAsync();
+        }
+
         foreach (var opened in _hosts)
         {
             try
@@ -156,6 +162,21 @@ public sealed class ContextAgentTests : IAsyncLifetime
         return opened;
     }
 
+    private PreparedEngine PreparedOf(Engine<object> engine, LaunchOptions options)
+    {
+        var prepared = Launch.Prepare(
+            engine,
+            options with
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        _runtimes.Add(prepared);
+        return prepared;
+    }
+
     private static LaunchOptions Cached(TestExecutor brain, string cacheDir) =>
         new()
         {
@@ -168,10 +189,10 @@ public sealed class ContextAgentTests : IAsyncLifetime
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
+        var opened = PreparedOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
         foreach (var round in new[] { 1, 2 })
         {
-            var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
+            var session = await Launch.LaunchAsync(opened, new ContextOptions { Name = "checkout" });
             await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
             Assert.True(await session.Screen.GetByRole("checkbox").IsCheckedAsync());
@@ -192,13 +213,13 @@ public sealed class ContextAgentTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         foreach (var round in new[] { 1, 2 })
         {
-            var opened = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
-            await using var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
+            var opened = PreparedOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
+            await using var session = await Launch.LaunchAsync(opened, new ContextOptions { Name = "checkout" });
             await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
             await session.Screen.GetByRole("status", "Paid").WaitForAsync();
             Assert.Equal(round == 1 ? "missed" : "self-finalized", result.Cache?.Mode);
-            await opened.CloseAsync();
+            await opened.DisposeAsync();
         }
 
         Assert.Equal(1, calls());

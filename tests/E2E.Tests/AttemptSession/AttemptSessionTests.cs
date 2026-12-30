@@ -149,6 +149,35 @@ public sealed class AttemptSessionTests
     }
 
     [Fact]
+    public async Task Opens_a_new_tab_when_the_persistent_browsers_own_tab_does_not_reach_about_blank_in_time()
+    {
+        var current = Remote("current");
+        var initial = FakeTarget.Create("initial");
+        var opened = FakeTarget.Create("opened");
+        initial.PageFake.Members["GotoAsync"] = args =>
+        {
+            initial.Gotos.Add(((string)args[0]!, ((PageGotoOptions?)args[1])?.Timeout));
+            return Task.FromException<IResponse?>(new PlaywrightException("Timeout 10000ms exceeded."));
+        };
+        current.Pages.Add(initial.Page);
+        var newPage = 0;
+        current.ContextFake.Members["NewPageAsync"] = _ =>
+        {
+            newPage++;
+            return Task.FromResult(opened.Page);
+        };
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+
+        // The navigation is bounded by upstream's attach timeout (10 s), never the configured action timeout (1 s).
+        Assert.Same(opened.Page, await WebEngineAdapter.EnsurePageAsync(owner));
+        Assert.Equal(1, newPage);
+        Assert.Equal(("about:blank", 10_000f), Assert.Single(initial.Gotos));
+        // The failed navigation did not take the tab, so it stays left out for good.
+        Assert.True(WebEngineAdapter.IsLeftOut(owner, initial.Page));
+    }
+
+    [Fact]
     public async Task Leaves_the_persistent_tab_on_its_earlier_document_until_the_attempts_first_page_opens()
     {
         var current = Remote("current");

@@ -411,7 +411,7 @@ public sealed record EngineWorker
 {
     /// <summary>
     /// Opens one isolated client handle (a browser context, an app instance) with cookies, storage, and app data of its own, running beside any other
-    /// this worker has open. Core opens one per attempt and one per <c>context.create()</c>, and disposes each when its context ends. Throw
+    /// this worker has open. Core opens one per attempt and one per <c>launch()</c>, and disposes each when its context ends. Throw
     /// <c>UNSUPPORTED_CAPABILITY</c> when there is no room for another.
     /// </summary>
     public required Func<EngineOpenOptions, Task<EngineSessionHandle>> Open { get; init; }
@@ -581,7 +581,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
 
     /// <summary>
     /// .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's <c>sibling</c> lives on the engine
-    /// handle <c>defineEngine</c> returns; here the engine is the handle). <c>context.create()</c> hosts the context it makes on one. Without it the
+    /// handle <c>defineEngine</c> returns; here the engine is the handle). <c>launch()</c> hosts the context it makes on one. Without it the
     /// engine cannot host a second context beside the test's.
     /// </summary>
     public Func<Engine<TWorkerData>>? Sibling { get; init; }

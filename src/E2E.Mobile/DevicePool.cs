@@ -50,13 +50,17 @@ public sealed record MobilePrepareInfo
     public string? Device { get; init; }
 }
 
-/// <summary>What prepare reports back: the workers the target can use, and the environment its workers read.</summary>
+/// <summary>What prepare reports back: the workers the target can use, and what it bound for each.</summary>
 public sealed record MobilePrepareResult
 {
     /// <summary>The worker cap of the target, one per bound device. Null when prepare bound nothing.</summary>
     public int? Workers { get; init; }
 
-    public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+    /// <summary>
+    /// One resource per bound worker, each with its device and warmed session. Upstream's <c>resources</c> of <c>EngineProvisionResult</c>. Null when
+    /// prepare bound nothing.
+    /// </summary>
+    public IReadOnlyList<MobileResource>? Resources { get; init; }
 
     /// <summary>The ids of the local devices this prepare bound, normalized as <see cref="DevicePool.Reservations"/> does. Upstream's <c>reservedResources</c> of <c>prepareLocal</c>.</summary>
     public IReadOnlyList<string>? ReservedResources { get; init; }
@@ -176,7 +180,7 @@ public sealed record DeviceSelection(
 /// session. A named device is a pool of one and a list a pool of many. With no device the pool is every booted
 /// device of the platform no other agent-device session holds, discovered in prepare. A <see cref="IDeviceProvider"/> leases one hosted device per slot
 /// instead. Prepare binds one <see cref="SlotBinding"/> per slot, warms each once per run before any worker exists,
-/// and hands the bindings to the workers through the run's environment.
+/// and hands each worker its <see cref="MobileResource"/>.
 /// </summary>
 public sealed partial class DevicePool
 {
@@ -283,9 +287,9 @@ public sealed partial class DevicePool
     private string Prefix => string.IsNullOrWhiteSpace(_options.Session) ? "e2e" : _options.Session.Trim();
 
     /// <summary>
-    /// What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else what
-    /// prepare left in the environment, else the source's fallback for a run without prepare. With none, the choice
-    /// stays with the local daemon. A slot beyond the pool is a broken invariant.
+    /// What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else the source's
+    /// fallback for a run without prepare. With none, the choice stays with the local daemon. A slot beyond the pool is a
+    /// broken invariant.
     /// </summary>
     public SlotBinding? Binding(SessionOwner owner, int slot, IReadOnlyDictionary<string, string?> env)
     {
@@ -351,22 +355,7 @@ public sealed partial class DevicePool
         DeviceBindings.DeviceKey(binding) is { Length: > 0 } key
         && info.ReservedDevices?.Contains(DeviceBindings.ReservationId(_options.Platform, key)) == true;
 
-    /// <summary>Whether a <c>prepare</c> bound this target's devices, in this process or another. A worker without one is upstream's worker without <c>worker</c> data.</summary>
-    internal bool IsPrepared(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
-    {
-        lock (_bound)
-        {
-            if (_bound.ContainsKey((owner.TargetName, owner.HostId)))
-            {
-                return true;
-            }
-        }
-
-        return DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId)))
-            is not null;
-    }
-
-    /// <summary>What this process's prepare bound for the target, else what prepare left in the environment, else the source's fallback.</summary>
+    /// <summary>What this process's prepare bound for the target, else the source's fallback for a run without prepare.</summary>
     private IReadOnlyList<SlotBinding>? BindingsOf(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
     {
         var (targetName, hostId, _) = owner;
@@ -376,9 +365,7 @@ public sealed partial class DevicePool
             bindings = _bound.GetValueOrDefault((targetName, hostId));
         }
 
-        return bindings
-            ?? DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(targetName, hostId)))
-            ?? RunSource(env)?.Fallback;
+        return bindings ?? RunSource(env)?.Fallback;
     }
 
     /// <summary>
@@ -462,8 +449,8 @@ public sealed partial class DevicePool
 
     /// <summary>
     /// Binds a device to every worker slot the run will use and warms each, once per run and outside every launch
-    /// budget, so a worker's start finds a booted device. The bindings are reported back as the target's worker cap
-    /// and left in the environment for the workers. A target nothing runs on binds nothing: a hosted session is
+    /// budget, so a worker's start finds a booted device. The bound devices are reported back as one <see cref="MobileResource"/>
+    /// per slot and as the target's worker cap. A target nothing runs on binds nothing: a hosted session is
     /// billed from the moment it starts.
     /// </summary>
     public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
@@ -562,13 +549,25 @@ public sealed partial class DevicePool
             throw new OperationCanceledException("the run ended before its devices were bound");
         }
 
+        var resourcesOwner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
+        var resources = bindings
+            .Select(
+                (binding, slot) =>
+                    new MobileResource
+                    {
+                        RunId = info.RunId,
+                        TargetName = info.TargetName,
+                        HostId = info.HostId,
+                        WorkerSlot = slot,
+                        Binding = binding,
+                        Session = binding.Session ?? Session(resourcesOwner, slot),
+                    }
+            )
+            .ToList();
         return new MobilePrepareResult
         {
-            Workers = bindings.Count,
-            Env = new Dictionary<string, string>
-            {
-                [DeviceBindings.Variable(info.TargetName, info.HostId)] = DeviceBindings.Encode(bindings),
-            },
+            Workers = resources.Count,
+            Resources = resources,
             ReservedResources = _leases is null
                 ? [.. Reservations([.. bindings.Select(DeviceBindings.DeviceKey).OfType<string>()])]
                 : null,

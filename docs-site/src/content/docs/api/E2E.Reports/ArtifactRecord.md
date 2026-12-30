@@ -40,7 +40,7 @@ public string? Actor { get; init; }
 ```
 
 
-The context that produced the artifact when it is not the test's own: one the test made with `context.create()`.
+The context that produced the artifact when it is not the test's own: one the test made with `launch()`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

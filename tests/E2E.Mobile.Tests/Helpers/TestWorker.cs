@@ -25,35 +25,37 @@ internal sealed class TestWorker
         Harness h,
         int workerSlot = 0,
         string runId = "run-1",
-        IReadOnlyDictionary<string, string?>? env = null,
+        MobileResource? resource = null,
         Action<string>? log = null,
-        Func<Task<IReadOnlyList<string>>>? getReservedResources = null
-    ) => await StartAsync(h.Engine.Definition, h.Root, workerSlot, runId, env, log, getReservedResources);
+        Func<Task<IReadOnlyList<string>>>? getReservedResources = null,
+        IReadOnlyDictionary<string, string?>? env = null
+    ) =>
+        await StartAsync(h.Engine.Definition, h.Root, workerSlot, runId, resource, log, getReservedResources, env: env);
 
     public static async Task<TestWorker> StartAsync(
         Engine<MobileResource> engine,
         string projectRoot,
         int workerSlot = 0,
         string runId = "run-1",
-        IReadOnlyDictionary<string, string?>? env = null,
+        MobileResource? resource = null,
         Action<string>? log = null,
         Func<Task<IReadOnlyList<string>>>? getReservedResources = null,
-        string targetName = "ios"
+        string targetName = "ios",
+        IReadOnlyDictionary<string, string?>? env = null
     ) =>
         new(
             await engine.Start!(
                 new EngineStartOptions<MobileResource>
                 {
                     ProjectRoot = projectRoot,
-                    Worker = new MobileResource
-                    {
-                        RunId = runId,
-                        TargetName = targetName,
-                        WorkerSlot = workerSlot,
-                        Env = (env ?? new Dictionary<string, string?>())
-                            .Where(pair => pair.Value is not null)
-                            .ToDictionary(pair => pair.Key, pair => pair.Value!),
-                    },
+                    Env = env,
+                    Worker = resource
+                        ?? new MobileResource
+                        {
+                            RunId = runId,
+                            TargetName = targetName,
+                            WorkerSlot = workerSlot,
+                        },
                     GetReservedResources = getReservedResources is null ? null : _ => getReservedResources(),
                     OnEvent = notice => log?.Invoke(notice.Message),
                 }

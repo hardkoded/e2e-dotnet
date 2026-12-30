@@ -190,7 +190,7 @@ framework owns both).
 - `failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app
   threw an error nothing caught and the test passed otherwise. Set it at the
   config root or on a target; it counts the errors `app.errors` reads in the
-  test's context and every context it created with `Context.CreateAsync`
+  test's context and every context it opened with `LaunchAsync`
   (`console.error` does not count). Config root `failOnAppError` is inherited
   by targets whose own `failOnAppError` is unset; a test or class overrides it
   with `[FailOnAppError]` or `[FailOnAppError(false)]` (see the framework
@@ -362,8 +362,8 @@ Provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or the variable
 `apiKeyEnv` names) are read by the provider. `E2E_HEADLESS=0` shows the
 browser, `E2E_SKIP_BROWSER_INSTALL=1` skips the install, `E2E_TRACE` and
 `E2E_VIDEO` set a recording mode, and `CI` switches the CI defaults (a
-`read-only` cache). The `E2E_AGENT_DEVICE_POOL_*` and `E2E_WEB_BROWSERS_*`
-variables are internal: never set them by hand.
+`read-only` cache). The `E2E_WEB_BROWSERS_*` variable is internal: never
+set it by hand.
 
 ## App identity and environment
 

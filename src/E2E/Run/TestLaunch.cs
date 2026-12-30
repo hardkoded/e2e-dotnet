@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
@@ -10,7 +9,7 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
-/// What the attempt a test runs in gives the contexts the test makes. Upstream's <c>ContextHosting</c> (<c>run/made-contexts.ts</c>). Its <c>restore</c> is the
+/// What the attempt a test runs in gives the contexts the test makes. Upstream's <c>TestLaunchHosting</c> (<c>run/test-launch.ts</c>). Its <c>restore</c> is the
 /// attempt's <see cref="AttemptSessions"/>: the worker loads the saved session when the context's handle opens. Its <c>cache</c> is the replay cache of a
 /// context's agent steps. Its <c>notice</c> is not ported yet.
 /// </summary>
@@ -22,11 +21,11 @@ namespace E2E;
 /// The replay cache of the agent steps of the context named <c>name</c>; <c>placed</c> says where a step of the context's own record stands in the
 /// test's. Null when the attempt's cache is off.
 /// </param>
-/// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="Context.CreateAsync"/> opens on it; null when the session knows none.</param>
+/// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="TestLaunch.LaunchAsync"/> opens on it; null when the session knows none.</param>
 /// <param name="ReserveHost">The run's host reservations, which a context that opens its own runtime beside the test reserves and commits through; null uses the process's.</param>
 /// <param name="RunEnvironment">The run's own environment, before any engine prepare; a foreign target's context prepares on it (null falls back to <paramref name="Env"/>).</param>
 /// <param name="Soft">The attempt's soft failures (upstream's <c>PublishedAttempt.soft</c>): every context keeps its own into them.</param>
-internal sealed record ContextHosting(
+internal sealed record TestLaunchHosting(
     IAttemptGuests Guests,
     IReadOnlyList<string> Sessions,
     EngineSessions Worker,
@@ -38,7 +37,7 @@ internal sealed record ContextHosting(
     SoftFailures? Soft = null
 );
 
-/// <summary>The runtime of a configured target a context <c>Context.CreateAsync</c> makes can open on (.NET-only: upstream's config holds each target's engine).</summary>
+/// <summary>The runtime of a configured target a context <c>TestLaunch.LaunchAsync</c> makes can open on (.NET-only: upstream's config holds each target's engine).</summary>
 internal sealed record SessionTargetRuntime(
     TargetConfig Target,
     IEngine? Engine,
@@ -131,15 +130,15 @@ internal sealed record SessionTargetRuntime(
 }
 
 /// <summary>
-/// The contexts a test makes beside its own with <see cref="Context.CreateAsync"/>: each a second host of the test's target, with one session on a handle the
+/// The contexts a test makes beside its own with <see cref="TestLaunch.LaunchAsync"/>: each a second host of the test's target, with one session on a handle the
 /// test's own engine worker opens beside the test's. It joins the attempt (<see cref="AttemptGuestSessions"/>): its
 /// steps are in the test's record under its name, its video and screenshots among the test's artifacts, and it closes with the test. It is built
-/// from the attempt's own options, so its agent is the test's. Upstream's <c>MadeContexts</c> (<c>run/made-contexts.ts</c>).
+/// from the attempt's own options, so its agent is the test's. Upstream's <c>TestLaunch</c> (<c>run/test-launch.ts</c>).
 /// </summary>
-internal sealed partial class MadeContexts : IContextMaker
+internal sealed partial class TestLaunch
 {
     private readonly E2ESessionOptions _environment;
-    private readonly ContextHosting _hosting;
+    private readonly TestLaunchHosting _hosting;
     private readonly Func<bool> _failOnAppError;
     private readonly Lock _gate = new();
 
@@ -153,22 +152,22 @@ internal sealed partial class MadeContexts : IContextMaker
     /// <paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.
     /// <paramref name="failOnAppError"/> reads the active serial member's option, since a shared session's launch value belongs to its first member.
     /// </summary>
-    public MadeContexts(E2ESessionOptions environment, ContextHosting hosting, Func<bool>? failOnAppError = null)
+    public TestLaunch(E2ESessionOptions environment, TestLaunchHosting hosting, Func<bool>? failOnAppError = null)
     {
         _environment = environment;
         _hosting = hosting;
         _failOnAppError = failOnAppError ?? (() => environment.FailOnAppError);
     }
 
-    public Task<Context> CreateAsync(ContextOptions options)
+    public Task<Context> LaunchAsync(TestLaunchOptions options)
     {
         CheckedContext checkedOptions;
         MadeGuest made;
         try
         {
-            // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
+            // Taken before anything is awaited, so a second launch() of the same name is refused however long this one takes.
             checkedOptions = CheckOptions(options);
-            made = Reserve(checkedOptions.Name);
+            made = Reserve(checkedOptions.Options.Name);
         }
         catch (Exception cause) when (cause is E2EException)
         {
@@ -183,35 +182,31 @@ internal sealed partial class MadeContexts : IContextMaker
 
     /// <summary>
     /// Takes <paramref name="name"/> for the rest of the test, with the key its files are named after: the name, told apart from a Windows device name
-    /// (<c>~CON</c>) and from a name without its trailing dot (<c>a.~</c>). <c>~</c> is in no name, so no key is another's. An unnamed context (.NET-only:
-    /// upstream's <c>launch()</c> requires a name) takes the first <c>context-&lt;n&gt;</c> the test has not used.
+    /// (<c>~CON</c>) and from a name without its trailing dot (<c>a.~</c>). <c>~</c> is in no name, so no key is another's.
     /// </summary>
-    private MadeGuest Reserve(string? name)
+    private MadeGuest Reserve(string name)
     {
         lock (_gate)
         {
-            var taken = name;
-            for (var count = 1; taken is null; count++)
-            {
-                var next = string.Create(CultureInfo.InvariantCulture, $"context-{count}");
-                if (!_names.Contains(next))
-                {
-                    taken = next;
-                }
-            }
-
-            if (!_names.Add(taken.ToLowerInvariant()))
+            if (!_names.Add(name.ToLowerInvariant()))
             {
                 throw new TestException(
                     "INVALID_ARGUMENT",
-                    $"context.create() already used the name \"{taken}\" in this test (case does not tell two names apart): use a unique name even after CloseAsync()"
+                    $"launch() already used the name \"{name}\" in this test: use a unique name even after CloseAsync()"
                 );
             }
 
-            var stem = WindowsDeviceStem().IsMatch(taken) ? "~" + taken : taken;
-            return new MadeGuest(taken, stem.EndsWith('.') ? stem + "~" : stem);
+            var stem = WindowsDeviceStem().IsMatch(name) ? "~" + name : name;
+            return new MadeGuest(name, stem.EndsWith('.') ? stem + "~" : stem);
         }
     }
+
+    [GeneratedRegex(
+        @"^(?:default|video)\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex ReservedNames();
 
     [GeneratedRegex(
         @"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|\z)",
@@ -220,13 +215,13 @@ internal sealed partial class MadeContexts : IContextMaker
     )]
     private static partial Regex WindowsDeviceStem();
 
-    /// <summary>What <c>create()</c> checked; <c>Options</c> holds the snapshot of the overrides, not the caller's object.</summary>
-    private sealed record CheckedContext(string? Name, SessionTargetRuntime? Destination, ContextOptions Options);
+    /// <summary>What <c>launch()</c> checked; <c>Options</c> holds the snapshot of the overrides, not the caller's object.</summary>
+    private sealed record CheckedContext(SessionTargetRuntime? Destination, TestLaunchOptions Options);
 
     private async Task<Context> OpenGuardedAsync(
         MadeGuest made,
         OwnedGuest guest,
-        ContextOptions options,
+        TestLaunchOptions options,
         SessionTargetRuntime? destination
     )
     {
@@ -251,25 +246,34 @@ internal sealed partial class MadeContexts : IContextMaker
         }
     }
 
-    private CheckedContext CheckOptions(ContextOptions? options)
+    private CheckedContext CheckOptions(TestLaunchOptions? options)
     {
         if (options is null)
         {
-            throw new TestException("INVALID_ARGUMENT", "context.create() takes an options object");
+            throw new TestException("INVALID_ARGUMENT", "launch() takes an options object with a name");
         }
 
-        var name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
+        var name = ContextOptionChecks.CheckContextName(options.Name);
+        if (!string.Equals(Secrecy.Redact(name), name, StringComparison.Ordinal))
+        {
+            throw new TestException("INVALID_ARGUMENT", "launch() name must not contain a secret");
+        }
+
+        if (ReservedNames().IsMatch(name))
+        {
+            throw new TestException("INVALID_ARGUMENT", $"launch() cannot use the reserved name \"{name}\"");
+        }
 
         // Upstream's contextState: a storage that is not a Blob cannot be held by this typed record, and its signal check is
         // ContextOptionChecks.CheckSignal; an already-cancelled signal is refused before a name is taken, a session is read,
         // or an engine starts.
-        ContextOptionChecks.CheckSignal("context.create()", options.Signal);
+        ContextOptionChecks.CheckSignal("launch()", options.Signal);
         if (options.Signal is { IsCancellationRequested: true })
         {
-            throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
+            throw new InfrastructureException("CANCELLED", "launch() was cancelled before it started");
         }
 
-        var overrides = ContextOptionChecks.CheckOverrides("context.create()", options.Overrides);
+        var overrides = ContextOptionChecks.CheckOverrides("launch()", options.Overrides);
 
         var ownTarget = _environment.TargetName;
         SessionTargetRuntime? destination = null;
@@ -278,13 +282,13 @@ internal sealed partial class MadeContexts : IContextMaker
             destination = _hosting.Target?.Invoke(requested)
                 ?? throw new ConfigurationException(
                     "UNKNOWN_TARGET",
-                    $"context.create() needs a configured target name, got {LocatorExpect.Quote(requested)}"
+                    $"launch() needs a configured target name, got {LocatorExpect.Quote(requested)}"
                 );
             if (destination.UnstartedService is { } unstarted)
             {
                 throw new ConfigurationException(
                     "UNSUPPORTED_CAPABILITY",
-                    $"context.create() cannot open target \"{destination.Target.Name}\": it needs service \"{unstarted}\", which this run didn't start. Add the service to the needs of target \"{ownTarget}\", or drop autoStart: false from the service"
+                    $"launch() cannot open target \"{destination.Target.Name}\": it needs service \"{unstarted}\", which this run didn't start. Add the service to the needs of target \"{ownTarget}\", or drop autoStart: false from the service"
                 );
             }
         }
@@ -293,17 +297,14 @@ internal sealed partial class MadeContexts : IContextMaker
         {
             if (options.Storage is not null)
             {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    "context.create() takes either storage or session, never both"
-                );
+                throw new TestException("INVALID_ARGUMENT", "launch() takes either storage or session, never both");
             }
 
             if (session.Length == 0)
             {
                 throw new TestException(
                     "INVALID_ARGUMENT",
-                    "context.create() session must be the name of a session a setup test saves"
+                    "launch() session must be the name of a session a setup test saves"
                 );
             }
 
@@ -311,7 +312,7 @@ internal sealed partial class MadeContexts : IContextMaker
             {
                 throw new ConfigurationException(
                     "UNSUPPORTED_CAPABILITY",
-                    $"context.create() cannot restore session \"{session}\" on \"{destination.Target.Name}\": setup sessions run on the test's own target"
+                    $"launch() cannot restore session \"{session}\" on \"{destination.Target.Name}\": setup sessions run on the test's own target"
                 );
             }
 
@@ -320,20 +321,20 @@ internal sealed partial class MadeContexts : IContextMaker
                 throw new ConfigurationException(
                     "INVALID_CONFIG",
                     TextRules.WithHint(
-                        $"context.create({{ {(name is null ? "" : $"name: \"{name}\", ")}session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
+                        $"launch({{ name: \"{name}\", session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
                         $"add [E2ESessions(\"{session}\")] to the test"
                     )
                 );
             }
         }
 
-        return new CheckedContext(name, destination, options with { Overrides = overrides });
+        return new CheckedContext(destination, options with { Overrides = overrides });
     }
 
     private async Task<Context> OpenAsync(
         MadeGuest made,
         OwnedGuest guest,
-        ContextOptions options,
+        TestLaunchOptions options,
         SessionTargetRuntime? destination
     )
     {
@@ -350,7 +351,7 @@ internal sealed partial class MadeContexts : IContextMaker
     private async Task<Context> OpenSessionAsync(
         MadeGuest made,
         HostOutput output,
-        ContextOptions options,
+        TestLaunchOptions options,
         OwnedGuest guest,
         SessionTargetRuntime? destination
     )
@@ -378,7 +379,7 @@ internal sealed partial class MadeContexts : IContextMaker
                 HookApp = destination.HookApp,
                 AppIdentity = destination.AppIdentity,
                 TargetAppIdentity = destination.TargetAppIdentity,
-                // The context's replay cache reads the engine's replay profile once its session is open (ContextHosting.Cache), not here.
+                // The context's replay cache reads the engine's replay profile once its session is open (TestLaunchHosting.Cache), not here.
                 ReplayAppIdentity = null,
                 // The destination's own services, never the test's: its agent tools and context.Services read these.
                 Services = destination.Services,
@@ -483,7 +484,7 @@ internal sealed partial class MadeContexts : IContextMaker
             var openingSignal = linked?.Token ?? guest.Signal;
             var state = options.Storage is { } storage
                 ? StorageBlob.RestoredStorage(
-                    "context.create()",
+                    "launch()",
                     storage,
                     Sessions.StorageIdentity(
                         new SessionIdentity(
@@ -689,7 +690,7 @@ internal sealed partial class MadeContexts : IContextMaker
                     $"context \"{name}\" closed while {call} was running"
                 )
             ),
-            ContextOwner = new ContextOwner(this, name, key, close),
+            ContextOwner = new ContextOwner(name, key, close),
         };
     }
 
@@ -712,7 +713,7 @@ internal sealed partial class MadeContexts : IContextMaker
 
     /// <summary>
     /// A context's part in the test that made it: the seat it holds in the attempt, and where its steps and files go once the test takes it. Upstream's
-    /// <c>OwnedGuest</c> and <c>ownedGuest</c> (<c>run/made-contexts.ts</c>).
+    /// <c>OwnedGuest</c> and <c>ownedGuest</c> (<c>run/test-launch.ts</c>).
     /// </summary>
     private sealed class OwnedGuest : IClosingHandoff, IStepReport
     {

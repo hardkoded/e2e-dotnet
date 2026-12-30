@@ -189,7 +189,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
 
         var error = Assert.Single(errors);
         Assert.Equal("STEP_NOT_AWAITED", ((E2EException)error).Code);
-        Assert.Contains("context.CreateAsync()", error.Message, StringComparison.Ordinal);
+        Assert.Contains("launch()", error.Message, StringComparison.Ordinal);
         Assert.True(opening.Signal.IsCancellationRequested);
         var cancelled = new InvalidOperationException("opening the e2e session was cancelled");
         guests.Offer.GaveUp(cancelled);
@@ -310,7 +310,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
             [
                 (
                     "CLEANUP_TIMEOUT",
-                    "context.CreateAsync() was cancelled when the test ended, and did not finish closing what it had opened"
+                    "launch() was cancelled when the test ended, and did not finish closing what it had opened"
                 ),
             ],
             errors.Select(error => (((E2EException)error).Code, error.Message))
@@ -327,7 +327,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
         var errors = await guests.SettleAsync(AttemptStatus.Passed);
 
         Assert.Equal(
-            [("CLEANUP_TIMEOUT", "the context \"guest\" the test made with context.CreateAsync() did not close")],
+            [("CLEANUP_TIMEOUT", "the context \"guest\" the test made with launch() did not close")],
             errors.Select(error => (((E2EException)error).Code, error.Message))
         );
     }

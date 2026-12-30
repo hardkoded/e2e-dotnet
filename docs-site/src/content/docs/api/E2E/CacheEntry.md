@@ -54,7 +54,7 @@ public string? Actor { get; set; }
 ```
 
 
-Upstream's `recordedFor.actor`: the name of the context the step ran on, when it is one `context.create()` made. Part of the key,
+Upstream's `recordedFor.actor`: the name of the context the step ran on, when it is one `launch()` made. Part of the key,
 so two contexts given the same instruction record apart. Null for the test's own.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

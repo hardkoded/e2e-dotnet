@@ -52,12 +52,12 @@ internal static class AppErrors
 
     /// <summary>
     /// The refusal of a context a test makes, when the context's session reports no errors and the test fails on the app's uncaught errors
-    /// (upstream's <c>launch() opened context ...</c> refusal in <c>run/test-launch.ts</c>). The port's context is <see cref="Context.CreateAsync"/>.
+    /// (upstream's <c>launch() opened context ...</c> refusal in <c>run/test-launch.ts</c>).
     /// </summary>
     public static ConfigurationException ContextReportsNoErrors(string name, string targetName, string engineName) =>
         new(
             "UNSUPPORTED_CAPABILITY",
-            $"context.create() opened context \"{name}\" on target \"{targetName}\" (engine {engineName}), which reports no uncaught app errors: the handle it opened declares no errors, and failOnAppError is on for the test; turn it off for the test, or create the context on a target whose engine reports errors"
+            $"launch() opened context \"{name}\" on target \"{targetName}\" (engine {engineName}), which reports no uncaught app errors: the handle it opened declares no errors, and failOnAppError is on for the test; turn it off for the test, or launch the context on a target whose engine reports errors"
         );
 
     /// <summary>

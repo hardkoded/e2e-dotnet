@@ -111,15 +111,17 @@ public sealed class TheRunCommandThroughTheCliTests
                     Tests = [new("checkout", async session =>
                         {
                             var context = session.Context.Context!;
-                            var buyer = context.CreateAsync(new ContextOptions { Name = "buyer", Target = "phone" });
-                            var seller = context.CreateAsync(new ContextOptions { Name = "seller", Target = "phone" });
+                            var buyer = session.LaunchAsync(new TestLaunchOptions { Name = "buyer", Target = "phone" });
+                            var seller = session.LaunchAsync(
+                                new TestLaunchOptions { Name = "seller", Target = "phone" }
+                            );
                             foreach (var opened in await Task.WhenAll(buyer, seller))
                             {
                                 await opened.CloseAsync();
                             }
 
-                            var guest = await context.CreateAsync(
-                                new ContextOptions { Name = "guest", Target = "phone" }
+                            var guest = await session.LaunchAsync(
+                                new TestLaunchOptions { Name = "guest", Target = "phone" }
                             );
                             await guest.CloseAsync();
                         }) { Targets = ["site"] }, new("reserve phone", session => session.App.OpenAsync()) { Targets = ["phone"] }],
@@ -190,15 +192,17 @@ public sealed class TheRunCommandThroughTheCliTests
                     Tests = [new("checkout", async session =>
                         {
                             var context = session.Context.Context!;
-                            var buyer = context.CreateAsync(new ContextOptions { Name = "buyer", Target = "phone" });
-                            var seller = context.CreateAsync(new ContextOptions { Name = "seller", Target = "phone" });
+                            var buyer = session.LaunchAsync(new TestLaunchOptions { Name = "buyer", Target = "phone" });
+                            var seller = session.LaunchAsync(
+                                new TestLaunchOptions { Name = "seller", Target = "phone" }
+                            );
                             foreach (var opened in await Task.WhenAll(buyer, seller))
                             {
                                 await opened.CloseAsync();
                             }
 
-                            var guest = await context.CreateAsync(
-                                new ContextOptions { Name = "guest", Target = "phone" }
+                            var guest = await session.LaunchAsync(
+                                new TestLaunchOptions { Name = "guest", Target = "phone" }
                             );
                             await guest.CloseAsync();
                         }) { Targets = ["site"] }, new("reserve phone", session => session.App.OpenAsync()) { Targets = ["phone"] }],

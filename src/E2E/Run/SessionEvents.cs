@@ -73,7 +73,8 @@ internal sealed class SessionEvents
                 options.EventIdentity is not null ? options.EventSerialId
                     : options.SerialGroup
                         ? AttemptReport.SerialIdOf(
-                            string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile
+                            string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile,
+                            options.SerialTypeArguments
                         )
                     : null,
                 options.TestMethod,

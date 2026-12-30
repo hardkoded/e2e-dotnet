@@ -119,6 +119,9 @@ public sealed class Dashboard : E2ETest
   restore fails with `SESSION_UNAVAILABLE`. A setup test that fails skips each
   of its dependents with the cause `setup-failed`. A class-level `[E2ESession]` does not apply to the setup tests of
   that class.
+  A generic setup class is built with the type arguments of its
+  `[TestFixture(typeof(...))]`; with more than one set of type arguments the restore fails
+  with `SESSION_UNAVAILABLE`.
 - A restore leaves no page open: call `App.OpenAsync` first. A session holds
   what the browser keeps (cookies, local storage, IndexedDB), not server state.
 - An engine without a state capability fails `SaveSessionAsync` and a restore with

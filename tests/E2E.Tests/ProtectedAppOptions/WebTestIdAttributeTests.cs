@@ -16,7 +16,7 @@ public sealed class WebTestIdAttributeTests
     public void Rejects_anything_that_is_not_an_attribute_name_as_INVALID_CONFIG(string attribute)
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngineAdapter(new WebEngineOptions { TestIdAttribute = attribute })
+            WebEngine.Create(new WebEngineOptions { TestIdAttribute = attribute })
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Matches("testIdAttribute.*must be an attribute name", error.Message);

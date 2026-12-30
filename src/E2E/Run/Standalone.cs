@@ -27,12 +27,12 @@ internal sealed record StandaloneHostOptions
 
     /// <summary>
     /// Another host whose engine worker this one opens its handles beside (upstream's <c>WorkerPolicy.borrows</c> of <c>run/standalone.ts</c>, as a context
-    /// <c>context.create()</c> makes): nothing is prepared, initialized, or finished for this host, and its close leaves the engine to its owner.
+    /// <c>launch()</c> makes): nothing is prepared, initialized, or finished for this host, and its close leaves the engine to its owner.
     /// </summary>
     public StandaloneHost? Borrows { get; init; }
 
     /// <summary>
-    /// The engine worker of a test's own attempt, whose handles a context <c>context.create()</c> makes opens beside the test's: <see cref="Borrows"/> for a
+    /// The engine worker of a test's own attempt, whose handles a context <c>launch()</c> makes opens beside the test's: <see cref="Borrows"/> for a
     /// worker an attempt holds without a host. .NET-only: the port's tests hold their worker as <see cref="EngineSessions"/>, not as a host.
     /// </summary>
     public EngineSessions? BorrowsWorker { get; init; }

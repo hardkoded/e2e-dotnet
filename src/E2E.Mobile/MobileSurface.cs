@@ -124,6 +124,9 @@ internal sealed partial class MobileSurface
 
     private readonly (string Target, string? HostId, int Slot) _slot;
 
+    /// <summary>The id of the attempt this surface runs, the id a call made inside that attempt's flow names.</summary>
+    private readonly string _attemptId;
+
     private MobileSurface(
         MobileRuntime runtime,
         MobileStartInfo info,
@@ -147,11 +150,10 @@ internal sealed partial class MobileSurface
         _worker.ActiveSurface = this;
         _inflight = runtime.InflightOf(info.TargetName, info.WorkerSlot, binding);
         _slot = (info.TargetName, info.HostId, info.WorkerSlot);
+        _attemptId = info.AttemptId;
         _runId = info.RunId;
         _targetName = info.TargetName;
-        _receiptDir = info.ReceiptDir
-            ?? info.Env.GetValueOrDefault(DeviceBindings.ReceiptVariable(info.TargetName, info.HostId))
-            ?? runtime.ReceiptDirOf(info.TargetName, info.HostId);
+        _receiptDir = info.ReceiptDir ?? runtime.ReceiptDirOf(info.TargetName, info.HostId);
         if (runtime.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
         {
             _leaseRecorder = new LeaseRecorder(provider, lease, info.RunId, info.TargetName, info.AttemptId, info.Env);
@@ -160,6 +162,9 @@ internal sealed partial class MobileSurface
     }
 
     public string Route { get; private set; } = "";
+
+    /// <summary>The id of the attempt this surface runs; the one the attempt's flow names.</summary>
+    internal string AttemptId => _attemptId;
 
     /// <summary>Whether the session is one the user opened and this run attached to: nothing boots under it and nothing closes it. Upstream's <c>device.attached</c>.</summary>
     internal bool IsAttached => _binding?.Attached == true;
@@ -302,8 +307,11 @@ internal sealed partial class MobileSurface
         try
         {
             var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
-            var binding = info.Another?.Binding ?? runtime.Pool.Binding(owner, info.WorkerSlot, info.Env);
+            var binding = info.Another?.Binding
+                ?? info.Binding
+                ?? runtime.Pool.Binding(owner, info.WorkerSlot, info.Env);
             var session = info.Another?.Session
+                ?? info.Session
                 ?? (binding is { Attached: true, Session: { } driven } ? driven : null)
                 ?? runtime.Pool.Session(owner, info.WorkerSlot);
             if (device is not null)

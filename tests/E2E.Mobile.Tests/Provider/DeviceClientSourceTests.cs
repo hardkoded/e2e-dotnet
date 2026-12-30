@@ -85,7 +85,7 @@ public sealed class DeviceClientSourceTests
                 TargetName = "ios",
                 WorkerSlot = 0,
                 ProjectRoot = Harness.ProjectRoot,
-                Env = Harness.WorkerEnv(prepared),
+                Binding = Harness.BindingOf(prepared),
             },
             CancellationToken.None
         );

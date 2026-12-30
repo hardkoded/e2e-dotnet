@@ -1370,6 +1370,11 @@ internal static class WebTouch
 
         var deadline = budget.PollWindowLeft;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        // Upstream's sampledPoll: the deadline that cuts the whole action off says what this wait last saw.
+        budget.Waiting = () =>
+            reason == "it never became actionable"
+                ? null
+                : NotActionable($"the element cannot take the action: {reason}");
         try
         {
             while (true)
@@ -1706,6 +1711,10 @@ internal static class WebTouch
             // Upstream's beforeDeadline: a look the deadline cuts short answers with the last reason.
             throw NotActionable($"the element cannot take the action: {reason}");
         }
+        finally
+        {
+            budget.Waiting = null;
+        }
     }
 
     // --- hover ---
@@ -1958,6 +1967,7 @@ internal static class WebTouch
                                         return;
                                     }
 
+                                    budget.Send();
                                     await touch(target.Point).ConfigureAwait(false);
                                 }
                             })
@@ -2055,6 +2065,7 @@ internal static class WebTouch
                 async touch =>
                 {
                     var at = await point().ConfigureAwait(false);
+                    budget.Send();
                     await AfterActionAsync(page, budget, dialogOpen, () =>
                             touch(at, _ => HoldFingerAsync(budget, duration))
                         )

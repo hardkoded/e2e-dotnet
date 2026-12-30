@@ -84,13 +84,13 @@ Checks the target's `app.launchArguments`: the app's own switches and Chromium's
 | `launchArguments` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
 
 <a id="E2E_Electron_ElectronOptionsResolver_CheckLaunchOptions_"></a>
-<a id="E2E_Electron_ElectronOptionsResolver_CheckLaunchOptions_System_Object_System_String_"></a>
+<a id="E2E_Electron_ElectronOptionsResolver_CheckLaunchOptions_E2E_Electron_ElectronAppOpenOptions_System_String_"></a>
 
-### CheckLaunchOptions(object?, string)
+### CheckLaunchOptions(ElectronAppOpenOptions?, string)
 
 
 ```csharp
-public static CheckedLaunchOptions CheckLaunchOptions(object? given, string projectRoot)
+public static CheckedLaunchOptions CheckLaunchOptions(ElectronAppOpenOptions? options, string projectRoot)
 ```
 
 
@@ -101,7 +101,7 @@ What `app.open()` was given, checked: the arguments, variables, and directory on
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `given` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `options` | [ElectronAppOpenOptions](/api/E2E.Electron/ElectronAppOpenOptions/) |  |
 | `projectRoot` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [CheckedLaunchOptions](/api/E2E.Electron/CheckedLaunchOptions/)

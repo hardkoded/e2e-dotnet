@@ -10,7 +10,7 @@ using R = E2E.Reports;
 namespace E2E.Tests.ContextCreate;
 
 /// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('a retry after launch() failed').</summary>
-public sealed class ARetryAfterCreateFailedTests
+public sealed class ARetryAfterLaunchFailedTests
 {
     [Fact]
     public async Task Reserves_the_name_when_the_engine_started_recording_before_client_setup_failed()
@@ -38,8 +38,8 @@ public sealed class ARetryAfterCreateFailedTests
                             var context = session.Context.Context!;
                             rejected = (
                                 await Assert.ThrowsAnyAsync<Exception>(() =>
-                                    context.CreateAsync(
-                                        new ContextOptions
+                                    session.LaunchAsync(
+                                        new TestLaunchOptions
                                         {
                                             Name = "alice",
                                             Overrides = new Dictionary<string, string> { ["locale"] = "invalid" },
@@ -49,7 +49,7 @@ public sealed class ARetryAfterCreateFailedTests
                             ).Message;
                             retried = (
                                 await Assert.ThrowsAnyAsync<Exception>(() =>
-                                    context.CreateAsync(new ContextOptions { Name = "alice" })
+                                    session.LaunchAsync(new TestLaunchOptions { Name = "alice" })
                                 )
                             ).Message;
                         })],
@@ -100,16 +100,12 @@ public sealed class ARetryAfterCreateFailedTests
                             Context alice;
                             try
                             {
-                                alice = await session.Context.Context!.CreateAsync(
-                                    new ContextOptions { Name = "alice" }
-                                );
+                                alice = await session.LaunchAsync(new TestLaunchOptions { Name = "alice" });
                             }
                             catch (E2EException cause)
                             {
                                 retried = cause.Message;
-                                alice = await session.Context.Context!.CreateAsync(
-                                    new ContextOptions { Name = "alice" }
-                                );
+                                alice = await session.LaunchAsync(new TestLaunchOptions { Name = "alice" });
                             }
 
                             await alice.App.OpenAsync();

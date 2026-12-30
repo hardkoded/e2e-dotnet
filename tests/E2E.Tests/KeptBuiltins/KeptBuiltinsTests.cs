@@ -310,7 +310,7 @@ public sealed class KeptBuiltinsTests
 
     private static Task<Context> LaunchAsync(BrowserName browser, string url) =>
         Launch.LaunchAsync(
-            new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser }),
+            WebEngine.Create(new WebEngineOptions { Headless = true, BrowserName = browser }),
             new LaunchOptions { App = new LaunchApp { Url = url } }
         );
 }

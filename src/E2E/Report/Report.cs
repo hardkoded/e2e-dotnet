@@ -653,7 +653,7 @@ public sealed record ArtifactRecord
     /// <summary>When a recording began.</summary>
     public DateTimeOffset? StartedAt { get; init; }
 
-    /// <summary>The context that produced the artifact when it is not the test's own: one the test made with <c>context.create()</c>.</summary>
+    /// <summary>The context that produced the artifact when it is not the test's own: one the test made with <c>launch()</c>.</summary>
     public string? Actor { get; init; }
 
     public ArtifactRedaction Redaction { get; init; }
@@ -749,7 +749,7 @@ public sealed record ReportStep
     public string Label { get; init; } = "";
 
     /// <summary>
-    /// The context the step ran on, when it is not the test's own: one the test made beside it with <c>context.create()</c>, by its name. Null for a step of the test's own session.
+    /// The context the step ran on, when it is not the test's own: one the test made beside it with <c>launch()</c>, by its name. Null for a step of the test's own session.
     /// </summary>
     public string? Actor { get; init; }
 

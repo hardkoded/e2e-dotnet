@@ -92,9 +92,9 @@ internal static class RunSelection
     }
 
     /// <summary>Ends a test the filters left out as skipped, with their reason, before its session starts.</summary>
-    public static void SkipIfLeftOut(Type fixture, string? method)
+    public static void SkipIfLeftOut(Type fixture, string? method, Func<string> target)
     {
-        if (ReasonFor(fixture, method) is { } reason)
+        if (ReasonFor(fixture, method, target) is { } reason)
         {
             Skip.Test(reason);
         }
@@ -109,13 +109,13 @@ internal static class RunSelection
         }
     }
 
-    /// <summary>Why the filters left the test out; null when it runs.</summary>
-    internal static string? ReasonFor(Type fixture, string? method) =>
-        method is not null && Volatile.Read(ref _excluded).TryGetValue(KeyOf(fixture, method), out var reason)
-            ? reason
+    /// <summary>Why the filters left the test out on <paramref name="target"/>; null when it runs.</summary>
+    internal static string? ReasonFor(Type fixture, string? method, Func<string> target) =>
+        method is not null
+            ? HostTestFilters.ReasonFor(Volatile.Read(ref _excluded), KeyOf(fixture, method), target)
             : null;
 
-    private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
+    private static string KeyOf(Type fixture, string method) => E2EFixture.TestFileOf(fixture) + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that TUnit runs, a parameterized one once.</summary>
     public static IReadOnlyList<DiscoveredTest> Discover(
@@ -192,6 +192,18 @@ internal static class RunSelection
 
         return found;
     }
+
+    /// <summary>
+    /// The types TUnit closes the generic class <paramref name="definition"/> with for a fixture it builds with no arguments, as its
+    /// <c>[GenerateGenericTest]</c> attributes name them. Read off the class: a run filtered to the dependent builds none of the setup's class.
+    /// </summary>
+    public static IReadOnlyList<Type> CloseGeneric(Type definition) =>
+        [
+            .. definition
+                .GetCustomAttributes<GenerateGenericTestAttribute>(false)
+                .Select(generic => definition.MakeGenericType(generic.TypeArguments))
+                .Distinct(),
+        ];
 
     // Each instance TUnit builds of the class. [Arguments] alone are read off the class, where a skipped set runs no test. A data source
     // (MethodDataSource, ClassDataSource) or a generic class is what TUnit resolved for the tests it built, so no source runs a second time.

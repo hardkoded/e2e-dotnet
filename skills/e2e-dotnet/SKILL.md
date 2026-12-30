@@ -49,6 +49,10 @@ session from a shell without an MCP client. Differences from the TypeScript
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
+A breaking engine change: `MobilePrepareResult` carries `Resources` — each a
+`MobileResource` with its `Binding`, `Session`, and `ReceiptDir` — in place of
+the old `Env` dictionary. See the mobile reference, "Choosing a device".
+
 References keep the rules and point to the docs for full API tables. A
 pointer such as `Full reference: docs/reference/cli.mdx.` names a page of the
 docs site: it is `docs-site/src/content/docs/reference/cli.mdx` in the
@@ -107,7 +111,7 @@ it needs an extra resource; leased devices never query local reservations.
 
 A run with several targets prepares the engine of every target a test selects
 before the first target runs, so a guest opened on another target
-(`Context.CreateAsync` with `Target`) sees the ids that target's run-level
+(`LaunchAsync` with `Target`) sees the ids that target's run-level
 prepare reserved. Each target is prepared and finished on its own, even when two
 targets run on one engine object, and its worker shuts down after its tests.
 
@@ -164,9 +168,9 @@ of either cancels the other, is a run error, and no test runs.
   once per target. A setup test and the tests that restore its session run on
   the same target, or a selecting run fails with `COLLECTION_ERROR`. Each
   attempt's result row and artifact directory name its target, so a test on two
-  targets keeps two rows and two directories; a test left out on every target
-  has one skipped row per target (topic `writing-tests`, "Scope a test to
-  targets").
+  targets keeps two rows and two directories; each target a test is left out on
+  (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, and only that
+  target's instance skips (topic `writing-tests`, "Scope a test to targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
@@ -227,7 +231,7 @@ of either cancels the other, is a run error, and no test runs.
   default timeout is the test timeout.
 - **Drags with the mouse (web):** `DragToAsync` scrolls a drop target that shows into view before the press, and fails `NOT_ACTIONABLE`, with nothing pressed, when the target cannot take the drag then. A drag given up after the press cancels an active HTML5 drag instead of dropping it, and otherwise releases the button off the page, so nothing drops and the pressed source is not clicked.
 - **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). A swipe's first move goes just past the touch slop, as upstream's `panStart` does, and a swipe that ends while the finger still moves lets the page coast on. `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own, and an engine that declares no `ReplayProfile` keys its recordings on them.
-- **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
+- **Closing launched contexts:** `Launch.LaunchAsync` returns one context; `Launch.Prepare` shares one worker between several.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
 - **Sharing a runtime:** `await using var prepared = Launch.Prepare(engine, new PrepareOptions { App = ... })`, then
@@ -246,15 +250,15 @@ of either cancels the other, is a run error, and no test runs.
 - **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` quits it and launches it again on the same data. `ElectronAppOpenOptions` also takes `LaunchArguments`, `Env` and `Cwd`, added to the target's for that one launch (the next launch uses the target's defaults); a running app refuses them without `Restart` with `INVALID_ARGUMENT`. A window that reads `about:blank` counts as loaded only once `Target.getTargetInfo` names that address too. A launch whose engine cannot attach to the app's windows fails at once with `ENGINE_FAILURE` (`could not attach to the app's windows: ...`), unless the window or app closed, which the app's quit reports. A launch that fails before it opens keeps the last stderr line in its failure (only its length when it has no newline and another process still holds stderr open). On Electron, `FillAsync` on an element inside a `contenteditable` editor marked `aria-readonly="true"` fails with `it is read-only`.
 - **Recording a span:** `Screen.StartRecordingAsync()` and `Screen.StopRecordingAsync()` record one span as video, with the test's `video` off. A stop fails with `ACTION_FAILED` when nothing was shown while recording.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. `Redirected` is true when at least one redirect hop was followed, even when a redirect loop returns to the requested URL. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. A `CancellationSignal` gives a cancel a reason: the aborted call's `InnerException` holds it by identity, and e2e's failure text and reports omit it (`APIRequestError.ToString()` can still show it). `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
-- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
-  makes another context of the test: its own cookies, `App`, `Screen`, and
+- **A second user:** `await LaunchAsync(new TestLaunchOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is required; also `E2ESession.LaunchAsync`, and the `launch` fixture of a hook)
+  opens another context in the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context
   (a cancel while the engine prepares waits for the preparation to settle, up to
   `cleanupTimeout`);
-  without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `context.create()` and `Launch.LaunchAsync` copy `Overrides` when called, so changing the object afterwards has no effect. `Target` opens
+  without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `LaunchAsync` and `Launch.LaunchAsync` copy `Overrides` when called, so changing the object afterwards has no effect. `Target` opens
   it on another configured target (its engine, app, permissions, and services;
   a service it needs that the run did not start is `UNSUPPORTED_CAPABILITY`,
   and `Session` cannot be restored there). `Name` is 1 to
@@ -299,8 +303,8 @@ of either cancels the other, is a run error, and no test runs.
   A tab whose renderer crashed fails reads, actions, and input at once with
   "the page crashed" (`ACTION_MAY_HAVE_COMMITTED` for an interrupted input)
   until `Screen.NavigateAsync()` or `ReloadAsync()`, or on Chromium back or
-  forward. They give it a new page with the tab's history, but empty session
-  storage and no `history.state`. A crashed
+  forward. They give it a new page with the tab's history and, on Chromium,
+  its session storage, but no `history.state`. A crashed
   cross-site iframe counts as a crashed tab: reload the page, not the frame.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
@@ -421,6 +425,7 @@ of either cancels the other, is a run error, and no test runs.
   (topic `running`).
 
 - **A hosted Expo device:** `ExpoSimulatorsOptions.SystemImage` is Android only: it picks the system image package the emulator boots (`system-images;android-36;google_apis;x86_64`), with or without `Device`, and is trimmed. A blank `SystemImage` fails the config load with `INVALID_CONFIG`, and a `SystemImage` on an iOS target fails the lease with `INVALID_CONFIG` before any session starts.
+- **Device tools:** a call made inside an attempt takes that attempt's own open surface; otherwise the only open surface; it throws `INVALID_STATE` when several are open outside an attempt, or when several are open and the calling attempt has none (topic `mobile`).
 
 ## Choose test cases
 

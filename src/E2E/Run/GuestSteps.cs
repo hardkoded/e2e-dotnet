@@ -98,12 +98,12 @@ internal interface IGuestSeat<in TOpened, out TTaken>
     void Wait(Task opening);
 }
 
-/// <summary>A context <see cref="Context.CreateAsync"/> makes, as the attempt seats its session. Upstream's <c>MadeGuest</c> (<c>run/guest-steps.ts</c>).</summary>
+/// <summary>A context <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/> makes, as the attempt seats its session. Upstream's <c>MadeGuest</c> (<c>run/guest-steps.ts</c>).</summary>
 /// <param name="Name">The context's name, which its steps are told under.</param>
-/// <param name="Key">What its files are named after: the name, except a Windows device name or one with a trailing dot (<c>MadeContexts</c>).</param>
+/// <param name="Key">What its files are named after: the name, except a Windows device name or one with a trailing dot (<c>TestLaunch</c>).</param>
 internal record MadeGuest(string Name, string Key);
 
-/// <summary>What an attempt offers the contexts a test makes beside its own with <see cref="Context.CreateAsync"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>
+/// <summary>What an attempt offers the contexts a test makes beside its own with <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>
 internal interface IAttemptGuests
 {
     /// <summary>Whether the attempt keeps a video of each context made in it, so one made now records.</summary>
@@ -255,7 +255,7 @@ internal sealed class GuestMirror
 }
 
 /// <summary>
-/// The steps of a context a test makes beside its own with <see cref="Context.CreateAsync"/>, kept in the test's own record: the context's session tells
+/// The steps of a context a test makes beside its own with <see cref="E2ESession.LaunchAsync(TestLaunchOptions)"/>, kept in the test's own record: the context's session tells
 /// the attempt of each step it takes, the way the test's own steps are told. So the report, the live output, and the model usage of the test
 /// cover every context it drove, each step under its context's name. Upstream's <c>run/guest-steps.ts</c>.
 /// </summary>

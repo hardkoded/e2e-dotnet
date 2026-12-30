@@ -1168,6 +1168,12 @@ internal static class AppLog
                     }
                 }
 
+                // The engine's own navigations of a page, which restore a crashed tab.
+                if (Network.Silences(page))
+                {
+                    return;
+                }
+
                 if (NavigationLine(page, frame, !ReferenceEquals(page, navigation.TestPage()), navigation) is { } line)
                 {
                     Went(line);

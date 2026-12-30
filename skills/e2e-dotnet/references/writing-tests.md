@@ -634,7 +634,7 @@ test, or in the framework's per-test setup (NUnit `[SetUp]`, xUnit v3
 `[E2ESession]` in the framework topics. `[E2ESessions("a", "b")]` on a test or class lists the
 saved sessions it starts more contexts from, so their setup tests run first too.
 
-A second user in the same test is `Context.Context!.CreateAsync(...)`: another
+A second user in the same test is `LaunchAsync(...)`: another
 context of the test on a handle of its own, with its own cookies, `App`,
 `Screen`, `Agent`, and engine members. On mobile it runs on another free
 device of the target's pool, and fails with `UNSUPPORTED_CAPABILITY` when none
@@ -646,7 +646,7 @@ is free or the pool is leased; desktop has no second context.
 [E2ESessions("reviewer")]
 public async Task A_reviewer_sees_the_comment()
 {
-    var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
+    await using var reviewer = await LaunchAsync(new TestLaunchOptions { Name = "reviewer", Session = "reviewer" });
     await Screen.NavigateAsync("/documents/42");
     await reviewer.Screen.NavigateAsync("/documents/42");
     await Screen.GetByLabel("Comment").FillAsync("Ready for review");
@@ -669,7 +669,7 @@ public async Task A_reviewer_sees_the_comment()
   `autoStart: false`). `Session` cannot be restored there.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
-- Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
+- Await `LaunchAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
 
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 
@@ -771,8 +771,11 @@ sources, or the type a generic class was closed with). The built instance's
 class once per target; a run fixture (`E2ERunFixture`) builds it with each set
 of arguments to read the plan. Each attempt's result row and artifact directory
 name its target, so one test on two targets keeps two rows and two artifact
-directories; a test left out on every target keeps one skipped row per target,
-with no attempts or artifacts.
+directories; each target a test is left out on (a filter, `--last-failed`,
+`[Fixme]`) keeps its own skipped row, with no attempts or artifacts, and only
+that target's instance skips. A test that `--last-failed` passed on `web` and
+failed on `other` runs on `other` alone. A class whose target the plan cannot
+read (below) is skipped only when the test is left out on every target.
 
 An xUnit class, collection, or assembly fixture is not built a second time, and
 a TUnit data source's objects are not passed again: the constructor gets null
@@ -800,7 +803,7 @@ engine with screens (the web engine), each `WindowScreen` has its own
 `Logs` and `Errors` for one tab or window. Both are a `LogStream<T>`:
 `SnapshotAsync()` returns the entries so far, and `Watch()` returns a stream of
 the entries arriving after the call. Entries are redacted and cut past 65,536
-characters, and each attempt, retry, serial group member, and `context.CreateAsync()` context starts
+characters, and each attempt, retry, serial group member, and `LaunchAsync` context starts
 with none. The web engine declares `EngineCapabilities.Logs` and `Errors`;
 other engines fail the read with `UNSUPPORTED_CAPABILITY`. Full reference:
 docs/reference/context.mdx.

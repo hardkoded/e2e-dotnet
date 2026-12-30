@@ -2374,6 +2374,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>The full name of the test's class, upstream's test file; see <see cref="E2ESessionOptions.TestFile"/>.</summary>
     public string? TestFile { get; init; }
 
+    /// <summary>See <see cref="E2EFixture.TypeArgumentsOf"/>.</summary>
+    public string? SerialTypeArguments { get; init; }
+
     /// <summary>The name of the test's method; see <see cref="E2ESessionOptions.TestMethod"/>.</summary>
     public string? TestMethod { get; init; }
 
@@ -2773,7 +2776,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
         )!;
 
     /// <summary>
-    /// The name of the context this scope's session is, when a test made it with <c>context.create()</c>: the key its recordings are told apart by
+    /// The name of the context this scope's session is, when a test made it with <c>launch()</c>: the key its recordings are told apart by
     /// (upstream's <c>actor</c> of <c>createAgentCacheContext</c>). Null for the test's own and for any other session.
     /// </summary>
     public string? Actor { get; init; }

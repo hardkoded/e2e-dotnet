@@ -21,23 +21,23 @@ public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecord
     private static IReadOnlyList<InMemoryTest> Suite() =>
         [new InMemoryTest("only the made context checks what its agent did", async session =>
             {
-                var reviewer = await ContextOf(session).CreateAsync(new ContextOptions { Name = "reviewer" });
+                var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                 await reviewer.App.OpenAsync();
                 await reviewer.Agent.ActAsync("increment the counter");
                 await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
             }), new InMemoryTest("nothing checks what the made context's agent did", async session =>
             {
-                var reviewer = await ContextOf(session).CreateAsync(new ContextOptions { Name = "reviewer" });
+                var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                 await reviewer.App.OpenAsync();
                 await reviewer.Agent.ActAsync("increment the counter");
             }), new InMemoryTest("opens two named clients in sequence", async session =>
             {
-                var first = await ContextOf(session).CreateAsync(new ContextOptions { Name = "CON" });
+                var first = await session.LaunchAsync(new TestLaunchOptions { Name = "CON" });
                 await first.App.OpenAsync();
                 await first.Agent.ActAsync("increment the counter");
                 await Expect.That(first.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                 await first.CloseAsync();
-                var visitor = await ContextOf(session).CreateAsync(new ContextOptions { Name = "visitor" });
+                var visitor = await session.LaunchAsync(new TestLaunchOptions { Name = "visitor" });
                 await visitor.App.OpenAsync();
                 await visitor.Agent.ActAsync("increment the counter");
                 await Expect.That(visitor.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
@@ -101,8 +101,7 @@ public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecord
                 {
                     Tests = [new InMemoryTest("soft on the made context", async session =>
                         {
-                            var reviewer = await ContextOf(session)
-                                .CreateAsync(new ContextOptions { Name = "reviewer" });
+                            var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                             await reviewer.App.OpenAsync();
                             await reviewer.Agent.ActAsync("increment the counter");
                             await Expect.Soft(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("9");
@@ -155,8 +154,7 @@ public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecord
                             var screen = session.Screen;
                             if (made)
                             {
-                                var reviewer = await ContextOf(session)
-                                    .CreateAsync(new ContextOptions { Name = "reviewer" });
+                                var reviewer = await session.LaunchAsync(new TestLaunchOptions { Name = "reviewer" });
                                 await reviewer.App.OpenAsync();
                                 screen = reviewer.Screen;
                             }

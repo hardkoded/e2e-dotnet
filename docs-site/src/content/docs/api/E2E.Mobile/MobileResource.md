@@ -1,6 +1,6 @@
 ---
 title: "MobileResource"
-description: "What MobileEngine's Prepare hands one worker's Start (upstream's MobileResource, mobile/src/bindings.ts): the run and target the worker belongs to, its slot,..."
+description: "What MobileEngine's Prepare hands one worker's Start (upstream's MobileResource, mobile/src/bindings.ts): the run and target the worker belongs to, the devic..."
 editUrl: false
 prev: false
 next: false
@@ -20,8 +20,8 @@ public sealed record MobileResource : IEquatable<MobileResource>
 
 
 What [MobileEngine](/api/E2E.Mobile/MobileEngine/)'s `Prepare` hands one worker's `Start` (upstream's `MobileResource`, `mobile/src/bindings.ts`): the run and
-target the worker belongs to, its slot, and the environment the pool's binding of the target travels in. .NET-only shape: upstream's worker data is the
-slot's resource itself; this port's pool keeps its bindings behind `Variable`, so the worker data names them.
+target the worker belongs to, the device and warmed session it drives, and the directory its storage receipts go in. The resource is the worker
+data of a contract-v2 engine; nothing of it travels in the environment.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -31,20 +31,22 @@ slot's resource itself; this port's pool keeps its bindings behind `Variable`, s
 
 ## Properties
 
-<a id="E2E_Mobile_MobileResource_Env_"></a>
-<a id="E2E_Mobile_MobileResource_Env"></a>
+<a id="E2E_Mobile_MobileResource_Binding_"></a>
+<a id="E2E_Mobile_MobileResource_Binding"></a>
 
-### Env
+### Binding
 
 
 ```csharp
-public IReadOnlyDictionary<string, string> Env { get; init; }
+public SlotBinding? Binding { get; init; }
 ```
 
 
-The variables `Prepare` left: the encoded bindings of the target, which the worker's start resolves its device from.
+The device, daemon, and client configuration this worker drives. Upstream's `MobileResource.binding`. Null for a worker started
+without prepare's data, which acquires a free device of its own: the port hands worker data to every worker, while upstream's resource
+is absent when nothing prepared it.
 
-**Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+**Value:** [SlotBinding](/api/E2E.Mobile/SlotBinding/)
 
 <a id="E2E_Mobile_MobileResource_HostId_"></a>
 <a id="E2E_Mobile_MobileResource_HostId"></a>
@@ -57,7 +59,23 @@ public string? HostId { get; init; }
 ```
 
 
-A token no other `launch()` host holds, which keeps two hosts of one target off each other's bindings.
+.NET-only: a token no other `launch()` host holds, which keeps two hosts of one target apart.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Mobile_MobileResource_ReceiptDir_"></a>
+<a id="E2E_Mobile_MobileResource_ReceiptDir"></a>
+
+### ReceiptDir
+
+
+```csharp
+public string? ReceiptDir { get; init; }
+```
+
+
+The directory this worker keeps its storage cleanup receipts in, shared by replacement workers even if their temporary directories differ.
+Upstream's `MobileResource.receiptDir`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -72,7 +90,23 @@ public required string RunId { get; init; }
 ```
 
 
-The run `Prepare` bound the devices for.
+The run `Prepare` bound the devices for. Upstream's `MobileResource.runId`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Mobile_MobileResource_Session_"></a>
+<a id="E2E_Mobile_MobileResource_Session"></a>
+
+### Session
+
+
+```csharp
+public string? Session { get; init; }
+```
+
+
+The agent-device session to resume, named after the run and slot. Upstream's `MobileResource.session`. Null alongside a null
+[Binding](#E2E_Mobile_MobileResource_Binding), where the pool names the session itself.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -87,7 +121,7 @@ public required string TargetName { get; init; }
 ```
 
 
-The target `Prepare` bound the devices for.
+The target `Prepare` bound the devices for. Upstream's `MobileResource.targetName`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -102,6 +136,6 @@ public int WorkerSlot { get; init; }
 ```
 
 
-The worker slot, the index of this worker's device among those `Prepare` bound.
+.NET-only: the worker slot, the index of this worker's device among those `Prepare` bound.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)

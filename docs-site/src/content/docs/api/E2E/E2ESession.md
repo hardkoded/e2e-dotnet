@@ -261,6 +261,32 @@ resetting unmanaged resources asynchronously.
 
 **Returns:** [ValueTask](https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask) — A task that represents the asynchronous dispose operation.
 
+<a id="E2E_E2ESession_LaunchAsync_"></a>
+<a id="E2E_E2ESession_LaunchAsync_E2E_TestLaunchOptions_"></a>
+
+### LaunchAsync(TestLaunchOptions)
+
+
+```csharp
+public Task<Context> LaunchAsync(TestLaunchOptions options)
+```
+
+
+The `launch` fixture: opens another client of the test's target, or of another configured one, on a fresh handle of its engine. Its
+steps are in the test's record under its name, its video is among the test's artifacts, and it closes with the test or through its own
+[CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync). With [Session](/api/E2E/TestLaunchOptions/#E2E_TestLaunchOptions_Session) it starts from a saved session the test lists
+([E2ESessionsAttribute](/api/E2E/E2ESessionsAttribute/)); with [Storage](/api/E2E/TestLaunchOptions/#E2E_TestLaunchOptions_Storage) from those bytes. Rejects with
+`UNSUPPORTED_CAPABILITY` outside a running test, or on an engine that hosts one context. Upstream's `launch()`
+(`createLaunch`, `run/test-launch.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [TestLaunchOptions](/api/E2E/TestLaunchOptions/) | The context's name, and what it starts from. |
+
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_E2ESession_SettleAttemptAsync_"></a>
 <a id="E2E_E2ESession_SettleAttemptAsync_System_Threading_CancellationToken_"></a>
 

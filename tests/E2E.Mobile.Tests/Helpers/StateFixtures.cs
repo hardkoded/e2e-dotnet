@@ -607,7 +607,6 @@ internal sealed class StateHarness
     private readonly string _target;
     private readonly string _runId;
     private int _attempts;
-    private IReadOnlyDictionary<string, string?> _env = new Dictionary<string, string?>();
 
     private StateHarness(Harness harness, string target, string runId)
     {
@@ -726,11 +725,9 @@ internal sealed class StateHarness
             RunId = "run-1",
             TargetName = target,
             WorkerSlot = 0,
-            Env = new Dictionary<string, string>
-            {
-                [DeviceBindings.Variable(target)] = DeviceBindings.Encode([new SlotBinding { Device = device }]),
-                [DeviceBindings.ReceiptVariable(target)] = receiptDir,
-            },
+            Binding = new SlotBinding { Device = device },
+            Session = Harness.SessionFor(target, 0),
+            ReceiptDir = receiptDir,
         };
 
     /// <summary>Starts a worker of the v2 engine and opens one handle on it. Upstream's <c>engine.start!(…)</c> then <c>worker.launch(…)</c>.</summary>
@@ -761,41 +758,30 @@ internal sealed class StateHarness
         }
     }
 
-    /// <summary>Starts the worker of a slot: its bindings and receipt directory travel in the environment, as <c>prepare</c> leaves them. Upstream's <c>h.start({ resource })</c>.</summary>
-    public Task StartAsync(int slot = 0, string? receiptDir = null, string? device = null)
-    {
-        var env = new Dictionary<string, string?>
-        {
-            [DeviceBindings.Variable(_target)] = DeviceBindings.Encode([
-                .. Enumerable.Range(0, slot + 1).Select(_ => new SlotBinding { Device = device }),
-            ]),
-        };
-        if (receiptDir is not null)
-        {
-            env[DeviceBindings.ReceiptVariable(_target)] = receiptDir;
-        }
-
-        return StartAsync(env, slot);
-    }
+    /// <summary>Starts the worker of a slot: its binding and receipt directory travel in its data, as <c>prepare</c> leaves them. Upstream's <c>h.start({ resource })</c>.</summary>
+    public Task StartAsync(int slot = 0, string? receiptDir = null, string? device = null) =>
+        StartAsync(
+            new MobileResource
+            {
+                RunId = _runId,
+                TargetName = _target,
+                WorkerSlot = slot,
+                Binding = new SlotBinding { Device = device },
+                ReceiptDir = receiptDir,
+            }
+        );
 
     /// <summary>Starts the worker a <c>prepare</c> prepared. Upstream's <c>h.start({ resource })</c>.</summary>
     public Task StartAsync(MobilePrepareResult prepared, int slot = 0, string? receiptDir = null)
     {
-        var env = new Dictionary<string, string?>(Harness.WorkerEnv(prepared));
-        var directory = receiptDir ?? prepared.ReceiptDir;
-        if (directory is not null)
-        {
-            env[DeviceBindings.ReceiptVariable(_target)] = directory;
-        }
-
-        return StartAsync(env, slot);
+        var data = Harness.ResourceOf(prepared, slot);
+        return StartAsync(receiptDir is null ? data : data with { ReceiptDir = receiptDir });
     }
 
-    private async Task StartAsync(IReadOnlyDictionary<string, string?> env, int slot)
+    private async Task StartAsync(MobileResource data)
     {
-        _env = env;
         _worker = await TestWorker
-            .StartAsync(H.Engine.Definition, H.Root, slot, _runId, env, targetName: _target)
+            .StartAsync(H.Engine.Definition, H.Root, data.WorkerSlot, _runId, data, targetName: _target)
             .ConfigureAwait(false);
     }
 

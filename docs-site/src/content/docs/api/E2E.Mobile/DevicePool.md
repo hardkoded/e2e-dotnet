@@ -23,7 +23,7 @@ The devices one target drives: one simulator or emulator per worker slot, each u
 session. A named device is a pool of one and a list a pool of many. With no device the pool is every booted
 device of the platform no other agent-device session holds, discovered in prepare. A [IDeviceProvider](/api/E2E.Mobile/IDeviceProvider/) leases one hosted device per slot
 instead. Prepare binds one [SlotBinding](/api/E2E.Mobile/SlotBinding/) per slot, warms each once per run before any worker exists,
-and hands the bindings to the workers through the run's environment.
+and hands each worker its [MobileResource](/api/E2E.Mobile/MobileResource/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -107,9 +107,9 @@ public SlotBinding? Binding(SessionOwner owner, int slot, IReadOnlyDictionary<st
 ```
 
 
-What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else what
-prepare left in the environment, else the source's fallback for a run without prepare. With none, the choice
-stays with the local daemon. A slot beyond the pool is a broken invariant.
+What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else the source's
+fallback for a run without prepare. With none, the choice stays with the local daemon. A slot beyond the pool is a
+broken invariant.
 
 **Parameters**
 
@@ -183,8 +183,8 @@ public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, Cancellati
 
 
 Binds a device to every worker slot the run will use and warms each, once per run and outside every launch
-budget, so a worker's start finds a booted device. The bindings are reported back as the target's worker cap
-and left in the environment for the workers. A target nothing runs on binds nothing: a hosted session is
+budget, so a worker's start finds a booted device. The bound devices are reported back as one [MobileResource](/api/E2E.Mobile/MobileResource/)
+per slot and as the target's worker cap. A target nothing runs on binds nothing: a hosted session is
 billed from the moment it starts.
 
 **Parameters**

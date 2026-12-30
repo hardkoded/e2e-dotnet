@@ -149,7 +149,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         var details = context.Metadata.TestDetails;
         // TUnit reuses one context for every [Retry] attempt, so what an earlier attempt's body did must not read as this attempt's.
         LooksBeforeTeardownExecutor.Forget(context);
-        RunSelection.SkipIfLeftOut(GetType(), details.MethodName);
+        RunSelection.SkipIfLeftOut(GetType(), details.MethodName, () => DeclaredTarget.Name);
         RunSelection.SkipIfSetupRan(GetType(), details.MethodName);
 
         var serial = IsSerial ? Serial.GroupOf(GetType(), () => 0) : null;
@@ -281,6 +281,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
 
     internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
         RunSelection.SourceOf(testMethod);
+
+    internal override IReadOnlyList<Type> CloseGenericSetup(Type definition) => RunSelection.CloseGeneric(definition);
 
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 

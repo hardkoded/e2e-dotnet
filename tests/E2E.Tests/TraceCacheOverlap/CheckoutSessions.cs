@@ -17,17 +17,17 @@ internal sealed class CheckoutSessions : IAsyncDisposable
     private static readonly LaunchApp FakeApp = new() { Url = "http://127.0.0.1:4500" };
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-trace-cache-overlap-").FullName;
-    private Context? _host;
+    private PreparedEngine? _host;
     private string? _preceding;
     private bool _priming;
 
     public string CacheDir => Path.Combine(_dir, "cache");
 
     /// <summary>Opens the host the sessions launch from; call it once, before <see cref="Open"/>.</summary>
-    public async Task<CheckoutSessions> StartAsync(IStepExecutor executor, string? preceding = null)
+    public Task<CheckoutSessions> StartAsync(IStepExecutor executor, string? preceding = null)
     {
         _preceding = preceding;
-        _host = await Launch.LaunchAsync(
+        _host = Launch.Prepare(
             DocumentEngine.Create(ContextAgentTests.Shop()),
             new LaunchOptions
             {
@@ -44,7 +44,7 @@ internal sealed class CheckoutSessions : IAsyncDisposable
                 Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = CacheDir },
             }
         );
-        return this;
+        return Task.FromResult(this);
     }
 
     public int Entries =>
@@ -54,7 +54,7 @@ internal sealed class CheckoutSessions : IAsyncDisposable
 
     public async Task<Context> Open()
     {
-        var session = await _host!.CreateAsync(new ContextOptions { Name = "checkout" });
+        var session = await Launch.LaunchAsync(_host!, new ContextOptions { Name = "checkout" });
         try
         {
             await session.Screen.NavigateAsync("/");
