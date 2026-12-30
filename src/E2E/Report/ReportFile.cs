@@ -448,7 +448,7 @@ internal static class ReportFile
                 state.Undescribed.Add(target.Id);
             }
 
-            foreach (var result in offTarget)
+            foreach (var result in offTarget.Where(result => !HasRun(state, result.Id)))
             {
                 state.Results[result.Id] = new Entry(result with { TargetId = target.Id });
             }
@@ -473,7 +473,7 @@ internal static class ReportFile
                 state.Undescribed.Remove(target.Id);
             }
 
-            foreach (var result in selection.Results.Except(offTarget))
+            foreach (var result in selection.Results.Except(offTarget).Where(result => !HasRun(state, result.Id)))
             {
                 var ran = placed is null ? named : state.Targets.Find(known => known.Id == result.TargetId) ?? named;
                 state.Results[result.Id] = new Entry(result with { TargetId = ran.Id, Platform = ran.Platform });
@@ -487,6 +487,74 @@ internal static class ReportFile
             state.Previous = selection.Previous ?? state.Previous;
             state.Collected = selection.Collected ?? state.Collected;
             await WriteStateAsync(state, resultsRoot, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            state.Write.Release();
+        }
+    }
+
+    // A left-out result has the id of its executed one, which it never replaces: a later selection of the process (a second run fixture, a
+    // test run that hosts another) must not drop the attempts. A serial group's member lists none, so its group tells.
+    private static bool HasRun(RunState state, string id) =>
+        state.Results.TryGetValue(id, out var held)
+        && (held.Result.Attempts.Count > 0 || held.Result.SerialGroupId is not null);
+
+    /// <summary>
+    /// Renames a result with no attempt of the test <paramref name="testId"/> on <paramref name="targetId"/> to <paramref name="id"/> and
+    /// <paramref name="title"/>, and writes the document (.NET-only, see <see cref="HostTestFilters.TitleLeftOutAsync"/>). The result under
+    /// <paramref name="defaultId"/> goes; one that another case of the test already renamed stays. Nothing is written when the run holds no such result.
+    /// </summary>
+    public static async Task TitleLeftOutAsync(
+        string resultsRoot,
+        string testId,
+        string targetId,
+        string defaultId,
+        string id,
+        string title,
+        CancellationToken cancellationToken = default
+    )
+    {
+        resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
+        RunState? state;
+        lock (Gate)
+        {
+            Runs.TryGetValue(resultsRoot, out state);
+        }
+
+        if (state is null || id == defaultId)
+        {
+            return;
+        }
+
+        await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // The row under the default id is the one just written for this case, else another case of the test left its copy.
+            var leftOut = state
+                .Results.OrderByDescending(held => held.Key == defaultId)
+                .Select(held => held.Value.Result)
+                .FirstOrDefault(result =>
+                    result.TestId == testId
+                    && result.TargetId == targetId
+                    && result is { Status: ResultStatus.Skipped, Attempts.Count: 0, SerialGroupId: null }
+                );
+            if (leftOut is null)
+            {
+                return;
+            }
+
+            var changed = !HasRun(state, defaultId) && state.Results.Remove(defaultId);
+            if (!state.Results.ContainsKey(id))
+            {
+                state.Results[id] = new Entry(leftOut with { Id = id, TitlePath = [title] });
+                changed = true;
+            }
+
+            if (changed)
+            {
+                await WriteStateAsync(state, resultsRoot, cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {

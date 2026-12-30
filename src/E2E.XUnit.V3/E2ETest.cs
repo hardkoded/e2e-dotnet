@@ -211,9 +211,13 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             }
         }
 
+        if (RunSelection.ReasonFor(GetType(), test.TestCase.TestMethodName, () => DeclaredTarget.Name) is { } leftOut)
+        {
+            return new ValueTask(SkipLeftOutAsync(leftOut, serial, current.CancellationToken));
+        }
+
         try
         {
-            RunSelection.SkipIfLeftOut(GetType(), test.TestCase.TestMethodName, () => DeclaredTarget.Name);
             RunSelection.SkipIfSetupRan(GetType(), test.TestCase.TestMethodName);
         }
         catch (InvalidOperationException) when (serial is not null)
@@ -414,6 +418,30 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         }
     }
 
+    // A test the filters left out: its row in the report takes this instance's title, and it skips before its session starts.
+    private async Task SkipLeftOutAsync(string reason, SerialGroupState? serial, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await TitleRunningLeftOutAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (serial is not null)
+            {
+                // A member the run leaves out never runs, and the group must not wait for it.
+                await EndSerialMemberAsync(serial, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        RunSelection.SkipWith(reason);
+    }
+
+    private Task TitleRunningLeftOutAsync(CancellationToken cancellationToken) =>
+        Xunit.TestContext.Current.Test is { TestCase.TestMethodName: { } method } test
+            ? TitleLeftOutAsync(method, CacheTitle(test), cancellationToken)
+            : Task.CompletedTask;
+
     // The setup test that saves the session this test restores failed: the test is reported skipped, as upstream's scheduler does.
     private async Task SkipSetupFailedAsync(
         SetupFailedException failure,
@@ -436,6 +464,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            await TitleRunningLeftOutAsync(cancellationToken).ConfigureAwait(false);
         }
 
         RunSelection.SkipWith(E2E.Units.SetupFailedSkip(failure.Session, failure.SetupTestId).Reason);
@@ -463,6 +492,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            await TitleRunningLeftOutAsync(cancellationToken).ConfigureAwait(false);
         }
 
         RunSelection.SkipWith(offTarget.Skip.Reason);
@@ -489,6 +519,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             await HostTestFilters
                 .ReportFixmeAsync(Config, discovered, DeclaredTarget, ResultsDirectory, cancellationToken)
                 .ConfigureAwait(false);
+            await TitleRunningLeftOutAsync(cancellationToken).ConfigureAwait(false);
         }
 
         RunSelection.SkipWith(E2E.Internal.Skip.FixmeReason(fixme.Reason));
