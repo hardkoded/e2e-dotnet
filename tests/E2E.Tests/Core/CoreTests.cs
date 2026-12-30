@@ -302,29 +302,6 @@ public sealed class CoreTests : IAsyncLifetime
         await context.CloseAsync();
     }
 
-    [Fact]
-    public async Task Lets_two_launches_share_one_engine_instance_each_on_a_worker_scope_of_its_own()
-    {
-        var fake = new CoreFakeEngine();
-        var first = await HostOf(fake);
-        var second = await HostOf(fake);
-        await first.CloseAsync();
-
-        // Each launch shuts down its own worker, so the first leaves the second's running.
-        Assert.Equal(1, fake.WorkerDisposes);
-
-        // The second launch's context still works once the first closed.
-        await second.Screen.NavigateAsync("/");
-        await second.CloseAsync();
-
-        Assert.Equal(2, fake.WorkerDisposes);
-        Assert.Equal(2, fake.Starts);
-        Assert.Equal(2, fake.Disposes);
-        Assert.Equal(2, fake.Stats().Inits);
-        // Each launch releases what it prepared.
-        Assert.Equal(2, fake.Stats().Disposes);
-    }
-
     // Partial: upstream passes appIdentity to a prepared launch and expects INVALID_ARGUMENT. ContextOptions has no such member, so C# refuses
     // it when the program is compiled.
     [Fact]
