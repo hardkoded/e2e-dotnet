@@ -59,7 +59,11 @@ internal static partial class SelectorChains
         var ignoreCase = flags.Contains('i', StringComparison.Ordinal);
         var unicode = flags.Contains('u', StringComparison.Ordinal);
         var word = ignoreCase && unicode ? s_wordFolded : s_wordAscii;
-        var groups = CaptureCount(pattern);
+        var names = CaptureNames(pattern);
+        var captured = 0;
+        var named = names.Exists(name => name is not null);
+        // Whether each open group takes a quantifier: a lookbehind takes none, nor a lookahead under u.
+        var quantifiable = new Stack<bool>();
 
         var translated = new StringBuilder(pattern.Length + 16);
         for (var at = 0; at < pattern.Length; at++)
@@ -70,14 +74,28 @@ internal static partial class SelectorChains
                 var escaped = pattern[at + 1];
                 if (char.IsAsciiDigit(escaped))
                 {
-                    translated.Append(DecimalEscape(pattern, ref at, unicode, groups));
+                    var (group, point) = DecimalEscape(pattern, ref at, unicode, names.Count);
+                    translated.Append(
+                        group is { } number ? Backreference(number, ignoreCase) : Literal(point, ignoreCase, unicode)
+                    );
                     continue;
                 }
 
-                if (unicode && escaped == 'u' && at + 2 < pattern.Length && pattern[at + 2] == '{')
+                if (escaped == 'k' && (unicode || named))
                 {
-                    var braced = BracedValue(pattern, ref at);
-                    translated.Append(Literal(braced, ignoreCase, unicode));
+                    translated.Append(Backreference(NamedReference(pattern, ref at, names), ignoreCase));
+                    continue;
+                }
+
+                if (unicode && escaped is 'p' or 'P')
+                {
+                    translated.Append(EmitPositive(PropertyAt(pattern, ref at, ignoreCase), unicode));
+                    continue;
+                }
+
+                if (unicode && CodePointAt(pattern, ref at) is { } codePoint)
+                {
+                    translated.Append(Literal(codePoint, ignoreCase, unicode));
                     continue;
                 }
 
@@ -114,7 +132,7 @@ internal static partial class SelectorChains
             if (c == '[')
             {
                 translated.Append(
-                    ClassAt(pattern, ref at, unicode, ignoreCase, word)
+                    ClassAt(pattern, ref at, unicode, ignoreCase, word, named)
                         ?? throw new ArgumentException("the pattern ends inside a [] class")
                 );
                 continue;
@@ -127,15 +145,31 @@ internal static partial class SelectorChains
                 continue;
             }
 
+            if (c == '(')
+            {
+                var opening = GroupAt(pattern, ref at, ref captured);
+                var lookbehind = opening is "(?<=" or "(?<!";
+                quantifiable.Push(!lookbehind && !(unicode && opening is "(?=" or "(?!"));
+                translated.Append(opening);
+                continue;
+            }
+
+            if (c == ')' && quantifiable.TryPop(out var takes) && !takes)
+            {
+                Reject(pattern, at + 1);
+            }
+
             if (c == '{' && QuantifierAt(pattern, at))
             {
                 var close = pattern.IndexOf('}', at + 1);
-                if (close > 0)
-                {
-                    translated.Append(pattern, at, close - at + 1);
-                    at = close;
-                    continue;
-                }
+                translated.Append(pattern, at, close - at + 1);
+                at = close;
+                continue;
+            }
+
+            if (unicode && c is '{' or '}' or ']')
+            {
+                throw new ArgumentException($"a lone {c} is not a character that u reads");
             }
 
             if ((c == '^' || c == '$') && QuantifierAt(pattern, at + 1))
@@ -152,7 +186,8 @@ internal static partial class SelectorChains
                     '$' => @"\z",
                     '^' when multiline => @"(?<=\A|[\n\r\u2028\u2029])",
                     '^' => "^",
-                    '(' or ')' or '{' or '}' or '|' or '*' or '+' or '?' => c.ToString(),
+                    '{' or '}' => "\\" + c,
+                    ')' or '|' or '*' or '+' or '?' => c.ToString(),
                     '\\' => throw new ArgumentException("the pattern ends with a \\"),
                     _ => Literal(c, ignoreCase, unicode),
                 }
@@ -162,10 +197,13 @@ internal static partial class SelectorChains
         return translated.ToString();
     }
 
-    /// <summary>The capturing groups of <paramref name="pattern"/>, which decide whether <c>\1</c> is a backreference.</summary>
-    private static int CaptureCount(string pattern)
+    /// <summary>
+    /// The capturing groups of <paramref name="pattern"/> in the order their <c>(</c> opens, each with its name or
+    /// <c>null</c>. A reference may come before its group, so they are read first.
+    /// </summary>
+    private static List<string?> CaptureNames(string pattern)
     {
-        var count = 0;
+        var names = new List<string?>();
         for (var at = 0; at < pattern.Length; at++)
         {
             switch (pattern[at])
@@ -175,11 +213,6 @@ internal static partial class SelectorChains
                     break;
                 case '[':
                     at++;
-                    if (at < pattern.Length && pattern[at] == '^')
-                    {
-                        at++;
-                    }
-
                     while (at < pattern.Length && pattern[at] != ']')
                     {
                         at += pattern[at] == '\\' ? 2 : 1;
@@ -187,14 +220,157 @@ internal static partial class SelectorChains
 
                     break;
                 case '(' when at + 1 >= pattern.Length || pattern[at + 1] != '?':
+                    names.Add(null);
+                    break;
                 case '(' when at + 3 < pattern.Length && pattern[at + 2] == '<' && pattern[at + 3] is not ('=' or '!'):
-                    count++;
+                    var name = GroupName(pattern, at + 3);
+                    if (names.Contains(name))
+                    {
+                        throw new ArgumentException($"two groups are named {name}");
+                    }
+
+                    names.Add(name);
                     break;
             }
         }
 
-        return count;
+        return names;
     }
+
+    /// <summary>The group name that starts at <paramref name="start"/> and ends before a <c>&gt;</c>.</summary>
+    private static string GroupName(string pattern, int start)
+    {
+        var close = pattern.IndexOf('>', start);
+        var name = close < 0 ? "" : pattern[start..close];
+        var first = true;
+        foreach (var rune in name.EnumerateRunes())
+        {
+            var part =
+                Rune.IsLetter(rune)
+                || rune.Value is '$' or '_'
+                || (!first && (Rune.IsDigit(rune) || rune.Value is 0x200C or 0x200D || IsMarkOrConnector(rune)));
+            if (!part)
+            {
+                throw new ArgumentException($"{name} is not a group name");
+            }
+
+            first = false;
+        }
+
+        return first ? throw new ArgumentException("a group name is empty or never closed") : name;
+    }
+
+    private static bool IsMarkOrConnector(Rune rune) =>
+        Rune.GetUnicodeCategory(rune)
+            is UnicodeCategory.NonSpacingMark
+                or UnicodeCategory.SpacingCombiningMark
+                or UnicodeCategory.ConnectorPunctuation;
+
+    /// <summary>
+    /// The opening of the group at <paramref name="at"/>, which is left on its last character. .NET numbers named
+    /// groups after the others, so every capture is named for its JavaScript number.
+    /// </summary>
+    private static string GroupAt(string pattern, ref int at, ref int captured)
+    {
+        if (at + 1 >= pattern.Length || pattern[at + 1] != '?')
+        {
+            return $"(?<{CaptureName(++captured)}>";
+        }
+
+        foreach (var prefix in (ReadOnlySpan<string>)["(?:", "(?=", "(?!", "(?<=", "(?<!"])
+        {
+            if (string.CompareOrdinal(pattern, at, prefix, 0, prefix.Length) == 0)
+            {
+                at += prefix.Length - 1;
+                return prefix;
+            }
+        }
+
+        if (at + 2 < pattern.Length && pattern[at + 2] == '<' && pattern.IndexOf('>', at + 3) is var close and > 0)
+        {
+            at = close;
+            return $"(?<{CaptureName(++captured)}>";
+        }
+
+        throw new ArgumentException("a (? does not start a group that JavaScript reads");
+    }
+
+    private static string CaptureName(int number) => string.Create(CultureInfo.InvariantCulture, $"g{number}");
+
+    /// <summary>
+    /// A reference to the group <paramref name="number"/>, which matches empty while the group has not captured,
+    /// as in JavaScript. Under <c>i</c> the two texts are compared as .NET folds case.
+    /// </summary>
+    private static string Backreference(int number, bool ignoreCase)
+    {
+        var name = CaptureName(number);
+        var reference = $@"\k<{name}>";
+        return $"(?:(?({name}){(ignoreCase ? $"(?i:{reference})" : reference)}))";
+    }
+
+    /// <summary>The number of the group a <c>\k&lt;name&gt;</c> at <paramref name="at"/> names.</summary>
+    private static int NamedReference(string pattern, ref int at, List<string?> names)
+    {
+        if (at + 2 >= pattern.Length || pattern[at + 2] != '<')
+        {
+            throw new ArgumentException(@"\k is not followed by a <name>");
+        }
+
+        var name = GroupName(pattern, at + 3);
+        var number = names.IndexOf(name) + 1;
+        if (number == 0)
+        {
+            throw new ArgumentException($"no group is named {name}");
+        }
+
+        at += name.Length + 3;
+        return number;
+    }
+
+    /// <summary>
+    /// The code point of a <c>\u{…}</c> escape, or of the two <c>\uXXXX</c> escapes of a surrogate pair, as <c>u</c>
+    /// reads them, leaving <paramref name="at"/> on the last character. <c>null</c> for any other escape.
+    /// </summary>
+    private static int? CodePointAt(string pattern, ref int at)
+    {
+        if (at + 2 >= pattern.Length || pattern[at + 1] != 'u')
+        {
+            return null;
+        }
+
+        if (pattern[at + 2] == '{')
+        {
+            return BracedValue(pattern, ref at);
+        }
+
+        if (HexUnit(pattern, at) is not { } unit)
+        {
+            return null;
+        }
+
+        at += 5;
+        if (char.IsHighSurrogate(unit) && HexUnit(pattern, at + 1) is { } low && char.IsLowSurrogate(low))
+        {
+            at += 6;
+            return char.ConvertToUtf32(unit, low);
+        }
+
+        return unit;
+    }
+
+    /// <summary>The code unit of a <c>\uXXXX</c> escape that starts at <paramref name="at"/>, or <c>null</c>.</summary>
+    private static char? HexUnit(string pattern, int at) =>
+        at + 5 < pattern.Length
+        && pattern[at] == '\\'
+        && pattern[at + 1] == 'u'
+        && ushort.TryParse(
+            pattern.AsSpan(at + 2, 4),
+            NumberStyles.AllowHexSpecifier,
+            CultureInfo.InvariantCulture,
+            out var unit
+        )
+            ? (char)unit
+            : null;
 
     /// <summary>
     /// The character a <c>\</c> escape means, with its .NET source. A <c>\x</c> or <c>\u</c> whose digits are
@@ -246,7 +422,7 @@ internal static partial class SelectorChains
         if (
             !unicode
             && (char.IsAsciiLetter(escaped) || escaped == '_')
-            && !"bBfknrtv".Contains(escaped, StringComparison.Ordinal)
+            && !"bBfnrtv".Contains(escaped, StringComparison.Ordinal)
         )
         {
             return (escaped.ToString(), escaped);
@@ -268,16 +444,43 @@ internal static partial class SelectorChains
     /// <summary>The escapes a <c>u</c> pattern accepts after a <c>\</c>; every other one is a syntax error.</summary>
     private static bool UnicodeEscape(char escaped) =>
         char.IsAsciiLetter(escaped)
-            ? "nrtfvpPk".Contains(escaped, StringComparison.Ordinal)
+            ? "nrtfv".Contains(escaped, StringComparison.Ordinal)
             : @"^$\.*+?()[]{}|/".Contains(escaped, StringComparison.Ordinal);
 
     /// <summary>Whether <paramref name="at"/> starts a quantifier, which an assertion takes none of.</summary>
-    private static bool QuantifierAt(string pattern, int at) =>
-        at < pattern.Length
-        && (
-            pattern[at] is '*' or '+' or '?'
-            || (pattern[at] == '{' && at + 1 < pattern.Length && char.IsAsciiDigit(pattern[at + 1]))
-        );
+    private static bool QuantifierAt(string pattern, int at)
+    {
+        if (at >= pattern.Length || pattern[at] != '{')
+        {
+            return at < pattern.Length && pattern[at] is '*' or '+' or '?';
+        }
+
+        // Only a whole {n}, {n,} or {n,m}: without u, any other { is itself.
+        var next = at + 1;
+        bool Digits()
+        {
+            var start = next;
+            while (next < pattern.Length && char.IsAsciiDigit(pattern[next]))
+            {
+                next++;
+            }
+
+            return next > start;
+        }
+
+        if (!Digits())
+        {
+            return false;
+        }
+
+        if (next < pattern.Length && pattern[next] == ',')
+        {
+            next++;
+            Digits();
+        }
+
+        return next < pattern.Length && pattern[next] == '}';
+    }
 
     private static void Reject(string pattern, int at)
     {
@@ -288,7 +491,7 @@ internal static partial class SelectorChains
     }
 
     /// <summary>A <c>\</c> digit escape outside a class, where it is a backreference only when the group exists.</summary>
-    private static string DecimalEscape(string pattern, ref int at, bool unicode, int groups)
+    private static (int? Group, int Point) DecimalEscape(string pattern, ref int at, bool unicode, int groups)
     {
         var start = at + 1;
         var end = start;
@@ -302,7 +505,7 @@ internal static partial class SelectorChains
         if (digits[0] != '0' && value <= groups)
         {
             at = end - 1;
-            return "\\" + digits;
+            return (value, 0);
         }
 
         // Without u a decimal escape past the last group is a legacy octal escape or the digit itself.
@@ -311,7 +514,7 @@ internal static partial class SelectorChains
             if (digits == "0")
             {
                 at = start;
-                return @"\u0000";
+                return (null, 0);
             }
 
             throw new ArgumentException($@"\{digits} is not a backreference, and u reads it as no escape");
@@ -320,20 +523,12 @@ internal static partial class SelectorChains
         if (digits[0] is '8' or '9')
         {
             at = start;
-            return digits[0].ToString();
+            return (null, digits[0]);
         }
 
-        var limit = digits[0] <= '3' ? 3 : 2;
-        var taken = 0;
-        var octal = 0;
-        while (taken < limit && taken < digits.Length && digits[taken] is >= '0' and <= '7')
-        {
-            octal = (octal * 8) + (digits[taken] - '0');
-            taken++;
-        }
-
+        var (taken, octal) = Octal(digits);
         at = start + taken - 1;
-        return $@"\u{octal:X4}";
+        return (null, octal);
     }
 
     /// <summary>The code point of a <c>\u{…}</c> escape, which only <c>u</c> reads.</summary>
@@ -341,12 +536,14 @@ internal static partial class SelectorChains
     {
         var close = pattern.IndexOf('}', at + 3);
         var hex = close < 0 ? "" : pattern[(at + 3)..close];
-        if (hex.Length is < 1 or > 6 || !hex.All(char.IsAsciiHexDigit))
+        var significant = hex.TrimStart('0');
+        if (hex.Length == 0 || significant.Length > 6 || !hex.All(char.IsAsciiHexDigit))
         {
             throw new ArgumentException($@"\u{{{hex}}} is not a code point");
         }
 
-        var value = int.Parse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var value =
+            significant.Length == 0 ? 0 : int.Parse(significant, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         if (value > MaxCodePoint)
         {
             throw new ArgumentException($@"\u{{{hex}}} is not a code point");
@@ -381,7 +578,14 @@ internal static partial class SelectorChains
     /// The class that opens at <paramref name="at"/>, which is left on its <c>]</c>, or <c>null</c> when it never
     /// closes. Its escapes and its members are read into one set of code points, and its case is folded here.
     /// </summary>
-    private static string? ClassAt(string pattern, ref int at, bool unicode, bool ignoreCase, (int Lo, int Hi)[] word)
+    private static string? ClassAt(
+        string pattern,
+        ref int at,
+        bool unicode,
+        bool ignoreCase,
+        (int Lo, int Hi)[] word,
+        bool named
+    )
     {
         var ranges = new List<(int Lo, int Hi)>();
         var next = at + 1;
@@ -430,22 +634,39 @@ internal static partial class SelectorChains
             var escaped = pattern[next + 1];
             if (char.IsAsciiDigit(escaped))
             {
+                if (unicode && (escaped != '0' || (next + 2 < pattern.Length && char.IsAsciiDigit(pattern[next + 2]))))
+                {
+                    throw new ArgumentException($@"\{escaped} is not an escape that u reads in a class");
+                }
+
                 var (taken, point) = Octal(pattern.AsSpan(next + 1));
                 next += 1 + taken;
                 return ([], point);
             }
 
-            if (unicode && escaped == 'u' && next + 2 < pattern.Length && pattern[next + 2] == '{')
+            if (unicode && CodePointAt(pattern, ref next) is { } codePoint)
             {
-                var value = BracedValue(pattern, ref next);
                 next++;
-                return ([], value);
+                return ([], codePoint);
+            }
+
+            if (unicode && escaped is 'p' or 'P')
+            {
+                var property = PropertyAt(pattern, ref next, ignoreCase);
+                next++;
+                return (property, null);
             }
 
             if (SetOf(escaped, word, unicode) is { } set)
             {
                 next += 2;
                 return (set, null);
+            }
+
+            // With a named group in the pattern, \k is a reference, which a class has none of.
+            if (escaped == 'k' && named)
+            {
+                throw new ArgumentException(@"\k is not an escape that a class reads beside a named group");
             }
 
             if (escaped == '-')
@@ -711,7 +932,9 @@ internal static partial class SelectorChains
     /// <summary>The code point ranges above the BMP, as the surrogate pairs .NET reads.</summary>
     private static string AstralBody(List<(int Lo, int Hi)> astral)
     {
-        var pairs = new List<(int HighLo, int HighHi, int LowLo, int LowHi)>();
+        // One alternative for each run of high surrogates that take the same low ones: a property has thousands of
+        // ranges, and an alternative for each would be tried one by one.
+        var lows = new SortedDictionary<int, List<(int Lo, int Hi)>>();
         foreach (var (lo, hi) in astral)
         {
             var highLo = 0xD800 + ((lo - AstralStart) >> 10);
@@ -720,28 +943,29 @@ internal static partial class SelectorChains
             {
                 var lowLo = high == highLo ? 0xDC00 + ((lo - AstralStart) & 0x3FF) : 0xDC00;
                 var lowHi = high == highHi ? 0xDC00 + ((hi - AstralStart) & 0x3FF) : 0xDFFF;
-                pairs.Add((high, high, lowLo, lowHi));
+                if (!lows.TryGetValue(high, out var ranges))
+                {
+                    lows[high] = ranges = [];
+                }
+
+                ranges.Add((lowLo, lowHi));
             }
         }
 
-        var merged = new List<(int HighLo, int HighHi, int LowLo, int LowHi)>();
-        foreach (var pair in pairs)
+        var merged = new List<(int HighLo, int HighHi, string Low)>();
+        foreach (var (high, ranges) in lows)
         {
-            if (
-                merged.Count > 0
-                && merged[^1].HighHi + 1 == pair.HighLo
-                && merged[^1].LowLo == pair.LowLo
-                && merged[^1].LowHi == pair.LowHi
-            )
+            var low = ranges is [var (lo, hi)] ? Unit(lo, hi) : "[" + ClassBody(ranges) + "]";
+            if (merged.Count > 0 && merged[^1].HighHi + 1 == high && merged[^1].Low == low)
             {
-                merged[^1] = (merged[^1].HighLo, pair.HighHi, pair.LowLo, pair.LowHi);
+                merged[^1] = (merged[^1].HighLo, high, low);
                 continue;
             }
 
-            merged.Add(pair);
+            merged.Add((high, high, low));
         }
 
-        var parts = merged.Select(pair => Unit(pair.HighLo, pair.HighHi) + Unit(pair.LowLo, pair.LowHi));
+        var parts = merged.Select(pair => Unit(pair.HighLo, pair.HighHi) + pair.Low);
         return merged.Count == 1 ? parts.First() : "(?:" + string.Join("|", parts) + ")";
     }
 
@@ -753,6 +977,7 @@ internal static partial class SelectorChains
     private static (int Lo, int Hi)[] Complement((int Lo, int Hi)[] ranges, bool unicode)
     {
         var result = new List<(int Lo, int Hi)>();
+        var last = unicode ? MaxCodePoint : 0xFFFF;
         var at = 0;
         foreach (var (lo, hi) in ranges)
         {
@@ -764,14 +989,9 @@ internal static partial class SelectorChains
             at = hi + 1;
         }
 
-        if (at <= 0xFFFF)
+        if (at <= last)
         {
-            result.Add((at, 0xFFFF));
-        }
-
-        if (unicode)
-        {
-            result.Add((AstralStart, MaxCodePoint));
+            result.Add((at, last));
         }
 
         return result.ToArray();

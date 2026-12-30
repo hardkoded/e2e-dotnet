@@ -77,6 +77,31 @@ public sealed class JavaScriptPatternTests
     [InlineData(@"label~=/^\8$/", "8", true)]
     [InlineData(@"label~=/^[\8]$/", "8", true)]
     [InlineData(@"label~=/^(a)\1$/", "aa", true)]
+    // Groups keep their prefix and JavaScript's numbers, and a reference to one that has not captured is empty.
+    [InlineData(@"label~=/^(?:a)$/", "a", true)]
+    [InlineData(@"label~=/(?=a)a/", "a", true)]
+    [InlineData(@"label~=/(?<=a)b(?!c)/", "ab", true)]
+    [InlineData(@"label~=/^(?<x>a)(b)\1\2$/", "abab", true)]
+    [InlineData(@"label~=/^(?<x>a)\k<x>$/i", "aA", true)]
+    [InlineData(@"label~=/^\k$/", "k", true)]
+    [InlineData(@"label~=/^(a)\1$/i", "aA", true)]
+    [InlineData(@"label~=/^(a)\1$/", "aA", false)]
+    [InlineData(@"label~=/^\1(a)$/", "a", true)]
+    [InlineData(@"label~=/^(?:(a)|b)\1$/", "b", true)]
+    [InlineData(@"label~=/^\141$/i", "A", true)]
+    // Only a whole {n}, {n,} or {n,m} is a quantifier.
+    [InlineData(@"label~=/^{1x}$/", "{1x}", true)]
+    [InlineData(@"label~=/^a{2,}$/", "aaa", true)]
+    // A surrogate pair of escapes, a long brace escape and a property under u.
+    [InlineData(@"label~=/^\uD83D\uDE00$/iu", "\U0001F600", true)]
+    [InlineData(@"label~=/^\uD83D\uDE00+$/u", "\U0001F600\U0001F600", true)]
+    [InlineData(@"label~=/^[\uD83D\uDE00-\uD83D\uDE02]$/u", "\U0001F601", true)]
+    [InlineData(@"label~=/^\u{0000041}$/u", "A", true)]
+    [InlineData(@"label~=/^\p{L}+$/u", "a\U00010400", true)]
+    [InlineData(@"label~=/^\p{Letter}$/u", "1", false)]
+    [InlineData(@"label~=/^[\p{gc=Lu}\d]+$/iu", "a1", true)]
+    [InlineData(@"label~=/^\P{L}$/u", "\U0001F600", true)]
+    [InlineData(@"label~=/^[^\p{Lu}]$/iu", "a", false)]
     public void Reads_a_pattern_as_JavaScript_does(string selector, string label, bool matches) =>
         Assert.Equal(matches, Found(selector, label).Any());
 

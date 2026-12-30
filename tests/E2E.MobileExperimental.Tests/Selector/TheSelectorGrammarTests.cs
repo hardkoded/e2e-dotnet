@@ -90,6 +90,13 @@ public sealed class TheSelectorGrammarTests
     [InlineData(@"label~=/\B+/", "does not compile")]
     [InlineData(@"label~=/{2}/", "does not compile")]
     [InlineData(@"label~=/[z-a]/", "does not compile")]
+    [InlineData(@"label~=/[\8]/u", "does not compile")]
+    [InlineData(@"label~=/a{1x}/u", "does not compile")]
+    [InlineData(@"label~=/(?i)a/", "does not compile")]
+    [InlineData(@"label~=/(?</", "does not compile")]
+    [InlineData(@"label~=/(?<x>a)(?<x>b)/", "does not compile")]
+    [InlineData(@"label~=/\k<y>/u", "does not compile")]
+    [InlineData(@"label~=/\p{Script=Greek}/u", "does not compile")]
     public void Refuses_a_selector_and_says_why(string selector, string reason)
     {
         var error = Assert.Throws<EngineException>(() => Subject.CompileSelector(selector, Platform.Ios));
