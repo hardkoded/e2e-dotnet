@@ -6,6 +6,7 @@ using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.IosSim;
 using CoreAccessibility = E2E.MobileExperimental.Core.IosSim.Accessibility;
 using CoreCall = E2E.MobileExperimental.Core.Call;
+using CoreDevice = E2E.MobileExperimental.Core.IosSim.Device;
 using CoreHid = E2E.MobileExperimental.Core.IosSim.Hid;
 using CorePasteboard = E2E.MobileExperimental.Core.IosSim.Pasteboard;
 using CorePulse = E2E.MobileExperimental.Core.IosSim.Pulse;
@@ -29,13 +30,13 @@ public sealed class SimulatorsTests
         Directory.CreateDirectory(claims);
         try
         {
-            CoreWorker.Apart(new CoreCall("session", TimeSpan.FromMinutes(15), new CancelToken()), call =>
+            CoreWorker.Apart(new CoreCall("session", TimeSpan.FromMinutes(5), new CancelToken()), call =>
             {
-                var device = Simulators.Connect().Devices().First(found => found.Family() == Family.Phone);
+                var device = Phone(Simulators.Connect());
                 device.Boot(call);
                 var manager = new SessionManager(Backends.Default(), claims) { Handoff = TimeSpan.Zero };
                 SessionInfo info;
-                using (var ticket = manager.Begin("openSession", null, null, TimeSpan.FromMinutes(15)))
+                using (var ticket = manager.Begin("openSession", null, null, TimeSpan.FromMinutes(5)))
                 {
                     info = manager.OpenSession(
                         new DeviceSessionConfig { Platform = Platform.Ios, DeviceId = device.Udid() },
@@ -45,7 +46,7 @@ public sealed class SimulatorsTests
 
                 try
                 {
-                    using (var ticket = manager.Begin("snapshot", info.SessionId, null, TimeSpan.FromMinutes(15)))
+                    using (var ticket = manager.Begin("snapshot", info.SessionId, null, TimeSpan.FromMinutes(5)))
                     {
                         var snapshot = manager.Run(info.SessionId, ticket, (session, budget) =>
                             session.Snapshot(new SnapshotParams { InteractiveOnly = false }, budget)
@@ -54,7 +55,7 @@ public sealed class SimulatorsTests
                         Assert.NotEmpty(snapshot.Nodes);
                     }
 
-                    using (var ticket = manager.Begin("screenshot", info.SessionId, null, TimeSpan.FromMinutes(15)))
+                    using (var ticket = manager.Begin("screenshot", info.SessionId, null, TimeSpan.FromMinutes(5)))
                     {
                         var shot = manager.Run(info.SessionId, ticket, (session, budget) =>
                             session.Screenshot(
@@ -65,7 +66,7 @@ public sealed class SimulatorsTests
                         Assert.True(shot.Width > 0 && shot.Height > 0 && shot.Data.Length > 0);
                     }
 
-                    using (var ticket = manager.Begin("listApps", info.SessionId, null, TimeSpan.FromMinutes(15)))
+                    using (var ticket = manager.Begin("listApps", info.SessionId, null, TimeSpan.FromMinutes(5)))
                     {
                         var apps = manager.Run(info.SessionId, ticket, (session, budget) => session.ListApps(budget));
                         Assert.NotEmpty(apps);
@@ -73,7 +74,7 @@ public sealed class SimulatorsTests
                 }
                 finally
                 {
-                    using var close = manager.Begin("closeSession", info.SessionId, null, TimeSpan.FromMinutes(15));
+                    using var close = manager.Begin("closeSession", info.SessionId, null, TimeSpan.FromMinutes(5));
                     manager.CloseSession(info.SessionId, close);
                 }
 
@@ -93,7 +94,7 @@ public sealed class SimulatorsTests
     [FactSimulator]
     public void the_simulators_of_this_mac_are_listed_and_answer()
     {
-        var call = new CoreCall("doctor", TimeSpan.FromMinutes(15), new CancelToken());
+        var call = new CoreCall("doctor", TimeSpan.FromMinutes(5), new CancelToken());
         CoreWorker.Apart(call, _ =>
         {
             var checks = Probe.Run(null, call);
@@ -101,7 +102,7 @@ public sealed class SimulatorsTests
                 Assert.True(check.Status == DoctorStatus.Pass, $"{check.Name}: {check.Detail}")
             );
             var simulators = Simulators.Connect();
-            var device = simulators.Devices().First(found => found.Family() == Family.Phone);
+            var device = Phone(simulators);
             Assert.Equal(device.Udid(), simulators.Find(device.Udid().ToLowerInvariant()).Udid());
             Assert.True(device.Screen().Size.Width > 0);
             Assert.NotEmpty(device.LinkPrompts());
@@ -171,6 +172,14 @@ public sealed class SimulatorsTests
             return true;
         });
     }
+
+    /// <summary>A booted iPhone, such as the one CI boots before the tests, or else any iPhone.</summary>
+    private static CoreDevice Phone(Simulators simulators) =>
+        simulators
+            .Devices()
+            .Where(found => found.Family() == Family.Phone)
+            .OrderByDescending(found => found.IsBooted())
+            .First();
 }
 
 /// <summary>A test that boots a simulator of this Mac and changes it, so it runs only where asked for.</summary>

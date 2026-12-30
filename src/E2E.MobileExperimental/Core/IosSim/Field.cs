@@ -142,7 +142,7 @@ internal sealed record Target(Naming? Named)
         Naming.OfFocused(elements) is { } named ? new Target(named) : Hidden;
 
     public bool HasFocus(IReadOnlyList<Element> elements) =>
-        Named is { } named ? named.Find(elements) is not null : elements.Count > 0 && Field.Focused(elements) is null;
+        Named is { } named ? named.Find(elements) is not null : Field.Focused(elements) is null;
 }
 
 /// <summary>What became of one more character.</summary>
