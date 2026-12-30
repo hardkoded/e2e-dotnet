@@ -178,6 +178,62 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
+    public async Task Picks_the_surface_of_the_calling_attempt_when_several_are_open()
+    {
+        var h = Harness.Create();
+        var tools = MobileTools.Create(h.Engine.Definition);
+
+        await using var first = await h.Boot("ios", workerSlot: 0, attemptId: "attempt-1");
+        await using var second = await h.Boot("ios", workerSlot: 1, attemptId: "attempt-2");
+
+        // Two surfaces are open, so outside an attempt the tools refuse.
+        var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "alert", """{"action":"dismiss"}"""));
+        Assert.Equal("INVALID_STATE", idle.Code);
+
+        using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "attempt-1" }))
+        {
+            // Inside the attempt-1 flow the tools pick its surface, not the other one.
+            var raw = MobileTools.UnstableDeviceSession(h.Engine.Definition);
+            Assert.Equal(MobilePlatform.Ios, raw.Platform);
+            Assert.Equal(Harness.SessionFor("ios", 0), raw.Session);
+            Assert.Same(first.Client, raw.Client);
+        }
+
+        using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "attempt-2" }))
+        {
+            var raw = MobileTools.UnstableDeviceSession(h.Engine.Definition);
+            Assert.Equal(MobilePlatform.Ios, raw.Platform);
+            Assert.Equal(Harness.SessionFor("ios", 1), raw.Session);
+            Assert.Same(second.Client, raw.Client);
+        }
+
+        // An attempt with no open surface still refuses.
+        using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "no-such-attempt" }))
+        {
+            var none = Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(h.Engine.Definition));
+            Assert.Equal("INVALID_STATE", none.Code);
+            Assert.Contains("no mobile device is open for the calling attempt", none.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Routes_to_the_only_open_surface_when_the_calling_attempt_has_no_own_surface()
+    {
+        var h = Harness.Create();
+
+        await using var first = await h.Boot("ios", workerSlot: 0, attemptId: "shared-1");
+
+        // A serial group's member attempt has its own id, so the only open surface is still the answer.
+        using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "member-1" }))
+        {
+            var raw = MobileTools.UnstableDeviceSession(h.Engine.Definition);
+            Assert.Equal(MobilePlatform.Ios, raw.Platform);
+            Assert.Equal(Harness.SessionFor("ios", 0), raw.Session);
+            Assert.Same(first.Client, raw.Client);
+        }
+    }
+
+    [Fact]
     public async Task Hands_a_custom_tool_the_open_handles_session_and_client()
     {
         var iosHarness = Harness.Create();
