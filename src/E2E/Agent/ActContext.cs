@@ -240,7 +240,12 @@ internal sealed partial class ActContext : StepExecutorContext
         try
         {
             // Model prose and project-tool output are not model input, but they are a log: the redactor that guards the tree guards the file.
-            File.WriteAllText(Path.Combine(artifacts.Dir, name), _scope.Redactor.Redact(_transcript));
+            // App text in the transcript may hold a lone surrogate, which this encoding writes as U+FFFD, as upstream does.
+            File.WriteAllText(
+                Path.Combine(artifacts.Dir, name),
+                _scope.Redactor.Redact(_transcript),
+                new System.Text.UTF8Encoding(false)
+            );
             _scope.Steps.AttachArtifact(artifacts.Sink.Register(Reports.ArtifactKind.Log, name));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

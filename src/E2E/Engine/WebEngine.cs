@@ -3279,7 +3279,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 WebNode?[] taken =
                     json.ValueKind == System.Text.Json.JsonValueKind.Array
-                        ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
+                        ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(
+                            json,
+                            JsonDefaults.ObservationOptions
+                        )!
                         : [];
 
                 if (taken.Any(raw => raw is null))
