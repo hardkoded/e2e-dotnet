@@ -183,8 +183,8 @@ public sealed class AgentToolPackTests
         var h = Harness.Create();
         var tools = MobileTools.Create(h.Engine.Definition);
 
-        var first = await h.Boot("ios", workerSlot: 0, attemptId: "attempt-1");
-        var second = await h.Boot("ios", workerSlot: 1, attemptId: "attempt-2");
+        await using var first = await h.Boot("ios", workerSlot: 0, attemptId: "attempt-1");
+        await using var second = await h.Boot("ios", workerSlot: 1, attemptId: "attempt-2");
 
         // Two surfaces are open, so outside an attempt the tools refuse.
         var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "alert", """{"action":"dismiss"}"""));
@@ -221,7 +221,7 @@ public sealed class AgentToolPackTests
     {
         var h = Harness.Create();
 
-        var first = await h.Boot("ios", workerSlot: 0, attemptId: "shared-1");
+        await using var first = await h.Boot("ios", workerSlot: 0, attemptId: "shared-1");
 
         // A serial group's member attempt has its own id, so the only open surface is still the answer.
         using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "member-1" }))
