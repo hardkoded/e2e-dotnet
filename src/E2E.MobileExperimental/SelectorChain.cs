@@ -339,7 +339,8 @@ internal static partial class SelectorChains
         {
             options |= flag switch
             {
-                'i' => RegexOptions.IgnoreCase,
+                // i and u are folded into the source by FromJavaScript, which knows JavaScript's rules.
+                'i' => RegexOptions.None,
                 'm' => RegexOptions.Multiline,
                 's' => RegexOptions.Singleline,
                 'u' => RegexOptions.None,
