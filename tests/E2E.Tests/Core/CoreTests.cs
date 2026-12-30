@@ -337,6 +337,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal((2, 2, 1, 1), (fake.Starts, fake.Opens, fake.Closes, fake.Disposes));
         await second.CloseAsync();
         Assert.Equal((2, 2), (fake.Closes, fake.Disposes));
+        Assert.Equal(["prepare", "prepare", "prepare.dispose", "prepare.dispose"], fake.Events);
     }
 
     [Fact]

@@ -24,6 +24,20 @@ internal sealed class RuntimeFake
             Version = "1",
             Platform = "fake",
             AppIdentity = (_, _) => "test-app",
+            Prepare = _ =>
+            {
+                Record("prepare");
+                return Task.FromResult(
+                    new EnginePrepareResult<object>
+                    {
+                        Dispose = _ =>
+                        {
+                            Record("prepare.dispose");
+                            return Task.CompletedTask;
+                        },
+                    }
+                );
+            },
             Start = async options =>
             {
                 Interlocked.Increment(ref _starts);
@@ -62,6 +76,28 @@ internal sealed class RuntimeFake
         };
 
     public Engine<object> Engine { get; }
+
+    private readonly List<string> _events = [];
+
+    /// <summary>The prepares and prepare releases, in order. Upstream's <c>events</c>.</summary>
+    public IReadOnlyList<string> Events
+    {
+        get
+        {
+            lock (_events)
+            {
+                return [.. _events];
+            }
+        }
+    }
+
+    private void Record(string name)
+    {
+        lock (_events)
+        {
+            _events.Add(name);
+        }
+    }
 
     /// <summary>Runs as the runtime starts, with the start's token.</summary>
     public Func<CancellationToken, Task>? OnStart { get; init; }
