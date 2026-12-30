@@ -771,6 +771,12 @@ public sealed partial class Agent
     )
     {
         RequireLiveModel(agent, api);
+        _scope.Steps.AttachAgentDetails(
+            new StepAgentDetails
+            {
+                ContextBytes = agent.Context is null ? 0 : ModelAdapter.TokenUpperBound(agent.Context),
+            }
+        );
         for (; ; )
         {
             calls.Made++;

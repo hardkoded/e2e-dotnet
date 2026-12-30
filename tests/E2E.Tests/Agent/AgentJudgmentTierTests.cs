@@ -363,6 +363,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Agent.WaitForAsync("the Late arrival button exists");
             },
             judge: judge,
+            context: Context,
             report: report
         );
 
@@ -375,6 +376,8 @@ public sealed class AgentJudgmentTierTests
         Assert.Equal(1, (int?)judged["metrics"]!["modelCalls"]);
         Assert.Equal(0, (int?)judged["metrics"]!["actionSteps"]);
         Assert.True((int)judged["metrics"]!["observationBytes"]! > 0);
+        // Upstream's project configures this context for every one of its steps.
+        Assert.All(agentSteps, step => Assert.Equal(Context.Length, (int?)step!["metrics"]!["contextBytes"]));
         var model = judged["model"]!;
         Assert.Equal("fake", (string?)model["provider"]);
         Assert.Equal("judge", (string?)model["model"]);
