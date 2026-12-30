@@ -2998,22 +2998,23 @@ internal static class PageScript
               // Playwright also builds an engine in the main world, where this record must not pass for the document's own.
               Object.defineProperty(roots, "receiver", { value: true, enumerable: false, configurable: false, writable: false });
               Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
-              const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+              const { FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+              const bus = {{DocumentScripts.ClosedShadowRootsBridgeTarget}};
               const { apply } = Reflect;
               const { getOwnPropertyDescriptor } = Object;
               const { dispatchEvent, addEventListener } = EventTarget.prototype;
               const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
               // The main world's bridge answers :hooked, after it replayed its roots: the proof this record holds them all.
               Object.defineProperty(roots, "bridged", { value: false, enumerable: false, configurable: false, writable: true });
-              apply(addEventListener, performance, [channel + ":bridged", () => { roots.bridged = true; }]);
-              apply(addEventListener, performance, [channel + ":closed-root", (event) => {
+              apply(addEventListener, bus, [channel + ":bridged", () => { roots.bridged = true; }]);
+              apply(addEventListener, bus, [channel + ":closed-root", (event) => {
                 const root = apply(relatedTargetOf, event, []);
                 if (root instanceof ShadowRoot) {
                   roots.set(root.host, root);
                   roots.count += 1;
                 }
               }]);
-              apply(dispatchEvent, performance, [new Event(channel + ":hooked")]);
+              apply(dispatchEvent, bus, [new Event(channel + ":hooked")]);
             }
           }
         """;
