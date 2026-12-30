@@ -42,6 +42,15 @@ internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineF
     /// <summary>What a core object has where the engine adds no members: every read is <c>UNSUPPORTED_CAPABILITY</c>.</summary>
     public static EngineMembers None(string what) => new(what, null, () => throw new InvalidOperationException());
 
+    /// <summary>Runs the engine's <see cref="EngineSessionHandle.Extend"/> and keeps what it adds here, if anything.</summary>
+    public void Read()
+    {
+        lock (_gate)
+        {
+            _built ??= _extended?.Invoke();
+        }
+    }
+
     /// <summary>The members as <typeparamref name="T"/>, built on first read. <paramref name="api"/> names the call for the error.</summary>
     public T Get<T>(string api)
         where T : class

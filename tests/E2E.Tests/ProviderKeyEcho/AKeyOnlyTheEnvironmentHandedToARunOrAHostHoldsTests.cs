@@ -31,7 +31,7 @@ public sealed class AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests
         try
         {
             await using var launched = await Launch.LaunchAsync(
-                (IEngine)new CoreFakeEngine(),
+                new CoreFakeEngine().Engine,
                 new LaunchOptions
                 {
                     App = new LaunchApp { Url = "http://127.0.0.1:4500" },

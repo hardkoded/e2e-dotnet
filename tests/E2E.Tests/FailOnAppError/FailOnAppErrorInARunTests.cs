@@ -119,7 +119,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 new RunProjectOptions
                 {
                     Tests = Suite,
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = $$"""
                     {
                       "cache": "off",
@@ -176,7 +176,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 new RunProjectOptions
                 {
                     Tests = Suite,
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = """{ "cache": "off", "failOnAppError": true }""",
                     BaseUrl = "https://counter.test",
                 }
@@ -217,7 +217,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                             ExpectedFailure = "planted bug",
                         },
                     ],
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = """{ "cache": "off", "failOnAppError": true }""",
                     BaseUrl = "https://counter.test",
                 }
@@ -254,7 +254,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                             Scopes = [new InMemoryScope([], [], "marked") { Serial = true, FailOnAppError = true }],
                         },
                     ],
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = """{ "cache": "off", "failOnAppError": true }""",
                     BaseUrl = "https://counter.test",
                 }
@@ -283,7 +283,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 new RunProjectOptions
                 {
                     Tests = Suite,
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = $$"""
                     {
                       "cache": "off",
@@ -328,7 +328,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 new RunProjectOptions
                 {
                     Tests = Suite,
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = """{ "cache": "off", "failOnAppError": true }""",
                     BaseUrl = "https://counter.test",
                 }
@@ -356,7 +356,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 new RunProjectOptions
                 {
                     Tests = Suite,
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = """{ "cache": "off", "failOnAppError": true }""",
                     BaseUrl = "https://counter.test",
                 }
@@ -387,7 +387,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 new RunProjectOptions
                 {
                     Tests = Suite,
-                    EngineHandle = new ThrowingEngine().Handle,
+                    EngineDefinition = new ThrowingEngine().Definition,
                     Config = """{ "cache": "off", "failOnAppError": true }""",
                     BaseUrl = "https://counter.test",
                 }

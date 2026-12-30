@@ -96,7 +96,7 @@ public sealed class CancellationSignalTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config.ToJsonString(),
                     Tests = [new InMemoryTest("disposed signal", async session =>
                         {

@@ -401,11 +401,11 @@ internal sealed record InMemoryTargetEngine(
 /// </summary>
 /// <param name="Names">The names of the engine's fixtures, such as <c>gadget</c> (<c>ResolvedEngine.fixtures</c>).</param>
 /// <param name="Isolation">How long the state behind them lives: <see cref="EngineIsolation.Attempt"/> or <see cref="EngineIsolation.Worker"/>.</param>
-/// <param name="Read">Reads the fixtures of the session started last, by name; called right after each session starts.</param>
+/// <param name="Read">Reads the fixtures of the session started last, by name; called right after each session starts, with that attempt's context.</param>
 internal sealed record InMemoryEngineFixtures(
     IReadOnlyList<string> Names,
     string Isolation,
-    Func<IReadOnlyDictionary<string, object?>> Read
+    Func<Context?, IReadOnlyDictionary<string, object?>> Read
 );
 
 /// <summary>What a run ended with. Upstream's <c>RunOutcome</c> (<c>run/runner.ts</c>), with the report of the tests that ran.</summary>
@@ -2627,8 +2627,8 @@ internal static partial class Runner
         /// <summary>The built-in fixtures of the attempt the session just started is: the engine's, read now, and the ones the target alone decides.</summary>
         private BuiltInReader AttemptBuiltIns(BuiltInTarget workerTarget, string reader, E2ESession? session = null)
         {
-            var engine = TargetRuntime?.Fixtures?.Read()
-                ?? options.EngineFixtures?.Read()
+            var engine = TargetRuntime?.Fixtures?.Read(session?.Context.Context)
+                ?? options.EngineFixtures?.Read(session?.Context.Context)
                 ?? new Dictionary<string, object?>();
             var attemptless = BuiltInFixtures.Of(workerTarget, new Dictionary<string, object?>());
             return name =>

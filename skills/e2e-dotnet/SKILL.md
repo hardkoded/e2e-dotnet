@@ -76,7 +76,8 @@ null (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch).
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
-`Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
+`Expect.Of<TSurface>(member)`. `Launch.LaunchAsync` runs `Extend` as it opens a
+context, so one that throws fails the launch. `EngineExtension.Keyboard` builds each screen's
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
 On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
 Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`

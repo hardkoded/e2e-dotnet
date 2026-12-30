@@ -41,7 +41,7 @@ public sealed class RequestFailuresTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config.ToJsonString(),
                     Tests = [new InMemoryTest("request", async session =>
                         {
@@ -141,7 +141,7 @@ public sealed class RequestFailuresTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config.ToJsonString(),
                     Tests = [new InMemoryTest("abort reasons", async session =>
                         {
@@ -198,7 +198,7 @@ public sealed class RequestFailuresTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config.ToJsonString(),
                     Tests = [new InMemoryTest("abort assertions", async session =>
                         {

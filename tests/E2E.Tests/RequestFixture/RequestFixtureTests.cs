@@ -51,7 +51,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config,
                     Tests = tests,
                 }

@@ -25,7 +25,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
     /// </summary>
     private static async Task<IReadOnlyList<SemanticNode>> UnansweredAsync(
         LocatorExpression expression,
-        OperationContext operation
+        EngineCall operation
     )
     {
         try
@@ -42,7 +42,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
 
     /// <summary>Upstream's fake engine <c>fixtures: true, isolation: 'worker'</c>.</summary>
     private static InMemoryEngineFixtures WorkerFixtures(CoreFakeEngine fake) =>
-        new(["gadget"], EngineIsolation.Worker, () => new Dictionary<string, object?> { ["gadget"] = fake.Gadget });
+        new(["gadget"], EngineIsolation.Worker, CoreFakeEngine.Fixtures);
 
     private static CoreFakeEngine HungEngine() => new(locate: true) { OnLocate = UnansweredAsync };
 
@@ -83,7 +83,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
+                    EngineDefinition = fake.Engine,
                     Tests = tests,
                     Config = """{ "retries": 0 }""",
                 }
@@ -142,7 +142,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
+                    EngineDefinition = fake.Engine,
                     EngineFixtures = WorkerFixtures(fake),
                     Tests = [new("never runs", _ => Task.CompletedTask) { Scopes = [scope] }],
                     Config = """{ "timeout": 300, "retries": 0 }""",
@@ -182,7 +182,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
+                    EngineDefinition = fake.Engine,
                     Tests = [new("passes, then waits in afterEach", current =>
                         {
                             session = current;

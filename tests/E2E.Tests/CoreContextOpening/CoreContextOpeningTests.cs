@@ -58,14 +58,14 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
 
     private async Task<Context> Host(CoreFakeEngine engine, LaunchOptions? options = null)
     {
-        var opened = await Launch.LaunchAsync(engine, Options(options) with { Cwd = _dir });
+        var opened = await Launch.LaunchAsync(engine.Engine, Options(options) with { Cwd = _dir });
         _launched.Add(opened);
         return opened;
     }
 
     private PreparedEngine Prepare(CoreFakeEngine engine, Dictionary<string, string?>? secrets = null) =>
         Launch.Prepare(
-            (IEngine)engine,
+            engine.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -79,7 +79,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
     private async Task<Blob> SavedStorage()
     {
         var saving = await Launch.LaunchAsync(
-            new CoreFakeEngine(Echoing(), state: true),
+            new CoreFakeEngine(Echoing(), state: true).Engine,
             Options() with
             {
                 Cwd = _dir,
@@ -157,7 +157,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
 
         var error = await Failure(
             Launch.LaunchAsync(
-                fake,
+                fake.Engine,
                 Options() with
                 {
                     Cwd = _dir,
@@ -198,7 +198,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
 
         var first = await Failure(
             Launch.LaunchAsync(
-                Failing(0),
+                Failing(0).Engine,
                 Options() with
                 {
                     Cwd = _dir,
@@ -261,7 +261,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         Sanitized(
             await Failure(
                 Launch.LaunchAsync(
-                    first,
+                    first.Engine,
                     Options() with
                     {
                         Cwd = _dir,
@@ -553,7 +553,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         using var controller = new CancellationTokenSource();
         var fake = new CoreFakeEngine { OnFixturesAt = _ => controller.Cancel() };
         var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Launch.LaunchAsync(fake, Options() with { Cwd = _dir, App = FakeApp, Signal = controller.Token })
+            Launch.LaunchAsync(fake.Engine, Options() with { Cwd = _dir, App = FakeApp, Signal = controller.Token })
         );
         Assert.Equal("CANCELLED", failure.Code);
         Assert.Equal((1, 1, 1), (fake.Starts, fake.Disposes, fake.WorkerDisposes));
@@ -572,7 +572,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         {
             var fresh = new CoreFakeEngine(state: true);
             var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-                Launch.LaunchAsync(fresh, Options() with { Cwd = _dir, App = FakeApp, Storage = storage })
+                Launch.LaunchAsync(fresh.Engine, Options() with { Cwd = _dir, App = FakeApp, Storage = storage })
             );
             Assert.Equal(code, refused.Code);
             Assert.Empty(fresh.Events);

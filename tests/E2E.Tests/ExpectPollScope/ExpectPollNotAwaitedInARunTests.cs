@@ -43,19 +43,17 @@ public sealed class NotAwaitedRun : IAsyncLifetime
             {
                 Config = $$"""{"output":"{{output}}"}""",
                 CacheDir = Path.Combine(_output, "cache"),
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new CoreFakeEngine(state: true)
+                EngineDefinition = new CoreFakeEngine(state: true)
+                {
+                    OnCaptureTask = () => Task.Delay(150),
+                    OnNavigate = url =>
                     {
-                        OnCaptureTask = () => Task.Delay(150),
-                        OnNavigate = url =>
-                        {
-                            _navigations.Enqueue(url);
-                            return null;
-                        },
-                        // Upstream's fake answers on a later turn of the event loop, so a call not awaited is still running when its body returns.
-                        OnNavigateTask = _ => Task.Delay(20),
-                    }
-                ),
+                        _navigations.Enqueue(url);
+                        return null;
+                    },
+                    // Upstream's fake answers on a later turn of the event loop, so a call not awaited is still running when its body returns.
+                    OnNavigateTask = _ => Task.Delay(20),
+                }.Engine,
                 Tests =
                 [
                     .. BodySuite(),

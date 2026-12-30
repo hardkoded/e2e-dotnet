@@ -39,7 +39,7 @@ public sealed class RequestFetchOptionsTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config,
                     Tests = tests,
                 }

@@ -337,7 +337,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Tests = [new InMemoryTest("passes", _ => Task.CompletedTask)],
                     Services = new Dictionary<string, Service>
                     {
@@ -1487,7 +1487,7 @@ public sealed class ServicesTests
                     """,
                     Tests = new InMemoryTests(RunProject.SuiteFile, [new("passes", _ => Task.CompletedTask)]),
                     Env = new Dictionary<string, string?> { ["CI"] = "" },
-                    Engine = new CoreFakeEngine(),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Services = new Dictionary<string, Service> { ["frontend"] = server },
                 }
             );
@@ -2165,7 +2165,7 @@ public sealed class ServicesTests
         await RunWithEngine(
             engine: null,
             new Dictionary<string, Service> { ["app"] = Define.DefineService(_ => App()) },
-            handle: new CoreFakeEngine { OnPrepare = _ => events.Add("prepared") }
+            handle: new CoreFakeEngine { OnPrepare = _ => events.Add("prepared") }.Engine
         );
 
         Assert.Equal(["released", "prepared"], events);
@@ -2240,7 +2240,7 @@ public sealed class ServicesTests
         IReadOnlyDictionary<string, Service> services,
         string? config = null,
         CancellationToken interrupt = default,
-        IEngine? handle = null
+        IEngineDefinition? handle = null
     )
     {
         var project = RunProject.CreateProject();
@@ -2250,7 +2250,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = handle,
+                    EngineDefinition = handle,
                     DeclaredEngines = engine is null
                         ? null
                         : new Dictionary<string, Engine<object>> { ["web"] = engine },

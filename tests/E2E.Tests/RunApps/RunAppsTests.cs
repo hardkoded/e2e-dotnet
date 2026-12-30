@@ -175,7 +175,7 @@ public sealed class RunAppsTests
                 """,
                 Tests = new InMemoryTests(RunProject.SuiteFile, [new("passes", _ => Task.CompletedTask)]),
                 Env = new Dictionary<string, string?> { ["CI"] = "", ["SEED_USER"] = "ada" },
-                Engine = new CoreFakeEngine(),
+                EngineDefinition = new CoreFakeEngine().Engine,
                 Services = new Dictionary<string, Service> { ["seed"] = seed },
             }
         );
