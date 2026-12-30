@@ -880,7 +880,8 @@ public sealed class DeterministicActionsTests : EngineInputTestBase
     {
         var h = NewAuto(new HarnessOptions { Transition = 300 });
         await OpenHandle(h);
-        using var controller = CancelAfter(h, 20);
+        using var controller = new CancellationTokenSource();
+        using var cancel = CancelAfter(h, 20, controller);
         var pending = PerformAt(h, 10, 20, new PointerAction.Tap(), Harness.TestCall(controller.Token));
         var error = await Assert.ThrowsAnyAsync<EngineException>(() => pending);
         Assert.Equal("CANCELLED", error.Code);
@@ -1007,7 +1008,8 @@ public sealed class DeterministicActionsTests : EngineInputTestBase
         var h = NewAuto(new HarnessOptions { Transition = 160 });
         await OpenHandle(h);
         var screen = await RootOf(h);
-        using var controller = CancelAfter(h, 10);
+        using var controller = new CancellationTokenSource();
+        using var cancel = CancelAfter(h, 10, controller);
         var pending = Perform(h, screen, Swipe(), Harness.TestCall(controller.Token, timeoutMs: 20));
         var error = await Assert.ThrowsAnyAsync<EngineException>(() => pending);
         Assert.Equal("CANCELLED", error.Code);
