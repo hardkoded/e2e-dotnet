@@ -111,6 +111,9 @@ JSON object per line in `attempt-<n>/logs/default.jsonl`, and
 links them, and the report lists each as a `log` artifact. Add `.e2e/results/`
 to `.gitignore`.
 
+A retry is its own attempt: a flaky test reads `Passed after N failed attempts` with the last failure, or, when it failed none of its own attempts, `Its serial group passed on a retry; this test failed in none of its own attempts.`
+A serial member that passed or skipped (not from a hook failure) does not show the error of the serial group attempt it belongs to.
+
 Full reference: docs/features/debugging.md.
 
 ## For scripts: report.json
@@ -252,6 +255,8 @@ Full reference: docs/features/debugging.md.
 - An agent judgment asserts exact phrasing: judge the fact, and add an
   `Expect.That` beside it.
 - Load timing: `[Retry]` masks it; a visible browser shows it.
+
+A flaky test that failed none of its own attempts reads `Its serial group passed on a retry; this test failed in none of its own attempts.` on its trace page; a serial member that passed or skipped (not from a hook failure) does not show the error of the serial group attempt it belongs to.
 
 ## Is it the app?
 

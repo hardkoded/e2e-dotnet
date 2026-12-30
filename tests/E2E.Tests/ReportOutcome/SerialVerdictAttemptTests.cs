@@ -120,4 +120,42 @@ public sealed class SerialVerdictAttemptTests
         Assert.Same(launchError, result.Final.Error);
         Assert.Equal(2, result.Attempts.Count);
     }
+
+    [Theory]
+    [InlineData(Reports.SkipCause.SerialPredecessorFailed, "\"signs in\" failed in this group attempt")]
+    [InlineData(Reports.SkipCause.Explicit, "first attempt only")]
+    public void Does_not_count_a_skip_as_a_failure_when_a_sibling_triggers_a_retry(
+        Reports.SkipCause cause,
+        string reason
+    )
+    {
+        var loginFailed = new Reports.ReportError
+        {
+            Category = Reports.ErrorCategory.Test,
+            Code = "ASSERTION_FAILED",
+            Message = "login failed",
+        };
+        var skipped = SerialAttempt(0, Reports.AttemptStatus.Failed, 0);
+        skipped = skipped with
+        {
+            Error = loginFailed,
+            Members =
+            [
+                skipped.Members[0] with
+                {
+                    Status = Reports.AttemptStatus.Skipped,
+                    Skip = new Reports.SkipInfo { Cause = cause, Reason = reason },
+                },
+            ],
+        };
+
+        var result = SerialOutcome(
+            [skipped, SerialAttempt(1, Reports.AttemptStatus.Passed, 40)],
+            Reports.ResultStatus.Flaky
+        );
+
+        Assert.Equal(0, result.FailedAttempts);
+        Assert.Null(result.LastFailed);
+        Assert.Null(result.Attempts[0].Error);
+    }
 }
