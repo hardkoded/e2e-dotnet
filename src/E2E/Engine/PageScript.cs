@@ -577,18 +577,6 @@ internal static class PageScript
         }
         """;
 
-    // Where a wheel reaches an element in a top-level document, and the box it read when it was not blocked (upstream's wheelAim).
-    public const string WheelAim = """
-        (element) => {
-          if (window !== window.top || element.getClientRects().length === 0) return { aim: "blocked" };
-          const rect = element.getBoundingClientRect();
-          const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-          if (element.matches(":hover")) return { aim: "pointer", box };
-          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-          return hit !== null && element.contains(hit) ? { aim: "centre", box } : { aim: "blocked" };
-        }
-        """;
-
     /// <summary>
     /// Runs in the page and returns the client size along the swipe axis of the container a wheel event at <c>at</c> will scroll, and the part
     /// of that container's box the viewport shows. Walks up from the hit element to the nearest overflowing ancestor that scrolls on that
@@ -1447,6 +1435,41 @@ internal static class PageScript
             }
             return { ok: true, point: centre, box: firstContentArea(element) };
           };
+          // Upstream's scrollsAlong and wheelAim (node-ops.ts): a point of the element's box a wheel reaches. Only an element that itself
+          // scrolls along the swipe's axis, and whose aim is covered by a scroll container inside it, needs them.
+          const scrollsAlong = (at, vertical) => {
+            const range = vertical ? at.scrollHeight - at.clientHeight : at.scrollWidth - at.clientWidth;
+            if (range < 1) return false;
+            const style = view.getComputedStyle(at);
+            return /auto|scroll|overlay/.test(vertical ? style.overflowY : style.overflowX);
+          };
+          const wheelAim = (aimed, box, vertical) => {
+            if (element === doc.scrollingElement || !scrollsAlong(element, vertical)) return aimed;
+            const reaches = (x, y) => {
+              if (!hitTestFor(element, x, y).ok) return false;
+              for (let at = deepAt(x, y); at !== null && at !== element; at = parentOf(at)) {
+                if (scrollsAlong(at, vertical)) return false;
+              }
+              return true;
+            };
+            if (reaches(aimed.point.x, aimed.point.y)) return aimed;
+            const left = Math.max(0, box.x);
+            const top = Math.max(0, box.y);
+            const right = Math.min(viewWidth(), box.x + box.width);
+            const bottom = Math.min(viewHeight(), box.y + box.height);
+            const along = (low, high) => {
+              const span = high - low;
+              const inset = Math.min(2, span / 2);
+              return [...[0.5, 0.25, 0.75, 0.05, 0.95].map((share) => low + span * share), low + inset, high - 1 - inset].map(Math.floor);
+            };
+            const offCentre = (x, y) => Math.hypot((x - (left + right) / 2) / (right - left), (y - (top + bottom) / 2) / (bottom - top));
+            const candidates = along(left, right).flatMap((x) => along(top, bottom).map((y) => ({ x, y })))
+              .sort((a, b) => offCentre(a.x, a.y) - offCentre(b.x, b.y));
+            for (const point of candidates) {
+              if (reaches(point.x, point.y)) return { ...aimed, point };
+            }
+            return aimed;
+          };
 
           const pressGuards = () => {
             const key = Symbol.for("e2e.pressGuards");
@@ -1559,6 +1582,20 @@ internal static class PageScript
               right: Math.min(viewWidth(), args.right),
               bottom: Math.min(viewHeight(), args.bottom),
             });
+          }
+          if (op === "swipeBox") {
+            const ready = checkEnabled(false);
+            if (!ready.ok) return ready;
+            if (args.align) scrollIntoView(args.align);
+            else scrollIntoViewIfNeeded();
+            const box = firstContentArea(element);
+            if (box !== null) {
+              const aimed = aim(box);
+              return aimed.ok ? wheelAim(aimed, box, args.vertical === true) : aimed;
+            }
+            return view.getComputedStyle(element).display === "contents"
+              ? { ok: false, reason: "it has no box on screen to swipe", final: true }
+              : { ok: false, reason: "it has no box on screen to swipe" };
           }
           if (op === "swipeArea") {
             const ready = checkEnabled(false);
@@ -2998,22 +3035,23 @@ internal static class PageScript
               // Playwright also builds an engine in the main world, where this record must not pass for the document's own.
               Object.defineProperty(roots, "receiver", { value: true, enumerable: false, configurable: false, writable: false });
               Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
-              const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+              const { FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+              const bus = {{DocumentScripts.ClosedShadowRootsBridgeTarget}};
               const { apply } = Reflect;
               const { getOwnPropertyDescriptor } = Object;
               const { dispatchEvent, addEventListener } = EventTarget.prototype;
               const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
               // The main world's bridge answers :hooked, after it replayed its roots: the proof this record holds them all.
               Object.defineProperty(roots, "bridged", { value: false, enumerable: false, configurable: false, writable: true });
-              apply(addEventListener, performance, [channel + ":bridged", () => { roots.bridged = true; }]);
-              apply(addEventListener, performance, [channel + ":closed-root", (event) => {
+              apply(addEventListener, bus, [channel + ":bridged", () => { roots.bridged = true; }]);
+              apply(addEventListener, bus, [channel + ":closed-root", (event) => {
                 const root = apply(relatedTargetOf, event, []);
                 if (root instanceof ShadowRoot) {
                   roots.set(root.host, root);
                   roots.count += 1;
                 }
               }]);
-              apply(dispatchEvent, performance, [new Event(channel + ":hooked")]);
+              apply(dispatchEvent, bus, [new Event(channel + ":hooked")]);
             }
           }
         """;

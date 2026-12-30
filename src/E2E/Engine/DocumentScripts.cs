@@ -66,9 +66,16 @@ internal static class DocumentScripts
     public static readonly string ClosedShadowRootsBridgeKey = "e2e.closedRootsBridge:" + Guid.NewGuid();
 
     /// <summary>
+    /// The object both worlds dispatch the closed-root bridge's events on. <c>document.open()</c> drops the listeners on the window,
+    /// the document, and, in WebKit, <c>performance</c>, so the bridge uses <c>visualViewport</c>, which keeps them in every engine.
+    /// <c>performance</c> stands in where there is no viewport object. .NET-only.
+    /// </summary>
+    internal const string ClosedShadowRootsBridgeTarget = "(globalThis.visualViewport ?? globalThis.performance)";
+
+    /// <summary>
     /// Init script that passes each closed shadow root the page attaches to Playwright's utility world (where the selector engines
-    /// run), through an event on <c>performance</c> whose <c>relatedTarget</c> is the root. The channel is unguessable so no page
-    /// listens in. The hook keeps a weak reference to each root and replays them all whenever a utility world dispatches
+    /// run), through an event on <see cref="ClosedShadowRootsBridgeTarget"/> whose <c>relatedTarget</c> is the root. The channel is
+    /// unguessable so no page listens in. The hook keeps a weak reference to each root and replays them all whenever a utility world dispatches
     /// <c>:hooked</c>, so a world made after a root was attached, as by a reconnect, gets it too. Upstream's isolated-world hook
     /// (<c>ISOLATED_READER_SCRIPTS</c>) passes its closed roots the same way. .NET-only.
     /// </summary>
@@ -77,7 +84,8 @@ internal static class DocumentScripts
           const bridgeKey = Symbol.for("{{ClosedShadowRootsBridgeKey}}");
           if (bridgeKey in globalThis) return;
           Object.defineProperty(globalThis, bridgeKey, { value: true, enumerable: false, configurable: false, writable: false });
-          const { performance, FocusEvent, Event, EventTarget, ShadowRoot, Reflect, WeakRef } = globalThis;
+          const { FocusEvent, Event, EventTarget, ShadowRoot, Reflect, WeakRef } = globalThis;
+          const bus = {{ClosedShadowRootsBridgeTarget}};
           const { apply } = Reflect;
           const { getOwnPropertyDescriptor } = Object;
           const { dispatchEvent, addEventListener } = EventTarget.prototype;
@@ -87,7 +95,7 @@ internal static class DocumentScripts
           let last;
           const tell = (node) => {
             const event = new FocusEvent(channel + ":closed-root", { __proto__: null, relatedTarget: node });
-            try { apply(dispatchEvent, performance, [event]); } catch {}
+            try { apply(dispatchEvent, bus, [event]); } catch {}
           };
           const replay = () => {
             let previous;
@@ -102,7 +110,7 @@ internal static class DocumentScripts
               else previous.next = entry.next;
               if (last === entry) last = previous;
             }
-            apply(dispatchEvent, performance, [new Event(channel + ":bridged")]);
+            apply(dispatchEvent, bus, [new Event(channel + ":bridged")]);
           };
           const announce = (root) => {
             const entry = { __proto__: null, ref: new WeakRef(root), next: undefined };
@@ -111,7 +119,7 @@ internal static class DocumentScripts
             last = entry;
             tell(root);
           };
-          apply(addEventListener, performance, [channel + ":hooked", replay]);
+          apply(addEventListener, bus, [channel + ":hooked", replay]);
           const attachShadow = Element.prototype.attachShadow;
           Element.prototype.attachShadow = function (init) {
             const root = apply(attachShadow, this, arguments);
@@ -352,6 +360,7 @@ internal static class DocumentScripts
               const { addEventListener, dispatchEvent } = EventTarget.prototype;
               const { preventDefault } = Event.prototype;
               const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, 'relatedTarget').get;
+              const bridge = {{ClosedShadowRootsBridgeTarget}};
               const htmlProto = HTMLElement.prototype;
               const onclickOf = getOwnPropertyDescriptor(htmlProto, 'onclick').get;
               const heard = (kind, relatedTarget) =>
@@ -385,7 +394,7 @@ internal static class DocumentScripts
               // Tells a utility-world bridge receiver (a content-script engine built before the receiver) about a closed root.
               const tellBridge = (root) => {
                 try {
-                  apply(dispatchEvent, performance, [new FocusEvent(bridgeChannel + ':closed-root', { __proto__: null, relatedTarget: root })]);
+                  apply(dispatchEvent, bridge, [new FocusEvent(bridgeChannel + ':closed-root', { __proto__: null, relatedTarget: root })]);
                 } catch {}
               };
               apply(addEventListener, performance, [channel + ':hooked', (event) => {
@@ -407,7 +416,7 @@ internal static class DocumentScripts
                 }
                 announce(':ready');
               }]);
-              apply(addEventListener, performance, [bridgeChannel + ':hooked', (event) => {
+              apply(addEventListener, bridge, [bridgeChannel + ':hooked', (event) => {
                 apply(preventDefault, event, []);
                 for (let i = 0; i < remembered.length; ) {
                   const root = remembered[i].deref();

@@ -175,10 +175,9 @@ public sealed class WebEngineLifecycleTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
                 BaseUrl = site.Url,
+                HookApp = HookApps.At(site.Url),
                 TestTitle = "web engine lifecycle",
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
@@ -186,7 +185,7 @@ public sealed class WebEngineLifecycleTests
         await WebEngineTests.RunAsync(session, async () =>
         {
             await session.App.OpenAsync();
-            var browser = WebEngineAdapter.SurfaceOf(session.Engine)!.Context().Browser!;
+            var browser = WebEngineAdapter.SurfaceOf(session.WebSession())!.Context().Browser!;
             var cdp = await browser.NewBrowserCDPSessionAsync();
             var info = await cdp.SendAsync("SystemInfo.getProcessInfo");
             var pid = info!
@@ -206,7 +205,7 @@ public sealed class WebEngineLifecycleTests
 
             await session.App.OpenAsync();
             Assert.Equal(1, await session.Screen.GetByRole("heading").CountAsync());
-            Assert.Single(WebEngineAdapter.SurfaceOf(session.Engine)!.Context().Pages);
+            Assert.Single(WebEngineAdapter.SurfaceOf(session.WebSession())!.Context().Pages);
         });
     }
 
@@ -748,10 +747,11 @@ public sealed class WebEngineLifecycleTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" })
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" })
                 ),
                 BaseUrl = site.Url,
+                HookApp = HookApps.At(site.Url),
                 TestTitle = "web engine lifecycle > test id",
                 AssertionTimeout = TimeSpan.FromSeconds(5),
                 ActionTimeout = TimeSpan.FromSeconds(10),

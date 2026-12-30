@@ -67,11 +67,13 @@ internal static class Probe
             }
             catch (DriverFailureException failure)
             {
-                checks.Add(FromFailure("Device", failure.Failure));
+                checks.Add(FromFailure("Device", failure.Failure) with { OnDevice = true });
                 return checks;
             }
 
-            DeviceChecks(device, call, checks);
+            var found = new List<DoctorCheck>();
+            DeviceChecks(device, call, found);
+            checks.AddRange(found.Select(check => check with { OnDevice = true }));
         }
 
         return checks;

@@ -127,6 +127,32 @@ public sealed class OptionalClassFixtureTargetFixture(CountedClassFixture? share
     public void Uses_the_fixtures_target() { }
 }
 
+/// <summary>A fixture whose target only the class fixture knows, so planning cannot ask it; <c>[Targets]</c> declares it.</summary>
+[Targets("other")]
+public sealed class DeclaredTargetFixture(CountedClassFixture shared) : E2ETest, IClassFixture<CountedClassFixture>
+{
+    protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
+
+    protected override string TargetName => shared.Target;
+
+    [Fact(Explicit = true)]
+    public void Uses_the_fixtures_target() { }
+}
+
+/// <summary>A fixture that answers planning with a target its <c>[Targets]</c> leaves out.</summary>
+[Targets("other")]
+public sealed class DeclaredTargetEstimateFixture(CountedClassFixture shared)
+    : E2ETest,
+        IClassFixture<CountedClassFixture>
+{
+    protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
+
+    protected override string TargetName => shared?.Target ?? "web";
+
+    [Fact(Explicit = true)]
+    public void Uses_the_fixtures_target() { }
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out.
@@ -180,6 +206,29 @@ public sealed class RunSelectionTests
             CancellationToken.None
         );
         Assert.Equal(["web", "other"], selection.Pairs!.Select(pair => pair.Target.Name));
+    }
+
+    [Theory]
+    [InlineData(typeof(DeclaredTargetFixture))]
+    [InlineData(typeof(DeclaredTargetEstimateFixture))]
+    public async Task Plans_a_test_whose_target_is_unsure_on_the_target_its_Targets_attribute_names(Type fixture)
+    {
+        var discovered = E2E.XUnit.V3.RunSelection.Discover([fixture], fixture.Assembly, includeExplicit: true);
+
+        var placed = Assert.Single(await E2EFixture.PlaceAsync(discovered, PlannedSerialFixture.TwoTargets));
+
+        Assert.Equal("other", placed.Target?.Name);
+        Assert.Null(placed.OffTarget);
+        var selection = await HostTestFilters.ExcludeAsync(
+            PlannedSerialFixture.TwoTargets,
+            [],
+            null,
+            [placed],
+            _ => { },
+            CancellationToken.None
+        );
+        var run = Assert.Single(selection.Pairs!, pair => pair.Disposition == Disposition.Run);
+        Assert.Equal("other", run.Target.Name);
     }
 
     [Fact]
@@ -236,7 +285,11 @@ public sealed class RunSelectionTests
     {
         try
         {
-            E2E.XUnit.V3.RunSelection.SkipIfLeftOut(fixture, method, () => "web");
+            if (E2E.XUnit.V3.RunSelection.ReasonFor(fixture, method, () => "web") is { } reason)
+            {
+                E2E.XUnit.V3.RunSelection.SkipWith(reason);
+            }
+
             return null;
         }
         catch (InvalidOperationException ex)

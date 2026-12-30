@@ -21,6 +21,13 @@ internal static class JsonDefaults
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>Options that read an observation nested past the default depth, bounded at <see cref="ObservationDepth"/>.</summary>
-    public static readonly JsonSerializerOptions ObservationOptions = new(Options) { MaxDepth = ObservationDepth };
+    /// <summary>
+    /// Options that read what a page answered: nested past the default depth, bounded at <see cref="ObservationDepth"/>, with
+    /// strings that may hold a lone surrogate.
+    /// </summary>
+    public static readonly JsonSerializerOptions ObservationOptions = new(Options)
+    {
+        MaxDepth = ObservationDepth,
+        Converters = { new LoneSurrogateStringConverter() },
+    };
 }

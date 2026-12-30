@@ -173,7 +173,7 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
         // The engine listens from the world its scripts run in (an isolated one on Chromium), so the listeners are counted there and
         // published on the document, which the page's own world reads too.
         await PageWorld.PageRunAsync(
-            WebEngineAdapter.SurfaceOf(session.Engine)!.Page(),
+            WebEngineAdapter.SurfaceOf(session.WebSession())!.Page(),
             """
             () => {
               const active = new Set();

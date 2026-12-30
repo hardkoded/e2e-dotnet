@@ -45,11 +45,27 @@ jobs:
           dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName!~Core.IosSim"
           --blame-hang-timeout 10m --logger "console;verbosity=normal"
 
+      # The first boot of a runner's simulator migrates its data for minutes. A test that waits for it runs out of time, and
+      # one that drives it right after finds services, such as the clipboard, that do not answer yet. `bootstatus -b` boots
+      # the device and waits until it is done, as upstream's mobile.yml does before its iOS suites.
+      - name: Boot a simulator
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | jq -er '
+            [.devices | to_entries
+              | map(select(.key | contains("SimRuntime.iOS-")))
+              | sort_by(.key | [scan("[0-9]+") | tonumber]) | reverse[]
+              | .value[] | select(.name | startswith("iPhone"))]
+            | first.udid')
+          xcrun simctl bootstatus "$udid" -b
+
       # Apart from the others: the boot of a simulator takes several times as long beside them.
       - name: Test the iOS simulator backend
         if: ${{ !cancelled() }}
         env:
-          # Also the test that boots a simulator, which a developer's own Mac is spared.
+          # Also the tests that change a simulator, which a developer's own Mac is spared.
           E2E_IOS_SIMULATOR_TESTS: "1"
         run: >-
           dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName~Core.IosSim"

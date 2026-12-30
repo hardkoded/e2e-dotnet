@@ -21,7 +21,7 @@ public sealed class PlaywrightSurfaceGuardTests
             using var controller = new CancellationTokenSource();
             await controller.CancelAsync();
             var failure = await Assert.ThrowsAsync<EngineException>(() =>
-                WebEngineAdapter.Guard(session.Engine, "step", controller.Token, () => Task.FromResult(1))
+                WebEngineAdapter.Guard(session.WebSession(), "step", controller.Token, () => Task.FromResult(1))
             );
             Assert.Equal("CANCELLED", failure.Code);
             Assert.False(failure.Retryable);
@@ -34,7 +34,7 @@ public sealed class PlaywrightSurfaceGuardTests
         await WithSurfaceAsync(async session =>
         {
             using var controller = new CancellationTokenSource();
-            var pending = WebEngineAdapter.Guard(session.Engine, "step", controller.Token, () =>
+            var pending = WebEngineAdapter.Guard(session.WebSession(), "step", controller.Token, () =>
                 new TaskCompletionSource<int>().Task
             );
             await controller.CancelAsync();
@@ -52,7 +52,7 @@ public sealed class PlaywrightSurfaceGuardTests
             using var controller = new CancellationTokenSource();
             var undone = false;
             var started = new TaskCompletionSource();
-            var pending = WebEngineAdapter.Guard<int>(session.Engine, "step", controller.Token, async () =>
+            var pending = WebEngineAdapter.Guard<int>(session.WebSession(), "step", controller.Token, async () =>
             {
                 started.SetResult();
                 try

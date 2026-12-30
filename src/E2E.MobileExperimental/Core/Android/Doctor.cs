@@ -139,27 +139,32 @@ internal static class Doctor
 
         var found = devices.FirstOrDefault(device => device.Serial == serial);
         checks.Add(
-            found switch
+            (
+                found switch
+                {
+                    null when avds.Any(avd => avd.Name == serial) => Check(
+                        "android device",
+                        DoctorStatus.Pass,
+                        $"{serial} is a virtual device that is not running",
+                        "boot it first"
+                    ),
+                    null => Check(
+                        "android device",
+                        DoctorStatus.Fail,
+                        $"{serial} is not connected",
+                        "list the connected devices with `adb devices`"
+                    ),
+                    _ when !found.IsReady() => Check(
+                        "android device",
+                        DoctorStatus.Fail,
+                        $"{serial} is {found.State}",
+                        "unlock the device and accept its debugging prompt, or reconnect it"
+                    ),
+                    _ => Answering(server, serial, call),
+                }
+            ) with
             {
-                null when avds.Any(avd => avd.Name == serial) => Check(
-                    "android device",
-                    DoctorStatus.Pass,
-                    $"{serial} is a virtual device that is not running",
-                    "boot it first"
-                ),
-                null => Check(
-                    "android device",
-                    DoctorStatus.Fail,
-                    $"{serial} is not connected",
-                    "list the connected devices with `adb devices`"
-                ),
-                _ when !found.IsReady() => Check(
-                    "android device",
-                    DoctorStatus.Fail,
-                    $"{serial} is {found.State}",
-                    "unlock the device and accept its debugging prompt, or reconnect it"
-                ),
-                _ => Answering(server, serial, call),
+                OnDevice = true,
             }
         );
         return checks;

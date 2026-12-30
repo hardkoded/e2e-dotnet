@@ -757,14 +757,10 @@ public sealed class ContextAppsAndSettingsTests : HarnessTestBase
         Assert.Equal(["openSession"], free.Fake.Methods());
     }
 
-    /// <summary>
-    /// Partial: upstream also runs one command through the <c>tv_remote</c> tool (<c>remoteTool(h, 'home')</c>);
-    /// tools from <c>tools.ts</c> are deferred to #4831. <c>context.pressRemote</c> still covers the same driver command.
-    /// </summary>
     [Theory]
     [InlineData(Platform.Ios, "73329AAC-8EB6-4AAD-B33C-8A8E911CD2A6")]
     [InlineData(Platform.Android, "emulator-5556")]
-    public async Task Partial_Sends_one_driver_command_per_method_to_the_selected_platform_device_before_the_app_opens_and_after_it_closes_without_opening_it(
+    public async Task Sends_one_driver_command_per_method_to_the_selected_platform_device_before_the_app_opens_and_after_it_closes_without_opening_it(
         Platform platform,
         string device
     )
@@ -833,6 +829,9 @@ public sealed class ContextAppsAndSettingsTests : HarnessTestBase
             new DeviceCommand("readClipboard", null, "pasted", async () => await selected.ClipboardAsync()),
             Command("writeClipboard", "\"x\"", () => selected.SetClipboardAsync("x")),
             Command("pressRemote", "\"home\"", () => selected.PressRemoteAsync(RemoteKey.Home)),
+            new DeviceCommand("pressRemote", "\"home\"", "Pressed home on the remote.", async () =>
+                await EngineHelpers.RemoteTool(h, "home")
+            ),
             Command("pressButton", "\"volume-up\"", () => selected.PressButtonAsync(HardwareButton.VolumeUp)),
         };
         if (platform == Platform.Ios)

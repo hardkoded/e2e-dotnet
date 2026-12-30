@@ -320,7 +320,8 @@ internal static class HostTestFilters
                 ? null
                 : new RerunCollection(
                     new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal),
-                    new HashSet<string>(StringComparer.Ordinal)
+                    new HashSet<string>(StringComparer.Ordinal),
+                    new HashSet<string>(config.Targets.Select(target => target.Name), StringComparer.Ordinal)
                 ),
             rerunDir,
             relevance,
@@ -531,7 +532,8 @@ internal static class HostTestFilters
     ) =>
         new()
         {
-            // The id its executed row gets (class as the file, method as the title, target), so a fold finds both as one test.
+            // The id the in-memory host's executed row gets (class as the file, method as the title, target). A framework run's report
+            // renames it (AsItsSessionNamesIt).
             Id = AttemptReport.ResultId(
                 test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)],
                 test.Title,
@@ -575,6 +577,11 @@ internal static class HostTestFilters
 
         try
         {
+            var redactor = Redactor.For(config.AllSecrets);
+            selection = selection with
+            {
+                Results = [.. selection.Results.Select(result => AsItsSessionNamesIt(result, redactor.Redact))],
+            };
             ReportTarget Describe(TargetConfig declared) =>
                 new(
                     declared.Name,
@@ -603,6 +610,62 @@ internal static class HostTestFilters
                 "[e2e] could not write " + ReportFile.FileName + " for the tests the filters left out: " + ex.Message
             );
         }
+    }
+
+    /// <summary>
+    /// Gives the left-out result of the test <paramref name="method"/> of the class <paramref name="file"/> on <paramref name="target"/> the id and title
+    /// path of an executed row, from <paramref name="title"/>, the instance's cache title (.NET-only: only the instance knows its fixture arguments, its
+    /// theory row and an overridden <c>CacheTitle</c>). A theory left out gets a row for each case that skips, as upstream has one for each test.
+    /// The report is a courtesy: a failure is one line on stderr.
+    /// </summary>
+    public static async Task TitleLeftOutAsync(
+        E2EConfig config,
+        string file,
+        string method,
+        string title,
+        string target,
+        string? resultsRoot,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        try
+        {
+            await ReportFile
+                .TitleLeftOutAsync(
+                    resultsRoot ?? OutputLayout.Of(config.Output).Results,
+                    Ids.TestId(file, [method]),
+                    target,
+                    AttemptReport.ResultId(file, DefaultCacheTitle(file, method), target),
+                    AttemptReport.ResultId(file, title, target),
+                    Redactor.For(config.AllSecrets).Redact(title),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            E2E.OutputCapture.Error.WriteLine(
+                "[e2e] could not write " + ReportFile.FileName + " for the tests the filters left out: " + ex.Message
+            );
+        }
+    }
+
+    // The adapters' default CacheTitle of a test that takes no arguments, in a class built with none.
+    private static string DefaultCacheTitle(string file, string method) => file + "." + method;
+
+    // A framework run's report names a test as its session would: the cache title as the title path and in the id, and the source file.
+    private static ReportResult AsItsSessionNamesIt(ReportResult result, Func<string, string> redact)
+    {
+        var separator = result.TestId.LastIndexOf("::", StringComparison.Ordinal);
+        var file = result.TestId[..separator];
+        var title = DefaultCacheTitle(file, result.TestId[(separator + 2)..]);
+        return result with
+        {
+            Id = AttemptReport.ResultId(file, title, result.TargetId),
+            TitlePath = [redact(title)],
+            File = result.Source.File,
+        };
     }
 
     /// <summary>A one-target <see cref="ResolvedConfig"/> from the loaded config (.NET-only: the port has no resolver). <paramref name="agents"/> are the agents built in code, which the digest takes in place of the file's <c>agents</c>; <paramref name="target"/> is the one a session runs on, where the config declares several (default <see cref="E2EConfig.Target"/>); <paramref name="targets"/> are the several a run's fixtures run on, which win over it.</summary>

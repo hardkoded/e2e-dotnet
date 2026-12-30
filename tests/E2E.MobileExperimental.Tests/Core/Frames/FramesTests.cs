@@ -5,6 +5,7 @@
 using E2E.MobileExperimental.Core;
 using CoreCall = E2E.MobileExperimental.Core.Call;
 using CoreFrames = E2E.MobileExperimental.Core.Frames;
+using CorePixels = E2E.MobileExperimental.Core.Pixels;
 
 namespace E2E.MobileExperimental.Tests.Core.Frames;
 
@@ -32,7 +33,7 @@ public sealed class FramesTests
             }
         }
 
-        return Thumbnail.FromPixels(new Pixels(data, Width, Height, Width * 4, PixelOrder.Bgra));
+        return Thumbnail.FromPixels(new CorePixels(data, Width, Height, Width * 4, PixelOrder.Bgra));
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public sealed class FramesTests
 
         static void Orange(byte[] data, PixelOrder order)
         {
-            var thumbnail = Thumbnail.FromPixels(new Pixels(data, width, height, stride, order));
+            var thumbnail = Thumbnail.FromPixels(new CorePixels(data, width, height, stride, order));
             Assert.Equal((2, 1), (thumbnail.Width, thumbnail.Height));
             Assert.Equal([161, 161], thumbnail.Cells);
         }
@@ -86,7 +87,7 @@ public sealed class FramesTests
     public void A_frame_shorter_than_its_size_says_is_refused()
     {
         var data = new byte[16 * 16 * 4];
-        static Pixels Of(ReadOnlyMemory<byte> data, long width, long height, long stride) =>
+        static CorePixels Of(ReadOnlyMemory<byte> data, long width, long height, long stride) =>
             new(data, width, height, stride, PixelOrder.Rgba);
         // The last row may stop where its pixels do, without its padding.
         Thumbnail.FromPixels(Of(data.AsMemory(0, (15 * 64) + 32), 8, 16, 64));

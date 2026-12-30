@@ -71,17 +71,11 @@ internal static class RunSelection
         }
     }
 
-    /// <summary>Ends a test the filters left out as skipped, with their reason, before its session starts.</summary>
-    public static void SkipIfLeftOut(Type fixture, string? method, Func<string> target)
-    {
-        if (
-            method is not null
-            && HostTestFilters.ReasonFor(Volatile.Read(ref _excluded), KeyOf(fixture, method), target) is { } reason
-        )
-        {
-            throw new InvalidOperationException(DynamicSkipToken + reason);
-        }
-    }
+    /// <summary>Why the filters left the test out on <paramref name="target"/>; null when it runs.</summary>
+    internal static string? ReasonFor(Type fixture, string? method, Func<string> target) =>
+        method is not null
+            ? HostTestFilters.ReasonFor(Volatile.Read(ref _excluded), KeyOf(fixture, method), target)
+            : null;
 
     /// <summary>Ends the test as skipped, with <paramref name="reason"/>, before its session starts.</summary>
     public static void SkipWith(string reason) => throw new InvalidOperationException(DynamicSkipToken + reason);

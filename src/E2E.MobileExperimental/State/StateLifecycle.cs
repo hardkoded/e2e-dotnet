@@ -73,7 +73,8 @@ internal sealed partial class MobileStateLifecycle(IStateLifecycleHost host, Tim
     public static string ReceiptDirectory(Func<string, string?>? readEnvironment = null)
     {
         var variable = OperatingSystem.IsWindows() ? "TEMP" : "TMPDIR";
-        var root = readEnvironment?.Invoke(variable) is { Length: > 0 } scripted ? scripted : Path.GetTempPath();
+        var read = readEnvironment ?? Environment.GetEnvironmentVariable;
+        var root = read(variable) is { Length: > 0 } scripted ? scripted : Path.GetTempPath();
         return Path.GetFullPath(Path.Combine(root, $"e2e-mobile-storage-taint-{Guid.NewGuid():D}"));
     }
 

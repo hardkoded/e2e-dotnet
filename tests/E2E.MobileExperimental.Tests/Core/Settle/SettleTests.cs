@@ -4,6 +4,7 @@
 
 using E2E.MobileExperimental.Core;
 using CoreCall = E2E.MobileExperimental.Core.Call;
+using CorePlacement = E2E.MobileExperimental.Core.Placement;
 using CoreSettle = E2E.MobileExperimental.Core.Settle;
 
 namespace E2E.MobileExperimental.Tests.Core.Settle;
@@ -25,18 +26,18 @@ public sealed class SettleTests
     public void Bounds_hold_still_after_two_equal_reads_far_enough_apart()
     {
         var tracker = new BoundsTracker(Viewport);
-        Assert.Equal(Placement.Moving, tracker.Observe(Open(Button(10.0)), At(0), At(0), false));
+        Assert.Equal(CorePlacement.Moving, tracker.Observe(Open(Button(10.0)), At(0), At(0), false));
         // Both reads may be of one frame.
-        Assert.Equal(Placement.Moving, tracker.Observe(Open(Button(10.0)), At(5), At(5), false));
-        Assert.Equal(Placement.Moving, tracker.Observe(Open(Button(40.0)), At(40), At(40), false));
+        Assert.Equal(CorePlacement.Moving, tracker.Observe(Open(Button(10.0)), At(5), At(5), false));
+        Assert.Equal(CorePlacement.Moving, tracker.Observe(Open(Button(40.0)), At(40), At(40), false));
         // Less than half a point is rounding.
-        Assert.Equal(Placement.Still(Button(40.3)), tracker.Observe(Open(Button(40.3)), At(72), At(72), false));
-        Assert.Equal(Placement.Moving, tracker.Observe(null, At(80), At(80), false));
+        Assert.Equal(CorePlacement.Still(Button(40.3)), tracker.Observe(Open(Button(40.3)), At(72), At(72), false));
+        Assert.Equal(CorePlacement.Moving, tracker.Observe(null, At(80), At(80), false));
         // It went away, so it starts over.
-        Assert.Equal(Placement.Moving, tracker.Observe(Open(Button(40.0)), At(120), At(120), false));
+        Assert.Equal(CorePlacement.Moving, tracker.Observe(Open(Button(40.0)), At(120), At(120), false));
         // The frames already proved it.
         Assert.Equal(
-            Placement.Still(Button(10.0)),
+            CorePlacement.Still(Button(10.0)),
             new BoundsTracker(Viewport).Observe(Open(Button(10.0)), At(0), At(0), true)
         );
     }
@@ -45,9 +46,9 @@ public sealed class SettleTests
     public void The_time_a_read_takes_is_no_time_in_place()
     {
         var bounds = new BoundsTracker(Viewport);
-        Assert.Equal(Placement.Moving, bounds.Observe(Open(Button(10.0)), At(0), At(100), false));
-        Assert.Equal(Placement.Moving, bounds.Observe(Open(Button(10.0)), At(131), At(140), false));
-        Assert.Equal(Placement.Still(Button(10.0)), bounds.Observe(Open(Button(10.0)), At(132), At(140), false));
+        Assert.Equal(CorePlacement.Moving, bounds.Observe(Open(Button(10.0)), At(0), At(100), false));
+        Assert.Equal(CorePlacement.Moving, bounds.Observe(Open(Button(10.0)), At(131), At(140), false));
+        Assert.Equal(CorePlacement.Still(Button(10.0)), bounds.Observe(Open(Button(10.0)), At(132), At(140), false));
     }
 
     [Fact]
@@ -67,13 +68,16 @@ public sealed class SettleTests
         ];
         foreach (var (ms, x) in tail)
         {
-            Assert.Equal((ms, Placement.Moving), (ms, tracker.Observe(Open(Button(x)), At(ms), At(ms + 5), false)));
+            Assert.Equal((ms, CorePlacement.Moving), (ms, tracker.Observe(Open(Button(x)), At(ms), At(ms + 5), false)));
         }
 
-        Assert.Equal(Placement.Still(Button(299.0)), tracker.Observe(Open(Button(299.0)), At(2591), At(2596), false));
-        Assert.Equal(Placement.Moving, tracker.Observe(Open(Button(10.0)), At(2968), At(2968), false));
+        Assert.Equal(
+            CorePlacement.Still(Button(299.0)),
+            tracker.Observe(Open(Button(299.0)), At(2591), At(2596), false)
+        );
+        Assert.Equal(CorePlacement.Moving, tracker.Observe(Open(Button(10.0)), At(2968), At(2968), false));
         // What drifts now does so by itself.
-        Assert.Equal(Placement.Still(Button(10.3)), tracker.Observe(Open(Button(10.3)), At(3000), At(3000), false));
+        Assert.Equal(CorePlacement.Still(Button(10.3)), tracker.Observe(Open(Button(10.3)), At(3000), At(3000), false));
     }
 
     [Fact]
@@ -81,7 +85,7 @@ public sealed class SettleTests
     {
         foreach (var rect in new[] { Button(-90.0), Button(400.0), Button(10.0) with { Width = 0.0 } })
         {
-            Assert.Equal(Placement.OutOfReach, new BoundsTracker(Viewport).Observe(Open(rect), At(0), At(0), true));
+            Assert.Equal(CorePlacement.OutOfReach, new BoundsTracker(Viewport).Observe(Open(rect), At(0), At(0), true));
         }
     }
 
@@ -137,7 +141,7 @@ public sealed class SettleTests
         )
         {
             Assert.Equal(
-                Placement.Blocked(reach),
+                CorePlacement.Blocked(reach),
                 new BoundsTracker(Viewport).Observe(Shut(reach), At(0), At(0), true)
             );
             var failure = Fails(120, () => Shut(reach));

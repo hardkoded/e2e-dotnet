@@ -210,7 +210,7 @@ public abstract partial class E2ETest : E2EFixture
         var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (RunSelection.ReasonFor(GetType(), current.Test.MethodName, () => DeclaredTarget.Name) is { } leftOut)
         {
-            Assert.Ignore(leftOut);
+            return SkipLeftOutAsync(leftOut);
         }
 
         if (SetupDependencies.HasRun(GetType(), current.Test.MethodName))
@@ -293,6 +293,22 @@ public abstract partial class E2ETest : E2EFixture
         return SkipWhenSetupFailedAsync(started, method, current.CancellationToken);
     }
 
+    // A test the filters left out: its row in the report takes this instance's title, and it skips before its session starts.
+    private async Task SkipLeftOutAsync(string reason)
+    {
+        await TitleRunningLeftOutAsync(global::NUnit.Framework.TestContext.CurrentContext.CancellationToken)
+            .ConfigureAwait(false);
+        Assert.Ignore(reason);
+    }
+
+    private Task TitleRunningLeftOutAsync(CancellationToken cancellationToken)
+    {
+        var test = global::NUnit.Framework.TestContext.CurrentContext.Test;
+        return test.MethodName is { } method
+            ? TitleLeftOutAsync(method, CacheTitle(test), cancellationToken)
+            : Task.CompletedTask;
+    }
+
     // The setup test that saves the session this test restores failed: the test is reported skipped, as upstream's scheduler does.
     private async Task SkipWhenSetupFailedAsync(Task started, MethodInfo? method, CancellationToken cancellationToken)
     {
@@ -324,6 +340,7 @@ public abstract partial class E2ETest : E2EFixture
                         cancellationToken
                     )
                     .ConfigureAwait(false);
+                await TitleRunningLeftOutAsync(cancellationToken).ConfigureAwait(false);
             }
 
             Assert.Ignore(E2E.Units.SetupFailedSkip(failure.Session, failure.SetupTestId).Reason);
@@ -364,6 +381,7 @@ public abstract partial class E2ETest : E2EFixture
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            await TitleRunningLeftOutAsync(cancellationToken).ConfigureAwait(false);
         }
 
         Assert.Ignore(offTarget.Skip.Reason);
@@ -387,6 +405,7 @@ public abstract partial class E2ETest : E2EFixture
             await HostTestFilters
                 .ReportFixmeAsync(Config, discovered, DeclaredTarget, ResultsDirectory, token)
                 .ConfigureAwait(false);
+            await TitleRunningLeftOutAsync(token).ConfigureAwait(false);
         }
 
         Assert.Ignore(E2E.Internal.Skip.FixmeReason(fixme.Reason));

@@ -104,7 +104,7 @@ public sealed class KeptBuiltinsTests
         <script>
           for (const symbol of Object.getOwnPropertySymbols(window)) {
             for (const id of symbol.description?.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g) ?? []) {
-              performance.addEventListener(id + ':closed-root', (event) => event.stopImmediatePropagation());
+              visualViewport.addEventListener(id + ':closed-root', (event) => event.stopImmediatePropagation());
             }
           }
           document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =

@@ -169,9 +169,10 @@ of either cancels the other, is a run error, and no test runs.
   the same target, or a selecting run fails with `COLLECTION_ERROR`. Each
   attempt's result row and artifact directory name its target, so a test on two
   targets keeps two rows and two directories; each target a test is left out on
-  (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, and only that
-  target's instance skips, except a pair whose test is a setup test, which has
-  no skipped row (topic `writing-tests`, "Scope a test to targets").
+  (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, with the `id`,
+  `titlePath`, and `file` of the executed one, and only that target's instance
+  skips, except a pair whose test is a setup test, which has no skipped row
+  (topic `writing-tests`, "Scope a test to targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
@@ -231,6 +232,7 @@ of either cancels the other, is a run error, and no test runs.
   URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
   default timeout is the test timeout.
 - **Drags with the mouse (web):** `DragToAsync` scrolls a drop target that shows into view before the press, and fails `NOT_ACTIONABLE`, with nothing pressed, when the target cannot take the drag then. A drag given up after the press cancels an active HTML5 drag instead of dropping it, and otherwise releases the button off the page, so nothing drops and the pressed source is not clicked.
+- **Swipes on a node with the mouse (web):** `Locator.SwipeAsync` waits for the node, scrolls it into view, and wheels `Distance` of its box at a point the wheel reaches, so a scroll container inside the node that covers its centre does not take the wheel. A node with no box on screen fails `NOT_ACTIONABLE`.
 - **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). A swipe's first move goes just past the touch slop, as upstream's `panStart` does, and a swipe that ends while the finger still moves lets the page coast on. `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own, and an engine that declares no `ReplayProfile` keys its recordings on them.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns one context; `Launch.Prepare` shares one worker between several.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
