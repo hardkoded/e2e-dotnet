@@ -832,10 +832,11 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true })
+                Definition = EngineDefinitions.Of(
+                    WebEngine.Create(new WebEngineOptions { BrowserName = name, Headless = true })
                 ),
                 BaseUrl = site.Origin + "/",
+                HookApp = HookApps.At(site.Origin + "/"),
                 TestTitle = "context.trackRequests",
                 ActionTimeout = TimeSpan.FromSeconds(10),
                 TestTimeout = TimeSpan.FromSeconds(60),
@@ -862,7 +863,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
     {
         public WebContext Context => Session.Web();
 
-        public IEngineSession Engine => Session.Engine;
+        public IEngineSession Engine => Session.WebSession();
 
         public string Url(string path) => Site.Origin + path;
 

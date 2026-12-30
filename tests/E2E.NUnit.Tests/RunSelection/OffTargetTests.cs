@@ -35,7 +35,7 @@ public sealed class OffTargetTests
         E2E.Tests.ReportSchema.AssertValidReport(report);
         var result = report["run"]!["results"]!
             .AsArray()
-            .Single(each => (string)each!["titlePath"]!.AsArray()[^1]! == test)!;
+            .Single(each => (string)each!["titlePath"]!.AsArray()[^1]! == fixture.FullName + "." + test)!;
         Assert.That((string?)result["status"], Is.EqualTo("skipped"));
         Assert.That((string?)result["skip"]!["cause"], Is.EqualTo(cause));
         Assert.That((bool)result["selected"]!, Is.False);
@@ -230,10 +230,71 @@ public sealed class OffTargetTests
             .AsArray()
             .Select(each => ((string?)each!["targetId"], (string?)each["status"]))
             .ToList();
-        // Both runs share this process, so the first run's web row is still in the report beside the rerun's.
-        Assert.That(rows, Does.Contain(("web", "skipped")));
-        Assert.That(rows, Does.Contain(("other", "failed")));
-        Assert.That(rows, Does.Not.Contain(("other", "skipped")));
+        // Both runs share this process, and the rerun's skipped web row has the id of the first run's passed one, which it does not replace.
+        Assert.That(rows, Is.EquivalentTo(new[] { ("web", "passed"), ("other", "failed") }));
+    }
+
+    [Test]
+    public async Task Gives_a_left_out_case_the_id_its_executed_row_gets()
+    {
+        var fixture = typeof(TitledLeftOutFixture);
+        var selection = await HostTestFilters.ExcludeAsync(
+            OffTargetResults.Config,
+            [],
+            null,
+            await Placed(fixture),
+            _ => { },
+            CancellationToken.None
+        );
+        await HostTestFilters.WriteReportAsync(
+            OffTargetResults.Config,
+            selection,
+            CancellationToken.None,
+            OffTargetResults.Of(fixture)
+        );
+        var method = nameof(TitledLeftOutFixture.Not_ready_case);
+        // Before any instance runs, the row has the title a class built with no arguments would give it.
+        AssertRows(fixture, fixture.FullName + "." + method);
+
+        E2E.NUnit.RunSelection.Add(selection.Excluded);
+        try
+        {
+            _ = NestedRun.RunAll(method);
+        }
+        finally
+        {
+            E2E.NUnit.RunSelection.Set(new Dictionary<string, string>());
+        }
+
+        AssertRows(
+            fixture,
+            fixture.FullName + "(\"web\")." + method + "(1)",
+            fixture.FullName + "(\"web\")." + method + "(2)"
+        );
+    }
+
+    // The rows of the fixture's report are those a session titled `titles` would write on web.
+    private static void AssertRows(Type fixture, params string[] titles)
+    {
+        var report = JsonNode.Parse(File.ReadAllText(OffTargetResults.ReportOf(fixture)))!;
+        E2E.Tests.ReportSchema.AssertValidReport(report);
+        var rows = report["run"]!["results"]!
+            .AsArray()
+            .Select(row =>
+                (
+                    Id: (string?)row!["id"],
+                    Title: (string?)row!["titlePath"]!.AsArray().Single(),
+                    File: (string?)row!["file"],
+                    Source: (string?)row!["source"]!["file"]
+                )
+            )
+            .ToList();
+        Assert.That(rows.Select(row => row.Title), Is.EquivalentTo(titles));
+        foreach (var row in rows)
+        {
+            Assert.That(row.Id, Is.EqualTo(AttemptReport.ResultId(fixture.FullName!, row.Title!, "web")));
+            Assert.That(row.File, Is.EqualTo(row.Source));
+        }
     }
 
     [Test]

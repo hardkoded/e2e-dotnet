@@ -200,11 +200,14 @@ internal static partial class WebLocators
 
         public static PwScope Of(IFrameLocator frame) => new(frame);
 
+        public static PwScope Of(IFrame document) => new(document);
+
         public ILocator GetByLabel(Regex text) =>
             _scope switch
             {
                 IPage page => page.GetByLabel(text),
                 IFrameLocator frame => frame.GetByLabel(text),
+                IFrame document => document.GetByLabel(text),
                 _ => ((ILocator)_scope).GetByLabel(text),
             };
 
@@ -213,6 +216,7 @@ internal static partial class WebLocators
             {
                 IPage page => page.GetByLabel(text, new() { Exact = false }),
                 IFrameLocator frame => frame.GetByLabel(text, new() { Exact = false }),
+                IFrame document => document.GetByLabel(text, new() { Exact = false }),
                 _ => ((ILocator)_scope).GetByLabel(text, new() { Exact = false }),
             };
 
@@ -221,6 +225,7 @@ internal static partial class WebLocators
             {
                 IPage page => page.GetByText(text),
                 IFrameLocator frame => frame.GetByText(text),
+                IFrame document => document.GetByText(text),
                 _ => ((ILocator)_scope).GetByText(text),
             };
 
@@ -229,6 +234,7 @@ internal static partial class WebLocators
             {
                 IPage page => page.GetByText(text, new() { Exact = exact }),
                 IFrameLocator frame => frame.GetByText(text, new() { Exact = exact }),
+                IFrame document => document.GetByText(text, new() { Exact = exact }),
                 _ => ((ILocator)_scope).GetByText(text, new() { Exact = exact }),
             };
 
@@ -237,6 +243,7 @@ internal static partial class WebLocators
             {
                 IPage page => page.Locator(selector),
                 IFrameLocator frame => frame.Locator(selector),
+                IFrame document => document.Locator(selector),
                 _ => ((ILocator)_scope).Locator(selector),
             };
 
@@ -245,6 +252,7 @@ internal static partial class WebLocators
             {
                 IPage page => Of(page.FrameLocator(selector)),
                 IFrameLocator frame => Of(frame.FrameLocator(selector)),
+                IFrame document => Of(document.FrameLocator(selector)),
                 _ => Of(((ILocator)_scope).FrameLocator(selector)),
             };
     }
@@ -733,6 +741,29 @@ internal static partial class WebLocators
         );
     }
 
+    /// <summary>
+    /// <see cref="ProjectExpression(IPage, LocatorExpression, ProjectionOptions)"/> of an expression without frame scopes, onto a frame
+    /// already resolved. Its locator fails at once when the frame is detached, where a frame locator chain waits for one. .NET-only.
+    /// </summary>
+    public static ProjectedLocator ProjectExpression(
+        IFrame document,
+        LocatorExpression expression,
+        ProjectionOptions options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(options);
+        return Project(
+            PwScope.Of(document),
+            expression,
+            options with
+            {
+                MainWorld = !options.OffPage && ReadSelector.HasQuery(expression),
+            }
+        );
+    }
+
     /// <summary>The root element of the document <paramref name="frames"/> lead to, to read what that document recorded. .NET-only.</summary>
     public static ILocator DocumentElement(IPage page, IReadOnlyList<string> frames)
     {
@@ -869,9 +900,10 @@ internal static partial class WebLocators
 
     /// <summary>
     /// The expression with the frame scopes of its queries taken off, for a filter that resolves inside the matches of a source that has
-    /// them. A <c>selector</c> keeps its frame: the page decides which elements it names.
+    /// them. A <c>selector</c> keeps its frame, since the page decides which elements it names, unless <paramref name="selectors"/>: an
+    /// expression projected onto the innermost frame itself (<c>LocateAsync</c>) has no frame scope left.
     /// </summary>
-    private static LocatorExpression WithoutFrameScopes(LocatorExpression expression)
+    public static LocatorExpression WithoutFrameScopes(LocatorExpression expression, bool selectors = false)
     {
         switch (expression.Kind)
         {
@@ -883,30 +915,35 @@ internal static partial class WebLocators
                     leaf = leaf.Source!;
                 }
 
+                if (selectors)
+                {
+                    return WithoutFrameScopes(leaf, selectors);
+                }
+
                 return leaf.Kind == "custom" && leaf.Type == "selector" ? expression : leaf;
             }
 
             case "union":
                 return expression with
                 {
-                    Left = WithoutFrameScopes(expression.Left!),
-                    Right = WithoutFrameScopes(expression.Right!),
+                    Left = WithoutFrameScopes(expression.Left!, selectors),
+                    Right = WithoutFrameScopes(expression.Right!, selectors),
                 };
             case "filter":
                 return expression with
                 {
-                    Source = WithoutFrameScopes(expression.Source!),
-                    Has = expression.Has is null ? null : WithoutFrameScopes(expression.Has),
-                    HasNot = expression.HasNot is null ? null : WithoutFrameScopes(expression.HasNot),
+                    Source = WithoutFrameScopes(expression.Source!, selectors),
+                    Has = expression.Has is null ? null : WithoutFrameScopes(expression.Has, selectors),
+                    HasNot = expression.HasNot is null ? null : WithoutFrameScopes(expression.HasNot, selectors),
                 };
             case "index":
-                return expression with { Source = WithoutFrameScopes(expression.Source!) };
+                return expression with { Source = WithoutFrameScopes(expression.Source!, selectors) };
             default:
                 return expression.Parent is null
                     ? expression
                     : expression with
                     {
-                        Parent = WithoutFrameScopes(expression.Parent),
+                        Parent = WithoutFrameScopes(expression.Parent, selectors),
                     };
         }
     }

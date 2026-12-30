@@ -8,13 +8,88 @@ using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.State;
+using E2E.MobileExperimental.Tests.Helpers;
 
 namespace E2E.MobileExperimental.Tests;
 
 /// <summary>Removes the temporary directories a test made. Upstream's <c>afterEach(cleanupTempDirs)</c>; a test class derives from it.</summary>
-public abstract class StateTestBase : IDisposable
+public abstract class StateTestBase : IAsyncLifetime
 {
     private readonly List<string> _tempDirs = [];
+    private readonly List<Harness> _harnesses = [];
+
+    /// <summary>A harness the test disposes. Upstream's <c>harness</c> with its <c>afterEach(disposeHarnesses)</c>.</summary>
+    internal Harness NewHarness(
+        HarnessOptions? options = null,
+        bool pinned = true,
+        IStateCommandRunner? stateRunner = null,
+        Func<IStorageBackend>? createLocalStorageBackend = null
+    )
+    {
+        var harness = Harness.Create(options, pinned, stateRunner, createLocalStorageBackend);
+        lock (_harnesses)
+        {
+            _harnesses.Add(harness);
+        }
+
+        return harness;
+    }
+
+    /// <summary>A started worker with one open handle on a scripted device. Upstream's <c>bootStateHarness</c>.</summary>
+    internal async Task<Harness> BootStateHarnessAsync(
+        IStateCommandRunner runner,
+        Platform platform = Platform.Ios,
+        string? bundleId = "com.example.app",
+        string? appPath = null,
+        bool pinned = true,
+        string? deviceId = null,
+        DeviceKind? deviceKind = null,
+        string? receiptDir = null,
+        int slot = 0
+    )
+    {
+        var h = NewHarness(
+            new HarnessOptions
+            {
+                Platform = platform,
+                BundleId = bundleId,
+                AppPath = appPath,
+            },
+            pinned,
+            runner
+        );
+        var id = deviceId ?? (platform == Platform.Ios ? "UDID-1" : "emulator-5554");
+        var kind = deviceKind ?? (platform == Platform.Ios ? DeviceKind.Simulator : DeviceKind.Emulator);
+        h.Fake.Respond("openSession", FakeDriver.DeviceInfoOf(platform, id: id, name: "Test Device", kind: kind));
+        await h.StartAsync(
+            new MobileResource(
+                new SlotBinding("Test Device", id),
+                h.Runtime.Pool.SessionFor(Guid.NewGuid().ToString(), slot, StateCodec.WireName(platform)),
+                receiptDir ?? MakeTempDir()
+            )
+        );
+        await h.OpenAsync();
+        return h;
+    }
+
+    /// <summary>Upstream's <c>startAttempt</c>.</summary>
+    internal static Task StartAttemptAsync(Harness h) => h.OpenAsync();
+
+    /// <summary>Upstream's <c>endAttempt</c>.</summary>
+    internal static Task EndAttemptAsync(Harness h) => h.Handle.Dispose!(Budget(10_000));
+
+    /// <summary>A dispose with a cleanup budget: upstream's <c>{ timeoutMs, signal }</c>.</summary>
+    internal static EngineDisposeOptions Budget(int timeoutMs) =>
+        new() { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        await Harness.DisposeAllAsync(_harnesses);
+        _harnesses.Clear();
+        RemoveTempDirs();
+    }
 
     /// <summary>A temporary directory the test removes. Upstream's <c>makeTempDir</c>.</summary>
     protected string MakeTempDir(string prefix = "e2e-mobile-state-test-")
@@ -71,9 +146,8 @@ public abstract class StateTestBase : IDisposable
         return new SimulatorLayout(simDataRoot, dataDir, groupDir, keychainPath);
     }
 
-    public void Dispose()
+    private void RemoveTempDirs()
     {
-        GC.SuppressFinalize(this);
         lock (_tempDirs)
         {
             foreach (var dir in _tempDirs)
@@ -104,69 +178,6 @@ public abstract class StateTestBase : IDisposable
 }
 
 internal sealed record SimulatorLayout(string SimDataRoot, string DataDir, string? GroupDir, string KeychainPath);
-
-/// <summary>
-/// Stands for upstream's <c>bootStateHarness</c> and <c>endAttempt</c> until the engine is ported (#4789): the local storage backend under
-/// the state lifecycle, as the engine drives it. A read or a write is <c>handle.storage</c>'s; ending the attempt is <c>handle.dispose</c>.
-/// </summary>
-internal sealed class StateHarness : IStateLifecycleHost
-{
-    private readonly MobileStateLifecycle _lifecycle;
-    private readonly List<Task> _commands = [];
-    private readonly string _appId;
-
-    private StateHarness(IStorageBackend backend, string appId, string deviceId, string receiptDir)
-    {
-        _appId = appId;
-        _lifecycle = new MobileStateLifecycle(this);
-        _lifecycle.Attach(backend, new SlotTaintKey(receiptDir, deviceId));
-    }
-
-    public static StateHarness Boot(
-        string receiptDir,
-        IStateCommandRunner runner,
-        string deviceId = "UDID-1",
-        string appId = "com.example.app"
-    ) =>
-        new(
-            MobileState.CreateLocalStorageBackend(
-                Platform.Ios,
-                deviceId,
-                "simulator",
-                false,
-                _ => { },
-                new Dictionary<string, string?>(StringComparer.Ordinal),
-                runner
-            ),
-            appId,
-            deviceId,
-            receiptDir
-        );
-
-    public Task<EngineStorageData> GetAsync() => _lifecycle.CaptureAsync(StateFixtures.StateCall());
-
-    public Task SetAsync(EngineStorageData state) => _lifecycle.RestoreAsync(state, StateFixtures.StateCall());
-
-    public Task EndAttemptAsync() => _lifecycle.DrainAndScrubAsync(CancellationToken.None);
-
-    Task IStateLifecycleHost.TrackDeviceCommand(Task pending)
-    {
-        _commands.Add(pending);
-        return pending;
-    }
-
-    Task IStateLifecycleHost.SettleDeviceCommandsAsync(CancellationToken cancellationToken) =>
-        Task.WhenAll(_commands)
-            .ContinueWith(_ => { }, cancellationToken, TaskContinuationOptions.None, TaskScheduler.Default);
-
-    Task<T> IStateLifecycleHost.RunAppOperationAsync<T>(
-        CancellationToken cancellationToken,
-        string label,
-        Func<string, Task<T>> run
-    ) => run(_appId);
-
-    void IStateLifecycleHost.OnScreenMutated(string? closedApp) { }
-}
 
 /// <summary>One entry of <see cref="StateFixtures.MakeTar"/>. Upstream's <c>TestTarEntry</c>.</summary>
 internal sealed record TestTarEntry(

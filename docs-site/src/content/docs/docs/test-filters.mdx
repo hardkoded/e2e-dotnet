@@ -92,7 +92,7 @@ A failed filter scores nothing either, unless it throws a `TestFilterException` 
 
 - `run.changes` holds the base commit and how many files changed, or `skipped` with the reason no filter ran (for example, no files changed).
 - `run.filters` lists each filter with the tests it judged (`candidates`), the tests it left out (`excluded`), its note, and an `outcome` when it failed or timed out.
-- Each test left out is a result with status `skipped`, `selected: false`, and `skip: { cause: "filtered", reason, filter }`. It has no attempts, and the summary's `selected` does not count it.
+- Each test left out is a result with status `skipped`, `selected: false`, and `skip: { cause: "filtered", reason, filter }`. It has no attempts, and the summary's `selected` does not count it. Its `id`, `titlePath`, and `file` are those the test has when it runs, so you can match the two across reports. A left-out test that the framework never starts (for example under `dotnet test --filter`) is titled `Namespace.Class.Method`, without fixture or theory arguments.
 
 The reporters read these from the report. The markdown reporter prints the filter lines and a "left out by filters" section. A run in which every test is left out still writes `report.json`. Nothing is written when no filter had a say (no base ref).
 

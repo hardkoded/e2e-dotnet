@@ -21,9 +21,6 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
 
     private static readonly Dictionary<string, string?> NoEnvironment = new(StringComparer.Ordinal);
 
-    private StateHarness Boot(IStateCommandRunner runner, string deviceId = "UDID-1", string appId = AppId) =>
-        StateHarness.Boot(MakeTempDir(), runner, deviceId, appId);
-
     private static FakeSimConfig Sim(
         SimulatorLayout layout,
         Dictionary<string, string>? groups = null,
@@ -60,7 +57,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
     }
 
     [Fact]
-    public async Task Partial_captures_container_SQLite_WAL_backup_live_preferences_App_Groups_and_keychain_restores_across_simulators_and_scrubs_both_attempts()
+    public async Task Captures_container_SQLite_WAL_backup_live_preferences_App_Groups_and_keychain_restores_across_simulators_and_scrubs_both_attempts()
     {
         var simA = MakeSimulatorLayout("UDID-A", "APP-UUID-A", GroupId);
         var simB = MakeSimulatorLayout("UDID-B", "APP-UUID-B", GroupId);
@@ -103,9 +100,9 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             )
         );
 
-        var hA = Boot(runner, "UDID-A");
-        var captured = await hA.GetAsync();
-        // Upstream also checks the blob's `type`; the port's storage data is bytes without one.
+        var hA = await BootStateHarnessAsync(runner, deviceId: "UDID-A");
+        var captured = await hA.Handle.Storage!.Get!(StateCall());
+        Assert.Equal("application/gzip", captured.Data.Type);
         var parsed = (IosAppStateData)await MobileState.ParseMobileAppStateAsync(captured, Platform.Ios, AppId);
         var exported = Path.Combine(Archive.RealPath(simA.DataDir), "Library", "Preferences", $"{AppId}.plist");
         Assert.Contains(calls, c => c.Contains($"defaults export {exported} -", StringComparison.Ordinal));
@@ -115,13 +112,13 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             p.StartsWith("Library/Preferences", StringComparison.Ordinal)
         );
 
-        await hA.EndAttemptAsync();
+        await EndAttemptAsync(hA);
         Assert.False(File.Exists(Path.Combine(simA.DataDir, "Documents", "session.json")));
         Assert.False(File.Exists(simA.KeychainPath));
         Assert.Empty(defaultsA);
 
-        var hB = Boot(runner, "UDID-B");
-        await hB.SetAsync(captured);
+        var hB = await BootStateHarnessAsync(runner, deviceId: "UDID-B", slot: 1);
+        await hB.Handle.Storage!.Set!(captured, StateCall());
 
         Assert.Contains($"xcrun simctl terminate UDID-B {AppId}", calls);
         Assert.DoesNotContain(calls, c => c.Contains("cfprefsd", StringComparison.Ordinal));
@@ -150,14 +147,14 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         Assert.Equal("+kc-wal", Slice(simB.KeychainPath, 200, 207));
         Assert.False(File.Exists($"{simB.KeychainPath}-wal"));
 
-        await hB.EndAttemptAsync();
+        await EndAttemptAsync(hB);
         Assert.False(File.Exists(Path.Combine(documents, "session.json")));
         Assert.False(File.Exists(Path.Combine(simB.GroupDir!, "shared-token.txt")));
         Assert.Contains("xcrun simctl keychain UDID-B reset", calls);
     }
 
     [Fact]
-    public async Task Partial_rejects_symlinked_Preferences_malformed_plists_truncated_keychains_and_oversized_paths_before_mutating()
+    public async Task Rejects_symlinked_Preferences_malformed_plists_truncated_keychains_and_oversized_paths_before_mutating()
     {
         var outside = MakeTempDir("e2e-outside-prefs-");
         File.WriteAllText(Path.Combine(outside, "secret.plist"), "<plist><dict/></plist>");
@@ -168,21 +165,21 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             Path.Combine(outside, "secret.plist")
         );
         var (runner, calls, _) = StateRunners.CreateIosRunner(Sims(("UDID-PREFS", Sim(sim, keychain: false))));
-        var hCap = Boot(runner, "UDID-PREFS");
-        await hCap.GetAsync();
+        var hCap = await BootStateHarnessAsync(runner, deviceId: "UDID-PREFS");
+        await hCap.Handle.Storage!.Get!(StateCall());
         Assert.DoesNotContain(calls, c => c.Contains("secret.plist", StringComparison.Ordinal));
 
         Directory.Delete(Path.Combine(sim.DataDir, "Library"), recursive: true);
         Directory.CreateSymbolicLink(Path.Combine(sim.DataDir, "Library"), outside);
         var callsBefore = calls.Count;
-        await hCap.GetAsync();
+        await hCap.Handle.Storage!.Get!(StateCall());
         Assert.DoesNotContain(calls.Skip(callsBefore), c => c.Contains("defaults export", StringComparison.Ordinal));
 
         var simR = MakeSimulatorLayout("UDID-R", "APP-R");
         var keep = Path.Combine(simR.DataDir, "Documents", "keep.txt");
         File.WriteAllText(keep, "precious");
         var r = StateRunners.CreateIosRunner(Sims(("UDID-R", Sim(simR))));
-        var hR = Boot(r.Runner, "UDID-R");
+        var hR = await BootStateHarnessAsync(r.Runner, deviceId: "UDID-R");
 
         var validPlist = Bytes(
             "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>a</key><true/></dict></plist>"
@@ -220,11 +217,14 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
 
         foreach (var (bad, reason) in badStates)
         {
-            var refused = await RejectsAsync(() => hR.SetAsync(bad), EngineErrorCodes.InvalidState);
+            var refused = await RejectsAsync(
+                () => hR.Handle.Storage!.Set!(bad, StateCall()),
+                EngineErrorCodes.InvalidState
+            );
             Assert.Matches(new Regex(reason, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)), refused.Message);
         }
 
-        await hR.EndAttemptAsync();
+        await EndAttemptAsync(hR);
         Assert.DoesNotContain(r.Calls, c =>
             c.Contains("terminate", StringComparison.Ordinal) || c.Contains("defaults", StringComparison.Ordinal)
         );
@@ -232,7 +232,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
     }
 
     [Fact]
-    public async Task Partial_does_not_schedule_a_wipe_when_termination_fails_before_the_first_restore_write()
+    public async Task Does_not_schedule_a_wipe_when_termination_fails_before_the_first_restore_write()
     {
         var sim = MakeSimulatorLayout("UDID-1", "APP-1");
         var keep = Path.Combine(sim.DataDir, "Documents", "keep.txt");
@@ -241,24 +241,24 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             Sims(("UDID-1", Sim(sim))),
             new IosRunnerOptions { FailTerminate = true }
         );
-        var target = Boot(runner);
+        var target = await BootStateHarnessAsync(runner);
         var state = Pack(new SnapshotFile("container.tar", []));
-        var refused = await Assert.ThrowsAsync<EngineException>(() => target.SetAsync(state));
+        var refused = await Assert.ThrowsAsync<EngineException>(() => target.Handle.Storage!.Set!(state, StateCall()));
         Assert.Contains("could not terminate", refused.Message, StringComparison.Ordinal);
-        await target.EndAttemptAsync();
+        await EndAttemptAsync(target);
         Assert.Single(calls, command => command.Contains("terminate", StringComparison.Ordinal));
         Assert.Equal("untouched", File.ReadAllText(keep));
     }
 
     [Fact]
-    public async Task Partial_evicts_a_replaced_domain_before_import_fails_and_clears_partially_restored_files_at_close()
+    public async Task Evicts_a_replaced_domain_before_import_fails_and_clears_partially_restored_files_at_close()
     {
         var sim = MakeSimulatorLayout("UDID-1", "APP-1");
         const string suite = "secondary.plist";
         var defaults = Map((suite, "old credentials"));
         File.WriteAllText(Path.Combine(sim.DataDir, "Library", "Preferences", suite), "old credentials");
         var (runner, _, _) = StateRunners.CreateIosRunner(Sims(("UDID-1", Sim(sim, defaults: defaults))));
-        var target = Boot(
+        var target = await BootStateHarnessAsync(
             runner with
             {
                 ExecWithStdin = (file, args, stdin, options) =>
@@ -271,17 +271,17 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             new SnapshotFile("container.tar", MakeTar([TestTarEntry.File("Documents/token", "new credentials")])),
             new SnapshotFile($"preferences/{suite}", Bytes("<plist><dict><key>signedIn</key><true/></dict></plist>"))
         );
-        var refused = await Assert.ThrowsAsync<EngineException>(() => target.SetAsync(state));
+        var refused = await Assert.ThrowsAsync<EngineException>(() => target.Handle.Storage!.Set!(state, StateCall()));
         Assert.Contains("could not restore iOS preferences", refused.Message, StringComparison.Ordinal);
         Assert.False(defaults.ContainsKey(suite));
         var token = Path.Combine(sim.DataDir, "Documents", "token");
         Assert.Equal("new credentials", File.ReadAllText(token));
-        await target.EndAttemptAsync();
+        await EndAttemptAsync(target);
         Assert.False(File.Exists(token));
     }
 
     [Fact]
-    public async Task Partial_clears_destination_App_Groups_resets_keychain_and_deletes_stale_preferences_when_restoring_an_empty_snapshot()
+    public async Task Clears_destination_App_Groups_resets_keychain_and_deletes_stale_preferences_when_restoring_an_empty_snapshot()
     {
         var simA = MakeSimulatorLayout("UDID-A", "APP-A");
         var simB = MakeSimulatorLayout("UDID-B", "APP-B", GroupId);
@@ -293,11 +293,11 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         var (runner, calls, _) = StateRunners.CreateIosRunner(
             Sims(("UDID-A", Sim(simA)), ("UDID-B", Sim(simB, Map((GroupId, simB.GroupDir!)), defaultsB)))
         );
-        var hA = Boot(runner, "UDID-A");
-        var emptySnapshot = await hA.GetAsync();
+        var hA = await BootStateHarnessAsync(runner, deviceId: "UDID-A");
+        var emptySnapshot = await hA.Handle.Storage!.Get!(StateCall());
 
-        var hB = Boot(runner, "UDID-B");
-        await hB.SetAsync(emptySnapshot);
+        var hB = await BootStateHarnessAsync(runner, deviceId: "UDID-B", slot: 1);
+        await hB.Handle.Storage!.Set!(emptySnapshot, StateCall());
 
         Assert.False(File.Exists(Path.Combine(simB.GroupDir!, "stale.txt")));
         Assert.False(Path.Exists(Path.Combine(simB.GroupDir!, "Library", "Preferences")));
@@ -306,7 +306,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
     }
 
     [Fact]
-    public async Task Partial_fails_closed_on_missing_App_Group_keychain_backup_failure_securityd_kickstart_failure_physical_devices_non_macOS_and_missing_apps()
+    public async Task Fails_closed_on_missing_App_Group_keychain_backup_failure_securityd_kickstart_failure_physical_devices_non_macOS_and_missing_apps()
     {
         var simA = MakeSimulatorLayout("UDID-A", "APP-A", GroupId);
         var simB = MakeSimulatorLayout("UDID-B", "APP-B");
@@ -318,24 +318,28 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             Sims(("UDID-A", Sim(simA, keychain: false))),
             new IosRunnerOptions { BackupReturnsUndefined = true }
         );
-        var hFail = Boot(failBackup.Runner, "UDID-A");
-        await RejectsAsync(() => hFail.GetAsync(), EngineErrorCodes.EngineFailure);
+        var hFail = await BootStateHarnessAsync(failBackup.Runner, deviceId: "UDID-A");
+        await RejectsAsync(() => hFail.Handle.Storage!.Get!(StateCall()), EngineErrorCodes.EngineFailure);
 
         var good = StateRunners.CreateIosRunner(
             Sims(("UDID-A", Sim(simA, groups)), ("UDID-B", Sim(simB, keychain: false)))
         );
-        var hA = Boot(good.Runner, "UDID-A");
-        var captured = await hA.GetAsync();
+        var hA = await BootStateHarnessAsync(good.Runner, deviceId: "UDID-A");
+        var captured = await hA.Handle.Storage!.Get!(StateCall());
 
-        var hB = Boot(good.Runner, "UDID-B");
-        var missingGroup = await RejectsAsync(() => hB.SetAsync(captured), EngineErrorCodes.InvalidState);
+        var hB = await BootStateHarnessAsync(good.Runner, deviceId: "UDID-B", slot: 1);
+        var missingGroup = await RejectsAsync(
+            () => hB.Handle.Storage!.Set!(captured, StateCall()),
+            EngineErrorCodes.InvalidState
+        );
         Assert.Contains(GroupId, missingGroup.Message, StringComparison.Ordinal);
 
         var fb = StateRunners.CreateIosRunner(
             Sims(("UDID-A", Sim(simA, groups))),
             new IosRunnerOptions { KickstartFgFails = true }
         );
-        await Boot(fb.Runner, "UDID-A").SetAsync(captured);
+        var hFallback = await BootStateHarnessAsync(fb.Runner, deviceId: "UDID-A");
+        await hFallback.Handle.Storage!.Set!(captured, StateCall());
         Assert.Contains(fb.Calls, c =>
             c.Contains("launchctl kickstart -k system/com.apple.securityd", StringComparison.Ordinal)
         );
@@ -344,24 +348,27 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             Sims(("UDID-A", Sim(simA, groups))),
             new IosRunnerOptions { KickstartFgFails = true, KickstartSysFails = true }
         );
-        var hBoth = Boot(bothFail.Runner, "UDID-A");
-        await RejectsAsync(() => hBoth.SetAsync(captured), EngineErrorCodes.EngineFailure);
+        var hBoth = await BootStateHarnessAsync(bothFail.Runner, deviceId: "UDID-A");
+        await RejectsAsync(() => hBoth.Handle.Storage!.Set!(captured, StateCall()), EngineErrorCodes.EngineFailure);
 
         var empty = StateRunners.CreateIosRunner(Sims());
-        // Upstream also checks that the engine offers no `storage` for a physical device or a non-macOS host (#4789).
+        var hPhysical = await BootStateHarnessAsync(empty.Runner, deviceKind: DeviceKind.Device);
+        Assert.Null(hPhysical.Handle.Storage);
         await RejectsAsync(
             () => IosState.CaptureIosStateAsync(Context("device"), empty.Runner, CancellationToken.None),
             EngineErrorCodes.UnsupportedCapability
         );
 
         var linux = StateRunners.CreateIosRunner(Sims(), new IosRunnerOptions { HostPlatform = "linux" });
+        var hLinux = await BootStateHarnessAsync(linux.Runner);
+        Assert.Null(hLinux.Handle.Storage);
         await RejectsAsync(
             () => IosState.CaptureIosStateAsync(Context("simulator"), linux.Runner, CancellationToken.None),
             EngineErrorCodes.UnsupportedCapability
         );
 
-        var hMissing = Boot(empty.Runner, appId: "com.example.missing");
-        await RejectsAsync(() => hMissing.GetAsync(), EngineErrorCodes.InvalidState);
+        var hMissing = await BootStateHarnessAsync(empty.Runner, bundleId: "com.example.missing");
+        await RejectsAsync(() => hMissing.Handle.Storage!.Get!(StateCall()), EngineErrorCodes.InvalidState);
     }
 
     private static MobileStateContext Context(string deviceKind, string deviceId = "UDID-1") =>

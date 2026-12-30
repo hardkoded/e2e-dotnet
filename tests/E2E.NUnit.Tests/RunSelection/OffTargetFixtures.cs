@@ -359,6 +359,23 @@ public sealed class UnplacedLeftOutFixture : E2ETest
     public void Only_on_web() => Assert.That(TargetName, Is.EqualTo("web"));
 }
 
+// A fixture built with an argument, whose left-out test has a case per row.
+[Explicit("Run by OffTargetTests")]
+[TestFixture("web")]
+public sealed class TitledLeftOutFixture(string target) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => target;
+
+    protected override string? ResultsDirectory => OffTargetResults.Of(GetType());
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [Fixme]
+    public void Not_ready_case(int number) => throw new InvalidOperationException($"case {number} must never run");
+}
+
 // No [Test] on the member: e2e mcp's collection reads every test of the assembly, and would refuse the run for this one.
 [Serial]
 public sealed class OverridingSerialFixture : E2ETest

@@ -285,7 +285,11 @@ public sealed class RunSelectionTests
     {
         try
         {
-            E2E.XUnit.V3.RunSelection.SkipIfLeftOut(fixture, method, () => "web");
+            if (E2E.XUnit.V3.RunSelection.ReasonFor(fixture, method, () => "web") is { } reason)
+            {
+                E2E.XUnit.V3.RunSelection.SkipWith(reason);
+            }
+
             return null;
         }
         catch (InvalidOperationException ex)

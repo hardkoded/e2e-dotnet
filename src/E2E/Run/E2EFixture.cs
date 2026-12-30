@@ -812,6 +812,18 @@ public abstract class E2EFixture
     /// <summary><c>agents.default.maxSteps</c>: actions one <c>ActAsync</c> may take. <c>ActOptions.MaxSteps</c> can only lower it.</summary>
     protected virtual int MaxSteps => HostedConfig.Agent.MaxSteps ?? E2EDefaults.MaxSteps;
 
+    /// <summary>Titles the report's row of a test this instance skips before its session starts as a session would (see <see cref="HostTestFilters.TitleLeftOutAsync"/>).</summary>
+    internal Task TitleLeftOutAsync(string method, string title, CancellationToken cancellationToken) =>
+        HostTestFilters.TitleLeftOutAsync(
+            Config,
+            TestFile ?? GetType().Name,
+            method,
+            title,
+            DeclaredTarget.Name,
+            ResultsDirectory,
+            cancellationToken
+        );
+
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
     internal virtual string? TestFile => TestFileOf(GetType());
 

@@ -196,12 +196,8 @@ public sealed class ContextDeviceMembersTests : HarnessTestBase
         Assert.Equal(["dismissKeyboard", "dismissKeyboard"], h.Fake.Methods(before));
     }
 
-    /// <summary>
-    /// Partial: upstream also invokes the agent's <c>tv_remote</c> tool through <c>remoteTool(h, 'select')</c>. The
-    /// <c>tools.ts</c> agent tools are deferred to e2e-inc/e2e#4831, so that one change is left out.
-    /// </summary>
     [Fact]
-    public async Task Partial_Counts_a_back_home_remote_or_hardware_button_press_shake_lock_unlock_alert_keyboard_rotation_fold_or_locale_change_as_an_action_so_a_control_that_arrives_with_it_waits_out_the_transition_budget()
+    public async Task Counts_a_back_home_remote_or_hardware_button_press_shake_lock_unlock_alert_keyboard_rotation_fold_or_locale_change_as_an_action_so_a_control_that_arrives_with_it_waits_out_the_transition_budget()
     {
         var clock = new TestClock { ManualTimers = true };
         var h = NewHarness(new HarnessOptions { Transition = 120, Time = clock });
@@ -213,6 +209,7 @@ public sealed class ContextDeviceMembersTests : HarnessTestBase
             () => h.Handle.Back!(Harness.TestCall()),
             () => device.HomeAsync(),
             () => device.PressRemoteAsync(RemoteKey.Menu),
+            () => EngineHelpers.RemoteTool(h, "select"),
             () => device.PressButtonAsync(HardwareButton.VolumeUp),
             () => device.ShakeAsync(),
             () => device.LockAsync(),

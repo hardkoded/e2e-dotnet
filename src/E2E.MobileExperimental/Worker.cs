@@ -25,8 +25,38 @@ internal sealed record MobileRuntime
 
     public IStateCommandRunner? StateRunner { get; init; }
 
+    /// <summary>.NET-only: stands in for upstream's <c>createLocalStorageBackend</c>, which its tests replace with a module mock.</summary>
+    public Func<IStorageBackend>? CreateLocalStorageBackend { get; init; }
+
     /// <summary>The running surfaces the device tools pick from. Upstream's <c>open</c> set.</summary>
     public HashSet<NativeMobileSurface> Open { get; } = [];
+
+    /// <summary>.NET-only: a copy of <see cref="Open"/> taken under its lock, as workers that share an engine run in parallel.</summary>
+    public IReadOnlyList<NativeMobileSurface> OpenSurfaces()
+    {
+        lock (Open)
+        {
+            return [.. Open];
+        }
+    }
+
+    /// <summary>.NET-only: <c>open.add</c> under the lock.</summary>
+    public void AddOpen(NativeMobileSurface surface)
+    {
+        lock (Open)
+        {
+            Open.Add(surface);
+        }
+    }
+
+    /// <summary>.NET-only: <c>open.delete</c> under the lock.</summary>
+    public void RemoveOpen(NativeMobileSurface surface)
+    {
+        lock (Open)
+        {
+            Open.Remove(surface);
+        }
+    }
 
     /// <summary>.NET-only: the clock the surface's waits and cleanup budgets read, so a test can drive them.</summary>
     public TimeProvider? Time { get; init; }
@@ -87,7 +117,13 @@ internal static class Worker
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(resource);
-        var surface = new NativeMobileSurface(runtime.Pool.Access, runtime.Settings, runtime.StateRunner, runtime.Time);
+        var surface = new NativeMobileSurface(
+            runtime.Pool.Access,
+            runtime.Settings,
+            runtime.StateRunner,
+            runtime.Time,
+            runtime.CreateLocalStorageBackend
+        );
         try
         {
             await surface.Start(runtime.App, projectRoot, resource, signal).ConfigureAwait(false);
@@ -407,10 +443,10 @@ internal static class Worker
                 throw;
             }
 
-            runtime.Open.Add(primary);
+            runtime.AddOpen(primary);
             var held = new HeldSurface(primary, closeOptions => ReleaseSurface(primary, async () =>
                     {
-                        runtime.Open.Remove(primary);
+                        runtime.RemoveOpen(primary);
                         try
                         {
                             await primary.Close(closeOptions).ConfigureAwait(false);
@@ -491,10 +527,10 @@ internal static class Worker
                 _extra.Add(started);
             }
 
-            runtime.Open.Add(surface);
+            runtime.AddOpen(surface);
             var held = new HeldSurface(surface, closeOptions => ReleaseSurface(surface, async () =>
                     {
-                        runtime.Open.Remove(surface);
+                        runtime.RemoveOpen(surface);
                         lock (_gate)
                         {
                             _extra.Remove(started);
@@ -549,7 +585,7 @@ internal static class Worker
 
             foreach (var held in new[] { primary }.Concat(extra.Select(item => item.Surface)))
             {
-                runtime.Open.Remove(held);
+                runtime.RemoveOpen(held);
             }
 
             using var budget = new CleanupBudget(options.Signal, options.Timeout, _time);

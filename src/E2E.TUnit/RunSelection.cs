@@ -91,15 +91,6 @@ internal static class RunSelection
         }
     }
 
-    /// <summary>Ends a test the filters left out as skipped, with their reason, before its session starts.</summary>
-    public static void SkipIfLeftOut(Type fixture, string? method, Func<string> target)
-    {
-        if (ReasonFor(fixture, method, target) is { } reason)
-        {
-            Skip.Test(reason);
-        }
-    }
-
     /// <summary>Ends a setup test as skipped when it already ran for a test that restores its session (see <c>SetupDependencies</c>).</summary>
     public static void SkipIfSetupRan(Type fixture, string? method)
     {

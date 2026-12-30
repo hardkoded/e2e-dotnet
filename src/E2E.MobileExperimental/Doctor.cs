@@ -23,19 +23,6 @@ internal static partial class Doctor
     /// <summary>Upstream's <c>PLIST_MS</c>.</summary>
     private const double PlistMs = 5_000;
 
-    /// <summary>Upstream's <c>DEVICE_CHECKS</c>.</summary>
-    private static readonly HashSet<string> s_deviceChecks = new(StringComparer.Ordinal)
-    {
-        "device",
-        "lock",
-        "android-device",
-        "simulator",
-        "screen",
-        "accessibility",
-        "input",
-        "signing",
-    };
-
     /// <summary>Upstream's <c>SIMULATOR_SDK</c>.</summary>
     private static readonly Dictionary<string, string> s_simulatorSdk = new(StringComparer.Ordinal)
     {
@@ -158,7 +145,7 @@ internal static partial class Doctor
                 DoctorStatus.Warn => EngineDoctorStatus.Warn,
                 _ => EngineDoctorStatus.Fail,
             },
-            device is null || !s_deviceChecks.Contains(id) ? text : $"\"{device}\": {text}"
+            device is null || !check.OnDevice ? text : $"\"{device}\": {text}"
         );
     }
 

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using E2E.Engine;
 using Microsoft.Playwright;
 
@@ -174,5 +175,92 @@ public sealed class OffPageLocateTests
             ["inner"],
             await IdsAsync(WebLocators.SelectorNode("iframe >> internal:control=enter-frame >> button"))
         );
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Reads_in_frame_locators_and_resolves_a_frame_that_goes_during_a_locate_again(BrowserName browser)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        var type = browser == BrowserName.Firefox ? playwright.Firefox : playwright.Webkit;
+        if (!File.Exists(type.ExecutablePath))
+        {
+            return;
+        }
+
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url + "/login",
+            new WebEngineOptions { BrowserName = browser, Headless = true }
+        );
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
+        await page.GotoAsync(site.Url + "/form");
+        await page.SetContentAsync(
+            """
+            <iframe id="outer" srcdoc="<iframe srcdoc='<form data-testid=form><button data-testid=deep>Deep</button></form>'></iframe>"></iframe>
+            """
+        );
+        await page.FrameLocator("#outer").FrameLocator("iframe").Locator("button").WaitForAsync();
+
+        var deep = WebLocators.FrameNode(
+            "#outer",
+            WebLocators.FrameNode("iframe", LocatorExpression.ForRole("button", null, new RoleOptions()))
+        );
+        var none = WebLocators.FrameNode("#outer", WebLocators.SelectorNode("button"));
+
+        async Task<string[]> IdsAsync(LocatorExpression expression) =>
+            [.. (await session.LocateAsync(expression, Timeout, CancellationToken.None)).Select(node => node.TestId!)];
+
+        Assert.Equal(["deep"], await IdsAsync(deep));
+        Assert.Empty(await IdsAsync(none));
+
+        static LocatorExpression InInner(LocatorExpression source) =>
+            WebLocators.FrameNode("#outer", WebLocators.FrameNode("iframe", source));
+
+        // A selector inside the frames as a has filter and as the parent of a query.
+        var form = InInner(WebLocators.SelectorNode("form"));
+        Assert.Equal(
+            ["form"],
+            await IdsAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = form,
+                    Has = InInner(WebLocators.SelectorNode("button")),
+                }
+            )
+        );
+        Assert.Equal(
+            ["deep"],
+            await IdsAsync(LocatorExpression.ForRole("button", null, new RoleOptions()) with { Parent = form })
+        );
+
+        // The page keeps removing and replacing the frame, so some locates lose it between its resolution and the read.
+        await page.EvaluateAsync(
+            """
+            () => {
+              const html = document.getElementById('outer').outerHTML;
+              let shown = true;
+              window.churn = setInterval(() => {
+                if (shown) document.getElementById('outer').remove();
+                else document.body.insertAdjacentHTML('beforeend', html);
+                shown = !shown;
+              }, 30);
+            }
+            """
+        );
+        for (var i = 0; i < 100; i++)
+        {
+            var started = Stopwatch.StartNew();
+            string[] ids = [];
+            var thrown = await Record.ExceptionAsync(async () => ids = await IdsAsync(none));
+            // It reads no match, or says the frame is not there.
+            Assert.True(thrown is null or EngineException { Retryable: true }, thrown?.ToString());
+            Assert.Empty(ids);
+
+            // A read that waited for a missing frame would take the whole budget.
+            Assert.True(started.Elapsed < Timeout / 2);
+        }
     }
 }
