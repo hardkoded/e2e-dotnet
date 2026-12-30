@@ -87,7 +87,7 @@ public sealed class CoreTests : IAsyncLifetime
     // The port's context also holds the engine's members as Members<T>, so the gadget is read there, and its Name/Target are the
     // one C# class's, where upstream's launched context has neither.
     [Fact]
-    public async Task Launches_straight_into_a_context_with_screen_storage_and_the_engine_members_and_create_opens_siblings_at_once()
+    public async Task Launches_straight_into_a_context_with_screen_storage_and_engine_members()
     {
         var fake = new CoreFakeEngine(
             scene:
@@ -106,7 +106,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal("fake", context.Platform);
         await context.Screen.NavigateAsync("/");
         Assert.Equal("39,000", await context.Screen.GetByTestId("sale-price").TextContentAsync());
-        Assert.Equal("gadget on fake", context.Members<CoreFakeFixtures>().Gadget.Describe());
+        Assert.Equal("gadget on handle 0", context.Members<CoreFakeFixtures>().Gadget.Describe());
         Assert.IsType<ContextStorage>(context.Storage);
         Assert.NotNull(context.Agent);
         // None of the host and session members launch() replaced.

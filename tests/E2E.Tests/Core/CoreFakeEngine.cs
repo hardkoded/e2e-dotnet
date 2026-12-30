@@ -439,7 +439,7 @@ internal sealed class CoreFakeEngine
                 Extend = (step, _) =>
                 {
                     owner.OnExtend?.Invoke(index);
-                    var gadget = new CoreGadget(step, owner.Platform);
+                    var gadget = new CoreGadget(step, index);
                     owner.OnFixturesAt?.Invoke(index);
                     return new EngineExtension { Context = new CoreFakeFixtures(gadget) };
                 },
@@ -615,10 +615,10 @@ internal sealed class CoreFakeEngine
 /// The contributed fixture of upstream's fake engine (<c>gadget: true</c>): <c>hang</c> is a recorded step of the session, which fails once its
 /// <c>timeout</c> passes, as upstream's does through the step's own timeout.
 /// </summary>
-internal sealed class CoreGadget(EngineStepFactory step, string platform)
+internal sealed class CoreGadget(EngineStepFactory step, int handle)
 {
     /// <summary>Upstream's <c>gadget.describe</c>.</summary>
-    public string Describe() => "gadget on " + platform;
+    public string Describe() => $"gadget on handle {handle}";
 
     /// <summary>Upstream's <c>gadget.poke</c>: a step that answers <c>poked {what}</c>.</summary>
     public Task<string> PokeAsync(string what) =>
