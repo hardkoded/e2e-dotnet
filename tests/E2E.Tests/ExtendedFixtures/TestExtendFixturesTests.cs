@@ -338,9 +338,7 @@ public sealed class TestExtendFixturesTests
                     await finished.Task;
                 })],
             // A worker-isolation engine, as a device is: its fixtures reach worker fixtures.
-            new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, () =>
-                new Dictionary<string, object?> { ["gadget"] = engine.Gadget }
-            )
+            new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, CoreFakeEngine.Fixtures)
         );
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, RunProject.ResultByTitle(outcome, "times out").Status);
         Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "next test").Status);
@@ -419,7 +417,7 @@ public sealed class TestExtendFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    EngineDefinition = engine.Engine,
                     EngineFixtures = engineFixtures,
                     Tests = tests,
                 }

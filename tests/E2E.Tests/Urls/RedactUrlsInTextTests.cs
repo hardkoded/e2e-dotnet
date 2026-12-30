@@ -32,7 +32,7 @@ public sealed class RedactUrlsInTextTests : IAsyncLifetime
     private async Task<Context> LaunchAsync(Func<string, Exception?> onNavigate, LaunchApp? app = null)
     {
         var context = await Launch.LaunchAsync(
-            new CoreFakeEngine { OnNavigate = onNavigate },
+            new CoreFakeEngine { OnNavigate = onNavigate }.Engine,
             new LaunchOptions
             {
                 App = app,

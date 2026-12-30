@@ -74,7 +74,7 @@ public sealed class AppLogFilesThatCannotBeWrittenTests : IClassFixture<AppLogFi
                     new RunProjectOptions
                     {
                         Tests = [new InMemoryTest("blocked", session => Block(session, "/block"))],
-                        EngineHandle = EngineHandleAdapter.ToHandle(LoggingEngine()),
+                        EngineDefinition = LoggingEngine().Engine,
                         NoCache = true,
                         Config = config,
                     }
@@ -104,7 +104,7 @@ public sealed class AppLogFilesThatCannotBeWrittenTests : IClassFixture<AppLogFi
                                 Scopes = [members],
                             },
                         ],
-                        EngineHandle = EngineHandleAdapter.ToHandle(LoggingEngine()),
+                        EngineDefinition = LoggingEngine().Engine,
                         NoCache = true,
                         Config = config,
                     }

@@ -41,7 +41,7 @@ public sealed class StandaloneSessionDeadlineTests : IAsyncLifetime
         var opened = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(engine),
+                Definition = engine.Engine,
                 TargetName = "fake",
                 ProjectRoot = _report.Output,
                 Env = new Dictionary<string, string?>(),
@@ -57,7 +57,7 @@ public sealed class StandaloneSessionDeadlineTests : IAsyncLifetime
             ResultsDirectory = _report.Results,
             ProjectRoot = _report.Output,
             TargetName = "fake",
-            EngineHandle = EngineHandleAdapter.ToHandle(engine),
+            Definition = engine.Engine,
             CacheEnabled = false,
             TestTitle = "deadline",
             TestTimeout = timeout,

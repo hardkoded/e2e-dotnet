@@ -45,7 +45,7 @@ public sealed class ToPassDefaultsInAProjectTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = config,
                     Tests = tests,
                 }

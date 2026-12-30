@@ -51,7 +51,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
 
     private async Task<Context> Host(CoreFakeEngine engine, LaunchOptions? options = null)
     {
-        var opened = await Launch.LaunchAsync(engine, Options(options));
+        var opened = await Launch.LaunchAsync(engine.Engine, Options(options));
         _launched.Add(opened);
         return opened;
     }
@@ -102,7 +102,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
 
     private PreparedEngine Prepare(CoreFakeEngine engine) =>
         Launch.Prepare(
-            engine,
+            engine.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -159,7 +159,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         var resume = new Gate();
         var fake = new CoreFakeEngine { OnOpenAt = _ => resume.Task };
         var runtime = Launch.Prepare(
-            (IEngine)fake,
+            fake.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -237,8 +237,8 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     {
         var fake = new CoreFakeEngine
         {
-            OnPrepare = _ => throw new InvalidOperationException("startup failed"),
-            OnDispose = () => throw new InvalidOperationException("release failed"),
+            OnEngineStart = () => throw new InvalidOperationException("startup failed"),
+            OnPrepareDispose = () => throw new InvalidOperationException("release failed"),
         };
         var runtime = Prepare(fake);
         var startup = await FailureOf(Launch.LaunchAsync(runtime));
@@ -248,7 +248,13 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains(ErrorsOf(disposal), message => message.Contains("release failed", StringComparison.Ordinal));
         // A fresh engine: the port refuses to reuse an instance whose last shutdown failed.
         var direct = await FailureOf(
-            Host(new CoreFakeEngine { OnPrepare = fake.OnPrepare, OnDispose = fake.OnDispose })
+            Host(
+                new CoreFakeEngine
+                {
+                    OnEngineStart = fake.OnEngineStart,
+                    OnPrepareDispose = fake.OnPrepareDispose,
+                }.Engine
+            )
         );
         Assert.Contains("startup failed", direct.Message, StringComparison.Ordinal);
         Assert.Contains("release failed", direct.Message, StringComparison.Ordinal);
@@ -300,7 +306,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             },
         };
         await using var runtime = Launch.Prepare(
-            fake,
+            fake.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -519,7 +525,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(
-                new CoreFakeEngine(),
+                new CoreFakeEngine().Engine,
                 Options(
                     new LaunchOptions
                     {
@@ -588,7 +594,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     {
         var twice = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(
-                new CoreFakeEngine(),
+                new CoreFakeEngine().Engine,
                 Options(
                     new LaunchOptions
                     {
@@ -604,7 +610,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Equal("INVALID_CONFIG", twice.Code);
         var unset = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(
-                new CoreFakeEngine(),
+                new CoreFakeEngine().Engine,
                 Options(
                     new LaunchOptions
                     {
@@ -629,7 +635,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         var observer = await Host(engine);
         await observer.Screen.NavigateAsync("/");
         await using var runtime = Launch.Prepare(
-            (IEngine)engine,
+            engine.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -690,7 +696,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
                     : null,
         };
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Launch.LaunchAsync(slow, Options(new LaunchOptions { Storage = storage, Clock = clock }))
+            Launch.LaunchAsync(slow.Engine, Options(new LaunchOptions { Storage = storage, Clock = clock }))
         );
         Assert.Equal("SESSION_EXPIRED", refused.Code);
         Assert.Equal(1, expired);

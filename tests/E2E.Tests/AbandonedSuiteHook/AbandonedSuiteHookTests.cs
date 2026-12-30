@@ -46,9 +46,7 @@ public sealed class AbandonedSuiteHookTests
         });
         // A worker-isolation engine, as a device is: its fixtures reach suite hooks, and the next file runs on the same one.
         var engine = new CoreFakeEngine();
-        var fixtures = new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, () =>
-            new Dictionary<string, object?> { ["gadget"] = engine.Gadget }
-        );
+        var fixtures = new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, CoreFakeEngine.Fixtures);
         var project = RunProject.CreateProject();
         try
         {
@@ -56,7 +54,7 @@ public sealed class AbandonedSuiteHookTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    EngineDefinition = engine.Engine,
                     EngineFixtures = fixtures,
                     Config = """{ "cleanupTimeout": 300 }""",
                     Tests =

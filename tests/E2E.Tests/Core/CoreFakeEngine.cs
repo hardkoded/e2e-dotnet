@@ -10,16 +10,27 @@ namespace E2E.Tests.Core;
 
 /// <summary>
 /// An in-memory engine for the core tests: a scene of nodes, a saved state of <c>{ "ok": true }</c>, and hooks for the calls a test fails. Upstream's
-/// <c>createFakeEngine</c> (<c>tests/helpers/fake-engine.ts</c>), with the <c>scene</c>, <c>state</c>, <c>onNavigate</c>, and <c>onCapture</c> options and
-/// the <c>restoredStates</c>, <c>inits</c>, <c>attemptsStarted</c> and <c>disposes</c> counts the core tests read, and the <c>device</c> and <c>links</c> options:
-/// a device engine pins an app and relaunches it, and one with links opens them, as <c>session.openLink</c> does.
+/// <c>createFakeEngine</c> (<c>tests/helpers/fake-engine.ts</c>), with the <c>scene</c>, <c>state</c>, <c>onStart</c>, <c>onPrepareDispose</c>,
+/// <c>onNavigate</c>, <c>onCapture</c>, and <c>gadget</c> options, the <c>restoredStates</c> and <c>stats()</c> the core tests read, and the
+/// <c>device</c> and <c>links</c> options: a device engine pins an app and relaunches it, and one with links opens them.
+/// <see cref="Engine"/> is the engine a test hands to core, and each handle it opens declares what the fake was asked for.
 /// </summary>
-internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEngine, IDisposableEngine
+internal sealed class CoreFakeEngine
 {
     /// <summary>The app's name; unset, its URL, as a web engine names it.</summary>
     public string? AppName { get; init; }
 
-    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => AppName ?? app.Url ?? "test-app";
+    /// <summary>The engine under test: one object for the fake's life, as core keys what it prepared and started on the engine.</summary>
+    public Engine<object> Engine =>
+        field ??= new Engine<object>
+        {
+            Name = Name,
+            Version = Version,
+            Platform = Platform,
+            AppIdentity = (app, _) => AppName ?? app.Url ?? "test-app",
+            Prepare = PrepareAsync,
+            Start = StartAsync,
+        };
 
     private readonly List<EngineStorageData> _restored = [];
     private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
@@ -65,18 +76,22 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         _trackUrl = trackUrl;
         VideoLinks = videoLinks ?? [];
         Scene = scene ?? [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
-        Capabilities =
-            EngineCapabilities.Observation
-            | EngineCapabilities.Actions
-            | EngineCapabilities.Screenshot
-            | (locate ? EngineCapabilities.Location : 0)
-            | (state ? EngineCapabilities.State : 0)
-            | (device ? EngineCapabilities.PinnedApp : 0)
-            | (links ? EngineCapabilities.OpenLink : 0)
-            | (video ? EngineCapabilities.Video : 0)
-            | (logs ? EngineCapabilities.Logs : 0)
-            | (errors ? EngineCapabilities.Errors : 0);
+        _locates = locate;
+        _state = state;
+        _device = device;
+        _links = links;
+        _video = video;
+        _logs = logs;
+        _errors = errors;
     }
+
+    private readonly bool _locates;
+    private readonly bool _state;
+    private readonly bool _device;
+    private readonly bool _links;
+    private readonly bool _video;
+    private readonly bool _logs;
+    private readonly bool _errors;
 
     private readonly bool _trackUrl;
 
@@ -95,7 +110,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>Runs when a session opens, with its index, after it is counted: a throw fails the open and closes the session, as upstream's <c>onOpen(options, index)</c> does.</summary>
     public Func<int, Task>? OnOpenAt { get; init; }
 
-    /// <summary>Runs while a session's engine members are built (<see cref="IEngineFixtureHost.CreateFixtures"/>), with its index: a throw fails the open. Upstream's <c>extend</c> hook, which gets the handle.</summary>
+    /// <summary>Runs while a handle's members are built (<see cref="EngineSessionHandle.Extend"/>), with its index: a throw fails the open. Upstream's <c>extend</c> hook, which gets the handle.</summary>
     public Action<int>? OnFixturesAt { get; init; }
 
     /// <summary>What the engine did, in order: <c>init</c>, <c>startAttempt:N</c>, <c>endAttempt:N</c>, <c>dispose</c>. Upstream's <c>events</c>.</summary>
@@ -124,48 +139,39 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     public (int Inits, int AttemptsStarted, int AttemptsEnded, int Disposes) Stats() =>
         (Volatile.Read(ref _inits), Starts, Disposes, Volatile.Read(ref _finishes));
 
-    private readonly List<(string? TargetName, string? HostId)> _initInfos = [];
-    private readonly List<string?> _hostIds = [];
-
-    /// <summary>The target and host id each session's start was given, in order. Upstream's <c>inits</c>.</summary>
-    public IReadOnlyList<(string? TargetName, string? HostId)> InitInfos
+    private async Task<EngineWorker> StartAsync(EngineStartOptions<object> options)
     {
-        get
+        if (OnEngineStart is { } onStart)
         {
-            lock (_initInfos)
-            {
-                return [.. _initInfos];
-            }
+            await onStart().ConfigureAwait(false);
         }
+
+        return new EngineWorker { Open = OpenAsync, Dispose = DisposeWorkerAsync };
     }
 
-    /// <summary>The host id of each prepare, start, and finish the engine saw, in order.</summary>
-    public IReadOnlyList<string?> HostIds
-    {
-        get
-        {
-            lock (_hostIds)
-            {
-                return [.. _hostIds];
-            }
-        }
-    }
+    /// <summary>Runs when the engine starts a worker: a throw fails the launch. Upstream's <c>onStart</c>.</summary>
+    public Func<Task>? OnEngineStart { get; init; }
 
-    private void SawHost(string? hostId)
-    {
-        lock (_hostIds)
-        {
-            _hostIds.Add(hostId);
-        }
-    }
+    /// <summary>Runs when what prepare provisioned is released, after it is counted: a throw fails the release. Upstream's <c>onPrepareDispose</c>.</summary>
+    public Func<Task>? OnPrepareDispose { get; init; }
 
-    public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
+    private Task<EnginePrepareResult<object>> PrepareAsync(EnginePrepareOptions options)
     {
-        SawHost(info.HostId);
-        OnPrepare?.Invoke(info);
+        OnPrepare?.Invoke(options);
         Event("init");
         Interlocked.Increment(ref _inits);
-        return Task.FromResult(OnPrepareResult?.Invoke(info) ?? new EnginePrepareResult());
+        var result = OnPrepareResult?.Invoke(options) ?? new EnginePrepareResult<object>();
+        return Task.FromResult(result with { Dispose = FinishAsync });
+    }
+
+    private async Task FinishAsync(EngineDisposeOptions options)
+    {
+        Event("dispose");
+        Interlocked.Increment(ref _finishes);
+        if (OnPrepareDispose is { } onPrepareDispose)
+        {
+            await onPrepareDispose().ConfigureAwait(false);
+        }
     }
 
     private int _workerDisposes;
@@ -173,7 +179,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>How many times a host shut the engine's worker down. Upstream's <c>disposes</c> of a worker scope.</summary>
     public int WorkerDisposes => Volatile.Read(ref _workerDisposes);
 
-    public async Task DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken)
+    private async Task DisposeWorkerAsync(EngineDisposeOptions options)
     {
         Interlocked.Increment(ref _workerDisposes);
         if (OnDispose is { } onDispose)
@@ -190,14 +196,6 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Runs when a context's members are built, with the index of its session; throw to fail the context. Upstream's <c>extend</c> hook, which gets the handle.</summary>
     public Action<int>? OnExtend { get; init; }
-
-    public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
-    {
-        SawHost(info.HostId);
-        Event("dispose");
-        Interlocked.Increment(ref _finishes);
-        return Task.CompletedTask;
-    }
 
     /// <summary>The links the sessions opened through <c>OpenLinkAsync</c>, in order.</summary>
     public IReadOnlyList<string> OpenedLinks
@@ -242,7 +240,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// Answers a session's <c>locate</c> in place of the scene, with the budget the call was handed and its operation: upstream's <c>locate</c> option of
     /// <c>createFakeEngine</c>. The engine then declares the location capability, and records each call as <c>locate</c> in <see cref="Operations"/>.
     /// </summary>
-    public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? OnLocate { get; init; }
+    public Func<LocatorExpression, EngineCall, Task<IReadOnlyList<SemanticNode>>>? OnLocate { get; init; }
 
     /// <summary>Runs before a session answers an observation. Upstream's <c>observe</c> option of <c>createFakeEngine</c>.</summary>
     public Func<Task>? OnObserve { get; init; }
@@ -297,44 +295,23 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public string Platform { get; }
 
-    public string? FixtureName => "gadget";
-
     /// <summary>The engine's version. Upstream's <c>version</c> option of <c>createFakeEngine</c>.</summary>
     public string Version { get; }
 
-    public EngineCapabilities Capabilities { get; }
-
-    /// <summary>Contributes the <c>gadget</c> fixture. Upstream's <c>fixtures: true</c>.</summary>
-    public CoreFakeFixtures CreateFixtures(IEngineSession session, Context context)
-    {
-        if (OnExtend is { } onExtend && EngineSession.Unwrap(session) is Session own)
-        {
-            onExtend(own.Index);
-        }
-
-        return new("gadget on " + Platform);
-    }
-
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+    private async Task<EngineSessionHandle> OpenAsync(EngineOpenOptions options)
     {
         var index = Interlocked.Increment(ref _starts) - 1;
         Event($"startAttempt:{index}");
-        lock (_initInfos)
+        lock (_openOptions)
         {
-            _initInfos.Add((options.TargetName, options.HostId));
-        }
-
-        SawHost(options.HostId);
-        lock (_startOptions)
-        {
-            _startOptions.Add(options);
+            _openOptions.Add(options);
         }
 
         OnStart?.Invoke(options);
 
         if (StartupLogLine is { } line)
         {
-            options.AppLog?.Invoke(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, line));
+            options.OnEvent?.Invoke(new EngineEvent.Console(AppLogLevel.Info, line));
         }
 
         if (OnStartAttempt is { } onStart)
@@ -347,7 +324,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             await onStartAt(index).ConfigureAwait(false);
         }
 
-        var session = new Session(this, options.ArtifactsDir) { Index = index };
+        var session = new Session(this, index, options.AttemptId);
         if (OnOpenAt is { } onOpen)
         {
             try
@@ -361,94 +338,120 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             }
         }
 
-        return session;
+        return session.Handle();
     }
 
-    private readonly List<EngineStartOptions> _startOptions = [];
+    private readonly List<EngineOpenOptions> _openOptions = [];
 
     /// <summary>Told to a session's app log while it starts, before any step: what an app prints as it boots.</summary>
     public string? StartupLogLine { get; init; }
 
-    /// <summary>Runs when a session starts, with what its start was given: where a test tells a notice through <see cref="EngineStartOptions.OnEvent"/>. Upstream's <c>onStart(options)</c>.</summary>
-    public Action<EngineStartOptions>? OnStart { get; init; }
+    /// <summary>Runs when a session starts, with what its open was given: where a test tells a notice through <see cref="EngineOpenOptions.OnEvent"/>. Upstream's <c>onOpen(options)</c>.</summary>
+    public Action<EngineOpenOptions>? OnStart { get; init; }
 
     /// <summary>Reports one event to the session started <paramref name="index"/>th, through the <c>OnEvent</c> it opened with. Upstream's <c>fake.emit(index, event)</c>.</summary>
     public void Emit(int index, EngineEvent engineEvent)
     {
-        lock (_startOptions)
+        lock (_openOptions)
         {
-            _startOptions[index].OnEvent!(engineEvent);
+            _openOptions[index].OnEvent!(engineEvent);
         }
     }
-
-    /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareInfo.Log"/>, as upstream's <c>onStart(options)</c> does with <c>options.onEvent</c>.</summary>
-    public Action<EnginePrepareInfo>? OnPrepare { get; init; }
-
-    /// <summary>What prepare returns: upstream tests override <c>provision</c> per call instead; the port's fake hook returns it here.</summary>
-    public Func<EnginePrepareInfo, EnginePrepareResult>? OnPrepareResult { get; init; }
 
     /// <summary>Reports one line of what the app did, to the session started <paramref name="index"/>th. Upstream's <c>fake.emit(index, event)</c> for <c>console</c>, <c>pageError</c>, <c>network</c>, <c>system</c>.</summary>
-    public void Emit(int index, AppLogEntry entry)
-    {
-        lock (_startOptions)
-        {
-            _startOptions[index].AppLog!(entry);
-        }
-    }
+    public void Emit(int index, AppLogEntry entry) =>
+        Emit(
+            index,
+            entry.Source switch
+            {
+                AppLogSource.Console => new EngineEvent.Console(entry.Level, entry.Text),
+                AppLogSource.Error => new EngineEvent.PageError(entry.Text, entry.Error),
+                _ => throw new NotSupportedException($"the fake reports no {entry.Source} line"),
+            }
+        );
 
-    /// <summary>Reports where the app went, to the session started <paramref name="index"/>th. Upstream's <c>fake.emit(index, { type: 'navigation', line })</c>.</summary>
-    public void Navigate(int index, string line)
-    {
-        lock (_startOptions)
-        {
-            _startOptions[index].Navigation!(line);
-        }
-    }
+    /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareOptions.OnEvent"/>.</summary>
+    public Action<EnginePrepareOptions>? OnPrepare { get; init; }
 
-    private void Record(string method, OperationContext context, TimeSpan? timeout = null, string? url = null)
+    /// <summary>What prepare returns beside its <c>Dispose</c>: upstream tests override <c>provision</c> per call instead.</summary>
+    public Func<EnginePrepareOptions, EnginePrepareResult<object>>? OnPrepareResult { get; init; }
+
+    private void Record(string method, EngineCall call, string? attemptId, string? url = null)
     {
         lock (_operations)
         {
-            _operations.Add(
-                (method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url, context.AttemptId)
-            );
+            _operations.Add((method, call.Timeout, call.Signal.IsCancellationRequested, url, attemptId));
         }
     }
 
-    /// <summary>The contributed <c>gadget</c> fixture of the session started last (upstream's <c>session.fixtures.gadget</c>, with <c>fixtures: true</c>).</summary>
-    public CoreGadget? Gadget { get; private set; }
+    /// <summary>The <c>gadget</c> fixture of an attempt, read off its context's members (upstream's <c>fixtures: true</c>), for a run's in-memory fixtures.</summary>
+    public static IReadOnlyDictionary<string, object?> Fixtures(Context? context) =>
+        new Dictionary<string, object?> { ["gadget"] = context?.Members<CoreFakeFixtures>().Gadget };
 
-    private sealed class Session(CoreFakeEngine owner, string? artifactsDir) : IEngineSession, IEngineFixtureHost
+    private sealed class Session(CoreFakeEngine owner, int index, string? attemptId)
     {
-        public int Index { get; init; }
-
-        void IEngineFixtureHost.CreateFixtures(EngineFixtureContext context)
-        {
-            owner.Gadget = new CoreGadget(context);
-            owner.OnFixturesAt?.Invoke(Index);
-        }
-
-        public string Route => _route;
-
+        private readonly NodeTable _nodes = new();
         private string _route = "/";
-
         private string? _location;
+        private string? _videoStartedAt;
 
-        public Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken)
-        {
-            owner.Record("session.open", context, url: url);
-            return OpenAsync(url, cancellationToken);
-        }
+        /// <summary>The handle core drives: each member it declares is one capability the fake was asked for.</summary>
+        public EngineSessionHandle Handle() =>
+            new()
+            {
+                Observe = async (_, call) =>
+                {
+                    owner.Record("observe", call, attemptId);
+                    var snapshot = EngineHandleWrap.SnapshotOf(await ObserveAsync().ConfigureAwait(false));
+                    _nodes.Remember(snapshot);
+                    return snapshot;
+                },
+                Locate = LocateAsync,
+                Perform = PerformAsync,
+                Actions = new EngineActions
+                {
+                    Kinds =
+                    [
+                        .. EngineActionKinds.Locator.Where(kind =>
+                            kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                        ),
+                    ],
+                },
+                Logs = owner._logs ? true : null,
+                Errors = owner._errors ? true : null,
+                // A device engine opens no URL: it launches and restarts its app, and opens links when it was asked to.
+                Navigate = owner._device
+                    ? owner._links
+                        ? OpenLinkAsync
+                        : null
+                    : OpenAsync,
+                OpenApp = owner._device ? (_, call) => RestartAsync(call) : null,
+                Restart = owner._device ? RestartAsync : null,
+                Reset = owner._device ? _ => Task.CompletedTask : null,
+                Storage = owner._state ? new EngineStorage { Get = CaptureStateAsync, Set = RestoreStateAsync } : null,
+                Artifacts = new EngineArtifacts
+                {
+                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png")),
+                    StartVideo = owner._video ? StartVideoAsync : null,
+                    StopVideo = owner._video ? StopVideoAsync : null,
+                },
+                // Upstream's `gadget: true`: the context's members, built over the step factory of the attempt that reads them.
+                Extend = (step, _) =>
+                {
+                    owner.OnExtend?.Invoke(index);
+                    var gadget = new CoreGadget(step, owner.Platform);
+                    owner.OnFixturesAt?.Invoke(index);
+                    return new EngineExtension { Context = new CoreFakeFixtures(gadget) };
+                },
+                Dispose = _ => DisposeAsync(),
+            };
 
-        public Task RestartAsync(OperationContext context, CancellationToken cancellationToken)
+        private async Task OpenAsync(EngineNavigateOptions options, EngineCall call)
         {
-            owner.Record("session.restart", context);
-            return Task.CompletedTask;
-        }
-
-        public async Task OpenAsync(string url, CancellationToken cancellationToken)
-        {
-            owner.OnNavigateAt?.Invoke(url, Index);
+            Internal.Options.RejectUnknownOptions("screen.navigate", options.Options);
+            var url = options.Url;
+            owner.Record("session.open", call, attemptId, url);
+            owner.OnNavigateAt?.Invoke(url, index);
             if (owner.OnNavigate?.Invoke(url) is { } failure)
             {
                 throw failure;
@@ -468,48 +471,45 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
             if (owner.OnOpenUrl is { } onOpenUrl)
             {
-                await onOpenUrl(Index, url).ConfigureAwait(false);
+                await onOpenUrl(index, url).ConfigureAwait(false);
             }
         }
 
-        public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken)
+        private Task RestartAsync(EngineCall call)
         {
-            owner.Record("session.openLink", context);
+            owner.Record("session.restart", call, attemptId);
+            return Task.CompletedTask;
+        }
+
+        private Task OpenLinkAsync(EngineNavigateOptions options, EngineCall call)
+        {
+            owner.Record("session.openLink", call, attemptId);
             lock (owner._openedLinks)
             {
-                owner._openedLinks.Add(url);
+                owner._openedLinks.Add(options.Url);
             }
 
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            OperationContext context,
-            CancellationToken cancellationToken
-        )
+        private async Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, EngineCall call)
         {
-            owner.Record("locate", context, timeout);
-            return owner.OnLocate is { } onLocate
-                ? onLocate(expression, context with { Signal = cancellationToken })
-                : LocateAsync(expression, timeout, cancellationToken);
+            owner.Record("locate", call, attemptId);
+            var found = owner.OnLocate is { } onLocate
+                ? await onLocate(expression, call).ConfigureAwait(false)
+                :
+                [
+                    .. E2E.LocatorResolver.Resolve(
+                        await ObserveAsync().ConfigureAwait(false),
+                        expression,
+                        expression.IncludeHidden
+                    ),
+                ];
+            _nodes.RememberLocated(found);
+            return found;
         }
 
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
+        private async Task<Observation> ObserveAsync()
         {
             if (owner.OnObserve is { } observe)
             {
@@ -518,41 +518,16 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
             return new Observation
             {
-                Route = Route,
+                Route = _route,
                 Location = _location,
-                Roots = [.. (owner.Observed()).Select(n => n)],
+                Roots = owner.Observed(),
             };
         }
 
-        public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
+        private Task PerformAsync(NodeRef reference, LocatorAction action, EngineCall call)
         {
-            owner.Record("observe", context);
-            return ObserveAsync(cancellationToken);
-        }
-
-        public Task<Observation> ObserveAsync(
-            TimeSpan timeout,
-            OperationContext context,
-            CancellationToken cancellationToken
-        )
-        {
-            owner.Record("observe", context, timeout);
-            return ObserveAsync(cancellationToken);
-        }
-
-        public Task<Observation> ObserveAsync(
-            ObserveOptions? options,
-            TimeSpan timeout,
-            OperationContext context,
-            CancellationToken cancellationToken
-        )
-        {
-            owner.Record("observe", context, timeout);
-            return ObserveAsync(cancellationToken);
-        }
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
+            var node = _nodes.Find(reference)
+                ?? throw new EngineException("NODE_STALE", $"ref {reference.Id} names no node", retryable: true);
             lock (owner._performed)
             {
                 owner._performed.Add((node, action));
@@ -570,17 +545,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.CompletedTask;
         }
 
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-        {
-            var absolute = Path.Combine(artifactsDir!, "screenshots", "fake.png");
-            Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-            File.WriteAllBytes(absolute, [0x89, 0x50, 0x4E, 0x47]);
-            return Task.FromResult("screenshots/fake.png");
-        }
-
-        public async Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken)
+        private async Task<EngineStorageData> CaptureStateAsync(EngineCall call)
         {
             if (owner.OnCaptureTask is { } capture)
             {
@@ -595,7 +560,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 );
         }
 
-        public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)
+        private Task RestoreStateAsync(EngineStorageData state, EngineCall call)
         {
             lock (owner._restored)
             {
@@ -605,24 +570,20 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.CompletedTask;
         }
 
-        private string? _videoStartedAt;
-
-        public Task StartVideoAsync(CancellationToken cancellationToken)
+        private Task StartVideoAsync(EngineCall call)
         {
             _videoStartedAt = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
             return Task.CompletedTask;
         }
 
-        // Writes one small video/fake.webm into the attempt directory and reports it, after the links.
-        public Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken)
+        // Reports one small video/webm file, after the links.
+        private Task<IReadOnlyList<VideoSegment>> StopVideoAsync(EngineCall call)
         {
-            if (artifactsDir is null || _videoStartedAt is not { } startedAt)
+            if (_videoStartedAt is not { } startedAt)
             {
                 return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
             }
 
-            Directory.CreateDirectory(Path.Combine(artifactsDir, "engine", "video"));
-            File.WriteAllBytes(Path.Combine(artifactsDir, "engine", "video", "fake.webm"), [0x1A, 0x45, 0xDF, 0xA3]);
             _videoStartedAt = null;
             return Task.FromResult<IReadOnlyList<VideoSegment>>([
                 .. owner.VideoLinks.Select(url =>
@@ -634,43 +595,51 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                             StartedAt = startedAt,
                         }
                 ),
-                new VideoFile
-                {
-                    Data = Blob.OpenAsBlob(Path.Combine(artifactsDir, "engine", "video", "fake.webm"), "video/webm"),
-                    StartedAt = startedAt,
-                },
+                new VideoFile { Data = Blob.FromBytes([0x1A, 0x45, 0xDF, 0xA3], "video/webm"), StartedAt = startedAt },
             ]);
         }
 
-        public async ValueTask DisposeAsync()
+        public async Task DisposeAsync()
         {
-            owner.Event($"endAttempt:{Index}");
+            owner.Event($"endAttempt:{index}");
             Interlocked.Increment(ref owner._disposes);
             if (owner.OnClose is { } onClose)
             {
-                await onClose(Index).ConfigureAwait(false);
+                await onClose(index).ConfigureAwait(false);
             }
         }
     }
 }
 
 /// <summary>
-/// The contributed fixture of upstream's fake engine (<c>fixtures: true</c>): <c>hang</c> is a recorded <c>resource</c> step of the session, which fails
-/// once its <c>timeout</c> passes, as upstream's does through the step's own timeout.
+/// The contributed fixture of upstream's fake engine (<c>gadget: true</c>): <c>hang</c> is a recorded step of the session, which fails once its
+/// <c>timeout</c> passes, as upstream's does through the step's own timeout.
 /// </summary>
-internal sealed class CoreGadget(EngineFixtureContext context)
+internal sealed class CoreGadget(EngineStepFactory step, string platform)
 {
-    /// <summary>Upstream's <c>gadget.poke</c>: a <c>resource</c> step that answers <c>poked {what}</c>.</summary>
+    /// <summary>Upstream's <c>gadget.describe</c>.</summary>
+    public string Describe() => "gadget on " + platform;
+
+    /// <summary>Upstream's <c>gadget.poke</c>: a step that answers <c>poked {what}</c>.</summary>
     public Task<string> PokeAsync(string what) =>
-        context.RunOperationAsync(StepKind.Resource, "gadget.poke", what, () => Task.FromResult($"poked {what}"));
+        step.Step<string, string>(
+            new EngineStepOptions { Name = "gadget.poke", Label = args => (string)args[0]! },
+            (_, poked) => Task.FromResult($"poked {poked}")
+        )(what);
 
     public Task HangAsync(TimeSpan timeout) =>
-        context.RunOperationAsync<bool>(StepKind.Resource, "gadget.hang", "", async () =>
-        {
-            await Task.Delay(timeout).ConfigureAwait(false);
-            throw new TestException("STEP_TIMEOUT", $"gadget.hang timed out after {(int)timeout.TotalMilliseconds}ms");
-        });
+        step.Step<TimeSpan, bool>(
+            new EngineStepOptions { Name = "gadget.hang", Timeout = _ => EngineStepBudget.None },
+            async (_, after) =>
+            {
+                await Task.Delay(after).ConfigureAwait(false);
+                throw new TestException(
+                    "STEP_TIMEOUT",
+                    $"gadget.hang timed out after {(int)after.TotalMilliseconds}ms"
+                );
+            }
+        )(timeout);
 }
 
 /// <summary>What the fake engine contributes to a session: upstream's <c>gadget</c> fixture.</summary>
-internal sealed record CoreFakeFixtures(string Gadget);
+internal sealed record CoreFakeFixtures(CoreGadget Gadget);

@@ -50,7 +50,7 @@ public sealed class CoreTests : IAsyncLifetime
     private async Task<Context> HostOf(CoreFakeEngine engine, LaunchOptions? options = null)
     {
         var opened = await Launch.LaunchAsync(
-            (IEngine)engine,
+            engine.Engine,
             (options ?? new LaunchOptions()) with
             {
                 Cwd = _dir,
@@ -61,10 +61,19 @@ public sealed class CoreTests : IAsyncLifetime
         return opened;
     }
 
+    private async Task<Context> HostOf(LegacyFakeEngine engine)
+    {
+        var opened = await Launch.LaunchAsync(
+            (IEngine)engine,
+            new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
+        );
+        return opened;
+    }
+
     private async Task<Context> FixtureHostOf(CoreFakeEngine engine, LaunchOptions? options = null)
     {
         var opened = await Launch.LaunchAsync(
-            engine,
+            engine.Engine,
             (options ?? new LaunchOptions()) with
             {
                 Cwd = _dir,
@@ -97,7 +106,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal("fake", context.Platform);
         await context.Screen.NavigateAsync("/");
         Assert.Equal("39,000", await context.Screen.GetByTestId("sale-price").TextContentAsync());
-        Assert.Equal("gadget on fake", context.Members<CoreFakeFixtures>().Gadget);
+        Assert.Equal("gadget on fake", context.Members<CoreFakeFixtures>().Gadget.Describe());
         Assert.IsType<ContextStorage>(context.Storage);
         Assert.NotNull(context.Agent);
         // None of the host and session members launch() replaced.
@@ -166,7 +175,7 @@ public sealed class CoreTests : IAsyncLifetime
             ]
         );
         await using var runtime = Launch.Prepare(
-            (IEngine)fake,
+            fake.Engine,
             new PrepareOptions
             {
                 Cwd = _dir,
@@ -214,7 +223,7 @@ public sealed class CoreTests : IAsyncLifetime
         var received = new List<object?>();
         var fake = new CoreFakeEngine { OnStart = options => received.Add(options.Overrides) };
         await using var runtime = Launch.Prepare(
-            (IEngine)fake,
+            fake.Engine,
             new PrepareOptions
             {
                 Cwd = _dir,
@@ -301,19 +310,19 @@ public sealed class CoreTests : IAsyncLifetime
         var second = await HostOf(fake);
         await first.CloseAsync();
 
-        // The engine's worker is shut down by the last launch that shares it, not by the first.
-        Assert.Equal(0, fake.WorkerDisposes);
+        // Each launch shuts down its own worker, so the first leaves the second's running.
+        Assert.Equal(1, fake.WorkerDisposes);
 
         // The second launch's context still works once the first closed.
         await second.Screen.NavigateAsync("/");
         await second.CloseAsync();
 
-        Assert.Equal(1, fake.WorkerDisposes);
+        Assert.Equal(2, fake.WorkerDisposes);
         Assert.Equal(2, fake.Starts);
         Assert.Equal(2, fake.Disposes);
         Assert.Equal(2, fake.Stats().Inits);
-        // What both launches prepared is released once, by the last launch to close.
-        Assert.Equal(1, fake.Stats().Disposes);
+        // Each launch releases what it prepared.
+        Assert.Equal(2, fake.Stats().Disposes);
     }
 
     // Partial: upstream passes appIdentity to a prepared launch and expects INVALID_ARGUMENT. ContextOptions has no such member, so C# refuses
@@ -323,7 +332,7 @@ public sealed class CoreTests : IAsyncLifetime
     {
         var fake = new CoreFakeEngine();
         await using var runtime = Launch.Prepare(
-            (IEngine)fake,
+            fake.Engine,
             new PrepareOptions
             {
                 App = FakeApp,
@@ -603,7 +612,7 @@ public sealed class CoreTests : IAsyncLifetime
     [Fact]
     public async Task Hands_the_engine_of_each_launch_a_token_of_its_own_and_leaves_the_target_named_as_the_program_wrote_it()
     {
-        var fakes = new[] { new CoreFakeEngine(), new CoreFakeEngine(), new CoreFakeEngine() };
+        var fakes = new[] { new LegacyFakeEngine(), new LegacyFakeEngine(), new LegacyFakeEngine() };
         var opened = await Task.WhenAll(fakes.Take(2).Select(fake => HostOf(fake)));
         opened = [.. opened, await HostOf(fakes[2])];
         foreach (var context in opened)
@@ -621,7 +630,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(["fake", "fake", "fake"], fakes.Select(fake => fake.InitInfos[0].TargetName));
 
         // Prepare, init, and finish of one launch see one token.
-        var hooks = new CoreFakeEngine();
+        var hooks = new LegacyFakeEngine();
         var single = await HostOf(hooks);
         await single.CloseAsync();
         var seen = hooks.HostIds;
@@ -693,7 +702,7 @@ public sealed class CoreTests : IAsyncLifetime
 
         var badEnvironment = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(
-                (IEngine)new CoreFakeEngine(),
+                new CoreFakeEngine().Engine,
                 new LaunchOptions
                 {
                     Environment = "preview",
@@ -824,7 +833,7 @@ public sealed class CoreTests : IAsyncLifetime
             OnNavigateTask = url => url.EndsWith("/slow", StringComparison.Ordinal) ? slow.Task : null,
         };
         await using var runtime = Launch.Prepare(
-            (IEngine)fake,
+            fake.Engine,
             new PrepareOptions
             {
                 Cwd = _dir,
@@ -890,7 +899,7 @@ public sealed class CoreTests : IAsyncLifetime
     {
         var fake = new CoreFakeEngine(state: true);
         await using var runtime = Launch.Prepare(
-            (IEngine)fake,
+            fake.Engine,
             new PrepareOptions
             {
                 Cwd = _dir,
@@ -909,7 +918,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal("UNSUPPORTED_CAPABILITY", clear.Code);
         await sibling.CloseAsync();
         var relaunched = await Launch.LaunchAsync(
-            (IEngine)fake,
+            fake.Engine,
             new LaunchOptions
             {
                 App = FakeApp,
@@ -943,7 +952,7 @@ public sealed class CoreTests : IAsyncLifetime
 
         var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
             Launch.LaunchAsync(
-                (IEngine)fake,
+                fake.Engine,
                 new LaunchOptions
                 {
                     App = FakeApp,
@@ -1004,7 +1013,7 @@ public sealed class CoreTests : IAsyncLifetime
 
         // A context opened before the other launch redacts its values from the moment it declares them; one opened after does too.
         await using var runtime = Launch.Prepare(
-            (IEngine)Showing($"the browser sent {browserSecret}"),
+            Showing($"the browser sent {browserSecret}").Engine,
             new PrepareOptions
             {
                 Cwd = _dir,
@@ -1129,7 +1138,7 @@ public sealed class CoreTests : IAsyncLifetime
             (
                 await Assert.ThrowsAsync<TestException>(() =>
                     Launch.LaunchAsync(
-                        (IEngine)fake,
+                        fake.Engine,
                         new LaunchOptions
                         {
                             Timeout = TimeSpan.Zero,

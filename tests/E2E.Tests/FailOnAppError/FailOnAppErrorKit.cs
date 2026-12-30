@@ -70,7 +70,7 @@ internal static class FailOnAppErrorKit
 
         public CoreFakeEngine Engine { get; }
 
-        public EngineHandle Handle => EngineHandleAdapter.ToHandle(Engine);
+        public Engine<object> Definition => Engine.Engine;
 
         private static void Emit(CoreFakeEngine engine, int index, string message) =>
             engine.Emit(

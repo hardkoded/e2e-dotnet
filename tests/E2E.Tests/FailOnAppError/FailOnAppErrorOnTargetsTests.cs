@@ -23,8 +23,8 @@ public sealed class FailOnAppErrorOnTargetsTests
     private static Dictionary<string, InMemoryTargetEngine> Targets(bool errors) =>
         new(StringComparer.Ordinal)
         {
-            ["plain"] = new(Handle: new ThrowingEngine(errors: errors).Handle),
-            ["strict"] = new(Handle: new ThrowingEngine(errors: errors).Handle),
+            ["plain"] = new(Definition: new ThrowingEngine(errors: errors).Definition),
+            ["strict"] = new(Definition: new ThrowingEngine(errors: errors).Definition),
         };
 
     private const string TargetsConfig = """
@@ -148,8 +148,8 @@ public sealed class FailOnAppErrorOnTargetsTests
                     Tests = tests,
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["reporting"] = new(Handle: new ThrowingEngine().Handle),
-                        ["silent"] = new(Handle: new ThrowingEngine(errors: false).Handle),
+                        ["reporting"] = new(Definition: new ThrowingEngine().Definition),
+                        ["silent"] = new(Definition: new ThrowingEngine(errors: false).Definition),
                     },
                     Config = """
                     {

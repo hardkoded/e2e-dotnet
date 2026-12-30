@@ -30,7 +30,7 @@ public sealed class StorageAndReplayIdentityTests : IAsyncLifetime
     private async Task<Context> Host(CoreFakeEngine engine, LaunchOptions? options = null)
     {
         var opened = await Launch.LaunchAsync(
-            engine,
+            engine.Engine,
             (options ?? new LaunchOptions()) with
             {
                 Cwd = _dir,
@@ -65,7 +65,7 @@ public sealed class StorageAndReplayIdentityTests : IAsyncLifetime
         string Replay(string appIdentity)
         {
             var app = TargetApps.ResolveTargetApp("test", new AppConfig(), appIdentity: appIdentity);
-            return Sessions.ReplayIdentity("test", "test", App("shop"), app).AppIdentity;
+            return Sessions.ReplayIdentity("test", "test", App("shop").Engine, app).AppIdentity;
         }
 
         Assert.NotEqual(Replay("admin"), Replay("shop"));

@@ -25,7 +25,7 @@ public sealed class RequestResponseTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = """{"targets":[{"name":"fake","app":{"url":"http://127.0.0.1:1"}}]}""",
                     Tests = [new InMemoryTest("request", body)],
                 }

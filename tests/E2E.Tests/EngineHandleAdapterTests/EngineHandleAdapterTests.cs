@@ -23,10 +23,9 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public async Task Observes_locates_and_performs_through_the_handle()
     {
-        var fake = new CoreFakeEngine(
-            [new SemanticNode(new NodeRef("upgrade", ""), Role: "button", Name: "Upgrade")],
-            locate: true
-        );
+        var fake = new LegacyFakeEngine([
+            new SemanticNode(new NodeRef("upgrade", ""), Role: "button", Name: "Upgrade"),
+        ]);
         var handle = E2E.Engine.EngineHandleAdapter.ToHandle(fake, new EngineAppInfo { Origin = "https://app.test" });
         await handle.StartAttempt!(
             new EngineAttemptContext
@@ -70,10 +69,9 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public async Task Refuses_a_ref_of_an_earlier_observation()
     {
-        var fake = new CoreFakeEngine(
-            [new SemanticNode(new NodeRef("upgrade", ""), Role: "button", Name: "Upgrade")],
-            locate: true
-        );
+        var fake = new LegacyFakeEngine([
+            new SemanticNode(new NodeRef("upgrade", ""), Role: "button", Name: "Upgrade"),
+        ]);
         var handle = E2E.Engine.EngineHandleAdapter.ToHandle(fake, new EngineAppInfo { Origin = "https://app.test" });
         await handle.StartAttempt!(
             new EngineAttemptContext
@@ -117,7 +115,7 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public void Declares_no_pointer_actions_or_dismissal_for_an_engine_without_them()
     {
-        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine());
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new LegacyFakeEngine());
 
         Assert.Null(handle.PerformAt);
         Assert.Null(handle.PointerActions);

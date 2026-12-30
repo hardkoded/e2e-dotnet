@@ -33,7 +33,7 @@ public sealed class RunnerLifecycleTests
             };
             var options = new RunProjectOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                EngineDefinition = new CoreFakeEngine().Engine,
                 Config = """{ "retries": 0 }""",
                 RepeatEach = 3,
                 Tests = tests,
@@ -96,7 +96,7 @@ public sealed class RunnerLifecycleTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = """{ "retries": 0 }""",
                     MaxFailures = 2,
                     Tests = tests,
@@ -126,7 +126,7 @@ public sealed class RunnerLifecycleTests
                     project,
                     new RunProjectOptions
                     {
-                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                        EngineDefinition = new CoreFakeEngine().Engine,
                         MaxFailures = 0,
                         Tests = tests,
                     }
@@ -163,7 +163,7 @@ public sealed class RunnerLifecycleTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = """{ "cache": { "mode": "off" }, "retries": 1 }""",
                     Tests = tests,
                 }

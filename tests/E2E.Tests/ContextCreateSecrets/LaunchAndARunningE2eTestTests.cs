@@ -20,10 +20,7 @@ public sealed class LaunchAndARunningE2eTestTests
     private static readonly LaunchApp FakeApp = new() { Url = "http://127.0.0.1:4500" };
 
     private static Task<Context> Launched(CoreFakeEngine engine) =>
-        Launch.LaunchAsync(
-            (IEngine)engine,
-            new LaunchOptions { App = FakeApp, Env = new Dictionary<string, string?>() }
-        );
+        Launch.LaunchAsync(engine.Engine, new LaunchOptions { App = FakeApp, Env = new Dictionary<string, string?>() });
 
     [Fact]
     public async Task Leaves_a_launched_context_open_for_the_caller_and_keeps_its_steps_and_video_out_of_the_report()
@@ -42,7 +39,7 @@ public sealed class LaunchAndARunningE2eTestTests
                             standalone = await Launched(new CoreFakeEngine(video: true));
                             await standalone.Screen.NavigateAsync("/standalone");
                         })],
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine(video: true)),
+                    EngineDefinition = new CoreFakeEngine(video: true).Engine,
                     Config = JsonSerializer.Serialize(new Dictionary<string, object> { ["video"] = "on" }),
                 }
             );
@@ -122,7 +119,7 @@ public sealed class LaunchAndARunningE2eTestTests
                             },
                         },
                     ],
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                 }
             );
 

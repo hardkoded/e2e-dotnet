@@ -26,7 +26,7 @@ public sealed class TheRunCommandThroughTheCliTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine(scene: [], locate: true)),
+                    EngineDefinition = new CoreFakeEngine(scene: [], locate: true).Engine,
                     Config = """{ "actionTimeout": 30000, "assertionTimeout": 30000, "retries": 0 }""",
                     ActionTimeout = 400,
                     AssertionTimeout = 300,
@@ -96,7 +96,7 @@ public sealed class TheRunCommandThroughTheCliTests
                     prepares.Add([.. info.ReservedResources]);
                 }
             },
-            OnPrepareResult = info => new EnginePrepareResult
+            OnPrepareResult = info => new EnginePrepareResult<object>
             {
                 ReservedResources = [new[] { "A", "B", "C" }.First(id => !info.ReservedResources.Contains(id))],
             },
@@ -127,8 +127,8 @@ public sealed class TheRunCommandThroughTheCliTests
                         }) { Targets = ["site"] }, new("reserve phone", session => session.App.OpenAsync()) { Targets = ["phone"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
-                        ["phone"] = new(Engine: phoneEngine),
+                        ["site"] = new(Definition: new CoreFakeEngine(state: true).Engine),
+                        ["phone"] = new(Definition: phoneEngine.Engine),
                     },
                     Config = """
                     {
@@ -177,7 +177,7 @@ public sealed class TheRunCommandThroughTheCliTests
                     prepares.Add([.. info.ReservedResources]);
                 }
             },
-            OnPrepareResult = info => new EnginePrepareResult
+            OnPrepareResult = info => new EnginePrepareResult<object>
             {
                 ReservedResources = [new[] { "A", "B", "C" }.First(id => !info.ReservedResources.Contains(id))],
             },
@@ -208,8 +208,8 @@ public sealed class TheRunCommandThroughTheCliTests
                         }) { Targets = ["site"] }, new("reserve phone", session => session.App.OpenAsync()) { Targets = ["phone"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
-                        ["phone"] = new(Handle: E2E.Engine.EngineHandleAdapter.ToHandle(phoneEngine)),
+                        ["site"] = new(Definition: new CoreFakeEngine(state: true).Engine),
+                        ["phone"] = new(Definition: phoneEngine.Engine),
                     },
                     Config = """
                     {

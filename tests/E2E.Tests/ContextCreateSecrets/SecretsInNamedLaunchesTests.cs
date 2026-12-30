@@ -105,15 +105,13 @@ public sealed class SecretsInNamedLaunchesTests
                             tree = await session.Screen.TreeAsync();
                             await Expect.That(session.Screen.GetByText("never on the screen")).ToBeVisibleAsync();
                         })],
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new CoreFakeEngine(
-                            [
-                                Node("sms", "paragraph", "", "your code is " + CodeValue),
-                                Node("code", "textbox", "Code", value: ""),
-                            ],
-                            fills: true
-                        )
-                    ),
+                    EngineDefinition = new CoreFakeEngine(
+                        [
+                            Node("sms", "paragraph", "", "your code is " + CodeValue),
+                            Node("code", "textbox", "Code", value: ""),
+                        ],
+                        fills: true
+                    ).Engine,
                     Config = JsonSerializer.Serialize(
                         new Dictionary<string, object>
                         {

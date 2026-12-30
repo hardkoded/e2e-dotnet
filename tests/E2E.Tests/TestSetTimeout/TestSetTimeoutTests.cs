@@ -57,7 +57,7 @@ public sealed class TestSetTimeoutTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = """{ "timeout": 500 }""",
                     Tests =
                     [
@@ -99,9 +99,7 @@ public sealed class TestSetTimeoutTests
     public async Task Partial_Moves_the_budget_of_the_engine_attempt_a_beforeAll_runs_in_and_refuses_a_worker_fixture_teardown()
     {
         var engine = new CoreFakeEngine();
-        var fixtures = new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, () =>
-            new Dictionary<string, object?> { ["gadget"] = engine.Gadget }
-        );
+        var fixtures = new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, CoreFakeEngine.Fixtures);
         var kept = Fixture(
             "kept",
             async (_, use) =>
@@ -137,7 +135,7 @@ public sealed class TestSetTimeoutTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    EngineDefinition = engine.Engine,
                     EngineFixtures = fixtures,
                     Config = """{ "timeout": 500, "actionTimeout": 5000, "retries": 0 }""",
                     Tests =

@@ -55,7 +55,7 @@ public sealed class OperationTimeoutSignalTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(fake),
+                    EngineDefinition = fake.Engine,
                     Tests = [new InMemoryTest("waits", body) { Timeout = TimeSpan.FromMilliseconds(300) }],
                     Config = """{ "retries": 0 }""",
                 }

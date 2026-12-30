@@ -67,7 +67,7 @@ public sealed class AgentNavigateToolTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(fake),
+                Definition = fake.Engine,
                 Model = loop.Model,
                 BaseUrl = appUrl,
                 BundleId = bundleId,

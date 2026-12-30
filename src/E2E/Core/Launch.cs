@@ -1123,6 +1123,18 @@ internal sealed class LaunchFamily
             var built = attempt.Session.Context.Context!;
             built.SetStorage(new ContextStorage(attempt.Session, _config.StorageIdentity, _config.Target, EngineName));
             built.SetSecrets(_config.Secrets);
+            // Upstream's `launch` hands out the context with the engine's members on it, so it runs `extend` here: one that fails, fails the launch.
+            if (_config.Definition is not null)
+            {
+                await OpeningRedaction
+                    .RedactOpening(() =>
+                    {
+                        built.ReadMembers();
+                        return Task.FromResult(true);
+                    })
+                    .ConfigureAwait(false);
+            }
+
             if (_config.Fixtures is { } fixtures)
             {
                 // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
