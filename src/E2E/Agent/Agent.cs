@@ -1645,7 +1645,7 @@ public sealed partial class Agent
 
     private static void CheckInstruction(string instruction)
     {
-        var bytes = Encoding.UTF8.GetByteCount(instruction.Normalize(NormalizationForm.FormC));
+        var bytes = Encoding.UTF8.GetByteCount(JavaScriptNormalize.Normalize(instruction, NormalizationForm.FormC));
         if (bytes > MaxInstructionBytes)
         {
             throw new TestException(

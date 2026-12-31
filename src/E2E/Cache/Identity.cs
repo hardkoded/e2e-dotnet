@@ -107,10 +107,10 @@ internal static class Identity
     /// </summary>
     public static string NormalizeInstruction(string instruction)
     {
-        var text = instruction
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Normalize(NormalizationForm.FormC);
+        var text = JavaScriptNormalize.Normalize(
+            instruction.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'),
+            NormalizationForm.FormC
+        );
         var start = 0;
         var end = text.Length;
         while (start < end && IsWhiteSpace(text[start]))

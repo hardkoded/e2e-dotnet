@@ -46,7 +46,7 @@ internal static class Ids
     /// <summary>Validates one raw title (1..512 UTF-8 bytes after NFC, no NUL); null when it is valid, else the reason (upstream's <c>validateTitle</c>).</summary>
     public static string? ValidateTitle(string title)
     {
-        var normalized = Wellformed(title).Normalize(NormalizationForm.FormC);
+        var normalized = JavaScriptNormalize.Normalize(Wellformed(title), NormalizationForm.FormC);
         var bytes = Encoding.UTF8.GetByteCount(normalized);
         if (bytes is < 1 or > 512)
         {
@@ -58,7 +58,7 @@ internal static class Ids
 
     /// <summary>
     /// Replaces each unpaired surrogate with U+FFFD, as JavaScript's <c>TextEncoder</c> does before a title is encoded or counted. A JS string
-    /// may hold one, and <c>normalize</c> accepts it; .NET's <c>Normalize</c> throws on it, so the port maps it first (a port-only step).
+    /// may hold one, which <c>TextEncoder</c> writes as U+FFFD; the port maps it before normalizing (a port-only step).
     /// </summary>
     internal static string Wellformed(string text)
     {
@@ -83,7 +83,11 @@ internal static class Ids
     public static string EncodeTitle(string title)
     {
         var encoded = new StringBuilder();
-        foreach (var value in Encoding.UTF8.GetBytes(Wellformed(title).Normalize(NormalizationForm.FormC)))
+        foreach (
+            var value in Encoding.UTF8.GetBytes(
+                JavaScriptNormalize.Normalize(Wellformed(title), NormalizationForm.FormC)
+            )
+        )
         {
             if (
                 value
