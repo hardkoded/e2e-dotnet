@@ -285,6 +285,9 @@ internal sealed record StepAgentDetails
     /// <summary>The revision of the screen the step read last (<see cref="E2E.Engine.Observation.Revision"/>).</summary>
     public string? ObservationRevision { get; init; }
 
+    /// <summary>The bytes of the agent's context a judgment sends (upstream's <c>metrics.contextBytes</c> of its invocation).</summary>
+    public int? ContextBytes { get; init; }
+
     /// <summary>The size in bytes of an observation the step read; the step keeps the largest.</summary>
     public int? ObservationBytes { get; init; }
 
