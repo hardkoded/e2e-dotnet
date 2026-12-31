@@ -26,8 +26,6 @@ Opens and resets the app under test. A relative URL is resolved against
 
 **Derived:** [WebApp](/api/E2E.Engine/WebApp/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/Fixtures.cs)
-
 ## Properties
 
 <a id="E2E_App_BaseUrl_"></a>

@@ -158,7 +158,7 @@ public Func<string, string> Redact { get; init; }
 ```
 
 
-Replaces every fixed-value secret and credential password in a text, and any run of 8 or more consecutive characters of one. The report is
+Replaces every fixed-value secret and credential password in a text. The report is
 redacted already; this is for text a reporter adds from elsewhere. Upstream's `redact`.
 
 **Value:** [Func&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
