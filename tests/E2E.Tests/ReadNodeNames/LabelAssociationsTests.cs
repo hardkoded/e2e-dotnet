@@ -86,13 +86,13 @@ public sealed class LabelAssociationsTests(ChromiumPage chromium) : IClassFixtur
     }
 
     [Fact]
-    public async Task Reads_labels_on_a_page_that_replaced_the_global_Document_as_MooTools_does()
+    public async Task Reads_labels_on_a_page_that_replaced_the_global_Document_or_Node_as_MooTools_and_graph_libraries_do()
     {
         await chromium.Page.SetContentAsync(
             """
             <label>Name <input data-testid="name"></label>
             <label for="email">Email</label><input id="email" data-testid="email">
-            <script>window.Document = function Document() {};</script>
+            <script>window.Document = function Document() {}; window.Node = { ELEMENT_NODE: 1 };</script>
             """
         );
         async Task<JsonElement> ReadAsync(object filter) =>
@@ -124,5 +124,43 @@ public sealed class LabelAssociationsTests(ChromiumPage chromium) : IClassFixtur
             .Select(node => (StringOf(node, "testId")!, StringOf(node, "name")))
             .ToList();
         Assert.Equal(new[] { ("name", (string?)"Name"), ("email", (string?)"Email") }, labelled);
+    }
+
+    [Fact]
+    public async Task Reads_labels_and_names_in_an_XHTML_document_where_tag_names_are_lower_case_as_in_an_HTML_one()
+    {
+        const string body =
+            "<label>Country <select data-testid=\"country\"><option>Norway</option><option>Peru</option></select></label>"
+            + "<label>Notes <textarea data-testid=\"notes\">typed words</textarea></label>"
+            + "<button data-testid=\"button\">one<br/>two</button>";
+        const string xhtml =
+            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>x</title></head><body>"
+            + body
+            + "</body></html>";
+        using var site = await TinySite.StartAsync(context =>
+            TinySite.RespondAsync(context, xhtml, contentType: "application/xhtml+xml")
+        );
+        try
+        {
+            await chromium.Page.GotoAsync(site.Url);
+            Assert.Equal("body", await chromium.Page.EvaluateAsync<string>("() => document.body.tagName"));
+            var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+            await WebSemanticsTests.RunAsync(session, async () =>
+            {
+                await session.Screen.NavigateAsync("/");
+                Assert.Equal("country", await session.Screen.GetByLabel("Country").GetAttributeAsync("data-testid"));
+                Assert.Equal("notes", await session.Screen.GetByLabel("Notes").GetAttributeAsync("data-testid"));
+                Assert.Equal(
+                    "button",
+                    await session
+                        .Screen.GetByRole("button", new() { Name = "one two" })
+                        .GetAttributeAsync("data-testid")
+                );
+            });
+        }
+        finally
+        {
+            await chromium.Page.GotoAsync("about:blank");
+        }
     }
 }

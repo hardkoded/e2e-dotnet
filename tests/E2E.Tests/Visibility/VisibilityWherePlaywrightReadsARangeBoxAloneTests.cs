@@ -19,4 +19,16 @@ public sealed class VisibilityWherePlaywrightReadsARangeBoxAloneTests(ChromiumPa
         var byPlaywright = await locator.IsHiddenAsync();
         Assert.Equal((true, false), (reader, byPlaywright));
     }
+
+    [Fact]
+    public async Task A_display_contents_element_with_bare_text_in_the_body_of_closed_details()
+    {
+        await chromium.Page.SetContentAsync(
+            """<details><summary>FAQ</summary><span id="contents-in-closed" style="display:contents">The answer is 42</span></details>"""
+        );
+        var locator = chromium.Page.Locator("#contents-in-closed");
+        var reader = (await chromium.ReadAsync(locator))?.Hidden;
+        var byPlaywright = await locator.IsHiddenAsync();
+        Assert.Equal((true, false), (reader, byPlaywright));
+    }
 }

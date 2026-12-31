@@ -510,10 +510,14 @@ internal sealed class TinySite : IDisposable
         return StartAsync(context => RespondAsync(context, html));
     }
 
-    public static async Task RespondAsync(HttpListenerContext context, string html)
+    public static async Task RespondAsync(
+        HttpListenerContext context,
+        string html,
+        string contentType = "text/html; charset=utf-8"
+    )
     {
         var page = Encoding.UTF8.GetBytes(html);
-        context.Response.ContentType = "text/html; charset=utf-8";
+        context.Response.ContentType = contentType;
         context.Response.ContentLength64 = page.Length;
         await context.Response.OutputStream.WriteAsync(page);
         context.Response.Close();

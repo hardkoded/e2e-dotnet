@@ -163,6 +163,121 @@ public sealed class LineTextTests
         Assert.Equal("Total: $42", nodes[1].Text);
     }
 
+    [Fact]
+    public async Task Reads_text_a_shadow_root_holds_outside_any_element_open_or_closed_and_light_text_slotted_under_a_block_wrapper()
+    {
+        var nodes = await ObserveAsync(
+            """
+            <order-status></order-status>
+            <order-total></order-total>
+            <closed-notice></closed-notice>
+            <order-card>Your order has shipped</order-card>
+            <closed-price><span>$42</span></closed-price>
+            <fallback-card>Total <span>$42</span></fallback-card>
+            <block-slot>Delivered today</block-slot>
+            <script>
+              const define = (name, mode, html) => customElements.define(name, class extends HTMLElement {
+                connectedCallback() { this.attachShadow({ mode }).innerHTML = html; }
+              });
+              define('order-status', 'open', 'Order confirmed');
+              define('order-total', 'open', '<b>Total</b> 42 dollars');
+              define('closed-notice', 'closed', 'Payment declined');
+              define('order-card', 'open', '<div><slot></slot></div>');
+              define('closed-price', 'closed', 'Total<div><slot></slot></div>');
+              define('fallback-card', 'open', '<div><slot>No total</slot></div>');
+              define('block-slot', 'open', '<slot style="display: block"></slot>');
+            </script>
+            """
+        );
+        Assert.Equal(
+            [
+                "Order confirmed",
+                "Total 42 dollars",
+                "Payment declined",
+                "Your order has shipped",
+                "Total",
+                "$42",
+                "Total $42",
+                "Delivered today",
+            ],
+            Lines(nodes)
+        );
+    }
+
+    [Fact]
+    public async Task Reads_no_bare_text_in_the_folded_body_of_closed_details_and_reads_it_once_the_details_open()
+    {
+        const string faq = "<summary>What is the refund window?</summary>Refunds are accepted for 30 days.";
+        Assert.Equal(
+            ["group", "\"What is the refund window?\" What is the refund window?"],
+            Lines(await ObserveAsync($"<details>{faq}</details>"))
+        );
+        Assert.Equal(
+            ["group Refunds are accepted for 30 days.", "\"What is the refund window?\" What is the refund window?"],
+            Lines(await ObserveAsync($"<details open>{faq}</details>"))
+        );
+        const string inline = "style=\"display:inline\"";
+        var footnote = await ObserveAsync(
+            $"<div>Fees apply <details {inline}><summary {inline}>[1]</summary>Waived for members.</details> today.</div>"
+        );
+        Assert.Equal("Fees apply [1] today.", footnote[0].Text);
+    }
+
+    [Fact]
+    public async Task Reads_no_default_text_in_an_edited_or_cleared_textarea_only_its_current_value()
+    {
+        var nodes = await ObserveAsync(
+            """
+            <label>Note <textarea id="note">Old draft</textarea></label>
+            <label>Comment <textarea id="comment">Removed draft</textarea></label>
+            <script>
+              document.getElementById('note').value = 'New text';
+              document.getElementById('comment').value = '';
+            </script>
+            """
+        );
+        var fields = nodes.Where(node => node.Role == "textbox");
+        Assert.Equal(
+            [("Note", "", "New text"), ("Comment", "", "")],
+            fields.Select(node => (node.Name, node.Text ?? "", node.Value ?? ""))
+        );
+    }
+
+    [Fact]
+    public async Task Reads_no_fallback_text_a_canvas_video_or_audio_never_paints()
+    {
+        var nodes = await ObserveAsync(
+            """
+            <video controls>Your browser does not support the video tag.</video>
+            <audio controls>No audio support.</audio>
+            <canvas>Canvas is not supported.</canvas>
+            <p>Ready</p>
+            """
+        );
+        Assert.Equal(["paragraph Ready"], Lines(nodes));
+    }
+
+    [Fact]
+    public async Task Reads_the_masks_that_webkit_text_security_paints_in_text_and_names_not_the_characters_it_hides()
+    {
+        var nodes = await ObserveAsync(
+            """<p>Member <span data-testid="m" style="-webkit-text-security: disc">AB123456</span></p>"""
+        );
+        Assert.Equal(["paragraph Member ••••••••", "••••••••"], Lines(nodes));
+        const string mask = "style=\"-webkit-text-security: disc; text-transform: uppercase\"";
+        Assert.Equal(
+            ["paragraph •••", "paragraph •••••••"],
+            Lines(await ObserveAsync($"<p {mask}>a<!-- --> <!-- -->b</p><p {mask}>straße</p>"))
+        );
+        var named = await ObserveAsync(
+            """<table><tr><td style="-webkit-text-security: disc">AB1234</td></tr></table><button>Reveal <span style="-webkit-text-security: disc">EF9012</span></button>"""
+        );
+        Assert.Equal(
+            ["row \"••••••\"", "cell \"••••••\" ••••••", "button \"Reveal ••••••\" Reveal ••••••"],
+            Lines(named).Where(line => line.Contains('"', StringComparison.Ordinal))
+        );
+    }
+
     /// <summary>
     /// Every node of one observation of <paramref name="body"/> that paints, in document order. The port also lists
     /// hidden and zero-size nodes, flagged as such; upstream's tree leaves them out.
