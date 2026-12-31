@@ -4,9 +4,9 @@
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 using E2E.Internal;
-using CdpSession = E2E.Electron.Cdp.Session;
+using CdpSession = E2E.Engine.Cdp.Session;
 
 namespace E2E.Electron;
 
@@ -100,9 +100,9 @@ public sealed class PageTarget : IInputTarget
         _address = url;
         EmulatesTouch = emulatesTouch;
         Held = held ?? opener?.Held ?? new HeldInput();
-        Keyboard = new Cdp.Keyboard(this, Held);
+        Keyboard = new E2E.Engine.Cdp.Keyboard(this, Held);
         Mouse = new Mouse(this, Keyboard, Held);
-        Touchscreen = new Cdp.Touchscreen(this, Keyboard);
+        Touchscreen = new E2E.Engine.Cdp.Touchscreen(this, Keyboard);
     }
 
     /// <summary>The DevTools target id.</summary>
@@ -115,13 +115,13 @@ public sealed class PageTarget : IInputTarget
     public PageTarget? Opener { get; }
 
     /// <summary>The page's keyboard.</summary>
-    public Cdp.Keyboard Keyboard { get; }
+    public E2E.Engine.Cdp.Keyboard Keyboard { get; }
 
     /// <summary>The page's mouse.</summary>
     public Mouse Mouse { get; }
 
     /// <summary>The page's touchscreen. Upstream's <c>touchscreen</c>.</summary>
-    public Cdp.Touchscreen Touchscreen { get; }
+    public E2E.Engine.Cdp.Touchscreen Touchscreen { get; }
 
     /// <summary>Whether this target emulates a touchscreen (<c>electron({ touchscreen: true })</c>). Upstream's <c>emulatesTouch</c>.</summary>
     public bool EmulatesTouch { get; }

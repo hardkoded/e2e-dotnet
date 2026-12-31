@@ -4,7 +4,7 @@
 
 using System.Text;
 using System.Threading.Channels;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.CdpConnection;
 
@@ -21,7 +21,7 @@ public sealed class DebuggingPipeTests
     {
         using var input = new ChunkStream();
         using var output = new MemoryStream();
-        var connection = new Cdp.Connection(Transports.PipeTransport(output, input));
+        var connection = new E2E.Engine.Cdp.Connection(Transports.PipeTransport(output, input));
         var closed = 0;
         connection.OnClose(() => Interlocked.Increment(ref closed));
         var pending = connection.Root.SendAsync("Browser.getVersion");
@@ -39,7 +39,7 @@ public sealed class DebuggingPipeTests
     {
         using var input = new ChunkStream();
         using var output = new BrokenWriteStream();
-        var connection = new Cdp.Connection(Transports.PipeTransport(output, input));
+        var connection = new E2E.Engine.Cdp.Connection(Transports.PipeTransport(output, input));
         var closed = 0;
         connection.OnClose(() => Interlocked.Increment(ref closed));
         var pending = connection.Root.SendAsync("Browser.getVersion");
@@ -86,7 +86,7 @@ public sealed class DebuggingPipeTests
     {
         using var input = new ChunkStream();
         using var output = new MemoryStream();
-        var connection = new Cdp.Connection(Transports.PipeTransport(output, input));
+        var connection = new E2E.Engine.Cdp.Connection(Transports.PipeTransport(output, input));
         var pending = connection.Root.SendAsync("Browser.getVersion");
         input.Push(Encoding.UTF8.GetBytes(frame));
         await RejectsClosed(pending);

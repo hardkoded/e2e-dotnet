@@ -2,8 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Electron.Cdp;
 using E2E.Electron.Tests.Support;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.Input;
 
@@ -19,9 +19,9 @@ public sealed class TheHeldInputOfTheLaunchTests
     public async Task Partial_Has_no_default_a_keyboard_or_mouse_built_without_it_fails_on_first_use_instead_of_holding_input_for_its_own_window()
     {
         var target = new InputRecorder();
-        var keyboard = new E2E.Electron.Cdp.Keyboard(target, null!);
+        var keyboard = new E2E.Engine.Cdp.Keyboard(target, null!);
         await Assert.ThrowsAsync<NullReferenceException>(() => keyboard.DownAsync("Shift"));
-        var withHeld = new E2E.Electron.Cdp.Keyboard(target, new HeldInput());
+        var withHeld = new E2E.Engine.Cdp.Keyboard(target, new HeldInput());
         var mouse = new Mouse(target, withHeld, null!);
         await Assert.ThrowsAsync<NullReferenceException>(() => mouse.DownAsync());
     }

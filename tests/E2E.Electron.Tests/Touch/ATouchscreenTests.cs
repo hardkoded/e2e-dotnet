@@ -4,9 +4,9 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
-using E2E.Electron.InPage;
 using E2E.Engine;
+using E2E.Engine.Cdp;
+using E2E.Engine.InPage;
 using E2E.Internal;
 using AppWindows = E2E.Electron.Windows;
 using ElectronActions = E2E.Electron.Actions;
@@ -132,7 +132,7 @@ public sealed class ATouchscreenTests
         await window.Page.Keyboard.DownAsync("Control");
         var node = new TouchNodeOps
         {
-            Hit = (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true },
+            Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => box,
         };
         var tapWithShift = TouchSupport.WithBudgetAsync(TouchSupport.Call(200), "tap", budget =>
@@ -192,7 +192,7 @@ public sealed class ATouchscreenTests
         var window = new TouchWindow(new TouchWindowOptions { HangAt = "rawKeyDown" });
         var node = new TouchNodeOps
         {
-            Hit = (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true },
+            Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => null,
         };
         var tapWithShift = TouchSupport.WithBudgetAsync(TouchSupport.Call(200), "tap", budget =>
@@ -451,7 +451,7 @@ public sealed class ATouchscreenTests
         );
         var devtools = new TouchNodeOps
         {
-            Hit = (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true },
+            Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => source,
             ShownFor = id => id == 8 ? null : source,
         };
@@ -483,7 +483,7 @@ public sealed class ATouchscreenTests
         );
         var devtools = new TouchNodeOps
         {
-            Hit = (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true },
+            Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => source,
             ShownFor = id => id == 8 ? target : source,
         };
@@ -626,13 +626,13 @@ public sealed class ATouchscreenTests
                 tested.Add((x, y));
                 if (!covered)
                 {
-                    return new global::E2E.Electron.InPage.Readiness { Ok = true };
+                    return new global::E2E.Engine.InPage.Readiness { Ok = true };
                 }
 
                 // The overlay goes, and the layout moves the node down meanwhile.
                 covered = false;
                 box = new Box(0, 100, 400, 200);
-                return new global::E2E.Electron.InPage.Readiness
+                return new global::E2E.Engine.InPage.Readiness
                 {
                     Ok = false,
                     Reason = "another element (div#toast) would receive the click",
@@ -657,12 +657,12 @@ public sealed class ATouchscreenTests
         {
             Hit = (_, y) =>
                 y > 220
-                    ? new global::E2E.Electron.InPage.Readiness
+                    ? new global::E2E.Engine.InPage.Readiness
                     {
                         Ok = false,
                         Reason = "another element (footer) would receive the click",
                     }
-                    : new global::E2E.Electron.InPage.Readiness { Ok = true },
+                    : new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => box,
             OnCentre = () => box = new Box(0, 50, 400, 200),
         };
@@ -678,7 +678,7 @@ public sealed class ATouchscreenTests
     {
         var devtools = new TouchNodeOps
         {
-            Hit = (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true },
+            Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => new Box(0, 100, 400, 100),
         };
         var window = new TouchWindow(new TouchWindowOptions { Box = _ => new Box(0, 100, 400, 600) });
@@ -720,12 +720,12 @@ public sealed class ATouchscreenTests
         {
             Hit = (_, _) =>
                 lifted() && !scrollsOut
-                    ? new global::E2E.Electron.InPage.Readiness
+                    ? new global::E2E.Engine.InPage.Readiness
                     {
                         Ok = false,
                         Reason = "another element (div#sheet) would receive the click",
                     }
-                    : new global::E2E.Electron.InPage.Readiness { Ok = true },
+                    : new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => lifted() && scrollsOut ? null : box,
         };
         await TouchSupport.SwipeOnAsync(window.Window, devtools, TouchSupport.Call(), 1);
@@ -739,7 +739,7 @@ public sealed class ATouchscreenTests
         var devtools = new TouchNodeOps
         {
             Hit = (_, _) =>
-                new global::E2E.Electron.InPage.Readiness
+                new global::E2E.Engine.InPage.Readiness
                 {
                     Ok = false,
                     Reason = "another element (div#toast) would receive the click",
@@ -838,7 +838,7 @@ public sealed class ATouchscreenTests
     public async Task Reports_a_tap_whose_connection_to_the_app_dropped_as_the_finger_went_down_as_one_that_may_have_landed()
     {
         var dropping = new DroppingTransport();
-        var connection = new E2E.Electron.Cdp.Connection(dropping);
+        var connection = new E2E.Engine.Cdp.Connection(dropping);
         var page = new PageTarget("T1", connection.Session("S1"), "about:blank");
         var window = new AppWindow(page, 1);
         var error = await TouchSupport.RejectsAsync(TouchSupport.AtAsync(window, new PointerAction.Tap()));
@@ -889,7 +889,7 @@ public sealed class ATouchscreenTests
         );
         var node = new TouchNodeOps
         {
-            Hit = (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true },
+            Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
             Shown = () => null,
         };
         var tap = TouchSupport.WithBudgetAsync(TouchSupport.Call(), "tap", budget =>
@@ -1048,14 +1048,14 @@ public sealed class ATouchscreenTests
 
             if (name is NodeOps.CheckEnabled or NodeOps.CheckStable)
             {
-                return new global::E2E.Electron.InPage.Readiness { Ok = true };
+                return new global::E2E.Engine.InPage.Readiness { Ok = true };
             }
 
             if (name == NodeOps.HitTest)
             {
                 return node == 7 && rests > 1
-                    ? new global::E2E.Electron.InPage.Readiness { Ok = false, Reason = "it is covered by an overlay" }
-                    : new global::E2E.Electron.InPage.Readiness { Ok = true };
+                    ? new global::E2E.Engine.InPage.Readiness { Ok = false, Reason = "it is covered by an overlay" }
+                    : new global::E2E.Engine.InPage.Readiness { Ok = true };
             }
 
             return null;
@@ -1250,7 +1250,7 @@ public sealed class ATouchscreenTests
 
     private sealed class RestingDevTools(
         Box box,
-        Func<int, string, object?[], global::E2E.Electron.InPage.Readiness?> answer
+        Func<int, string, object?[], global::E2E.Engine.InPage.Readiness?> answer
     ) : DevTools
     {
         public override Task<JsonElement> CallOnAsync(

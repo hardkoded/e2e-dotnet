@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 using ElectronTestbed.E2ETests.Fixtures;
 
 namespace ElectronTestbed.E2ETests.Fixture;

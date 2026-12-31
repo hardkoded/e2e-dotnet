@@ -4,7 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.CdpConnection;
 
@@ -15,7 +15,7 @@ public sealed class LoneSurrogateParameterTests
     public async Task Sends_an_evaluate_argument_that_holds_a_lone_surrogate()
     {
         var transport = new RawTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
 
         await connection.Root.SendAsync("Runtime.callFunctionOn", new { value = JsonElement.Parse("""["a\ud800"]""") });
 
@@ -26,7 +26,7 @@ public sealed class LoneSurrogateParameterTests
     public async Task Sends_a_string_argument_that_holds_a_lone_surrogate()
     {
         var transport = new RawTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
 
         await connection.Root.SendAsync("Runtime.callFunctionOn", new { value = new[] { "a\ud800" } });
 
@@ -37,7 +37,7 @@ public sealed class LoneSurrogateParameterTests
     public async Task Sends_a_parsed_node_argument_that_holds_a_lone_surrogate()
     {
         var transport = new RawTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
 
         await connection.Root.SendAsync(
             "Runtime.callFunctionOn",

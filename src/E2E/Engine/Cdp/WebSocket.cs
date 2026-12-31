@@ -5,7 +5,7 @@
 using System.Net.WebSockets;
 using System.Text;
 
-namespace E2E.Electron.Cdp;
+namespace E2E.Engine.Cdp;
 
 /// <content><c>webSocketTransport</c>, upstream's <c>electron/src/cdp/websocket.ts</c>.</content>
 public static partial class Transports

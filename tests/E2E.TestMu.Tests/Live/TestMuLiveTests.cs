@@ -41,27 +41,43 @@ public sealed class TestMuLiveTests
         var user = Environment.GetEnvironmentVariable("LT_USERNAME")!;
         var accessKey = Environment.GetEnvironmentVariable("LT_ACCESS_KEY")!;
         var build = "e2e-live-" + Guid.NewGuid().ToString("n")[..12];
-        var engine = new WebEngineAdapter(
+        var engine = WebEngine.Create(
             new WebEngineOptions { Browser = new TestMuBrowsers(new TestMuBrowsersOptions { Build = build }) }
         );
         var env = new Dictionary<string, string?> { ["LT_USERNAME"] = user, ["LT_ACCESS_KEY"] = accessKey };
-
-        await using (
-            var session = await engine.StartAsync(
-                new EngineStartOptions
-                {
-                    BaseUrl = "https://example.com/",
-                    ActionTimeout = TimeSpan.FromSeconds(60),
-                    Env = env,
-                },
-                CancellationToken.None
-            )
-        )
+        var prepared = await engine.Prepare!(
+            new EnginePrepareOptions
+            {
+                RunId = Guid.NewGuid().ToString("n"),
+                TargetName = "web",
+                MaxWorkers = 1,
+                Env = env,
+                OnEvent = _ => { },
+            }
+        );
+        try
         {
-            await session.OpenAsync("https://example.com/", CancellationToken.None);
-            var observation = await session.ObserveAsync(CancellationToken.None);
-            Assert.Equal("/", observation.Route);
-            Assert.NotEmpty(observation.Roots);
+            var worker = await engine.Start!(
+                new EngineStartOptions<WebResource> { Worker = prepared.Workers![0], OnEvent = _ => { } }
+            );
+            try
+            {
+                var handle = await worker.Open(new EngineOpenOptions());
+                var call = new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(60), OperationOrigin.Test);
+                await handle.Navigate!(new EngineNavigateOptions("https://example.com/"), call);
+                var snapshot = await handle.Observe!(null, call);
+                Assert.Equal("https://example.com/", snapshot.Location);
+                Assert.NotEmpty(snapshot.Root.Children!);
+                await handle.Dispose!(new EngineDisposeOptions());
+            }
+            finally
+            {
+                await worker.Dispose(new EngineDisposeOptions());
+            }
+        }
+        finally
+        {
+            await prepared.Dispose!(new EngineDisposeOptions());
         }
 
         // The session is the one of this build, named e2e-<run id>-<target>-<slot>, so it ends in the target and slot the engine leased.

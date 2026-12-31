@@ -130,13 +130,24 @@ internal sealed class WebHandle
         }
     }
 
-    /// <summary>Closes the context once, within the cleanup budget, and removes the scratch directory. A later call waits on the same close.</summary>
+    /// <summary>
+    /// Closes the context once, within the cleanup budget, and removes the scratch directory. A later call waits on the same close, and does not
+    /// report its failure again, as upstream's <c>ChromiumSurface.dispose</c>.
+    /// </summary>
     internal async Task DisposeAsync(EngineDisposeOptions options)
     {
         Task closing;
         lock (_gate)
         {
-            closing = _closing ??= CloseAsync();
+            closing = _closing is null
+                ? _closing = CloseAsync()
+                // The first caller owns the failure; the rest only wait for the close to end.
+                : _closing.ContinueWith(
+                    static _ => { },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
         }
 
         var budget = options.Timeout ?? Time.Unbounded;

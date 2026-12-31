@@ -468,8 +468,9 @@ public sealed class AcpTests : IDisposable
             new TodoPage().World(),
             debug: true,
             projectRoot: root,
-            engine: new WebEngineAdapter(headless: true),
-            baseUrl: site.Url
+            definition: WebEngine.Create(new WebEngineOptions { Headless = true }).AsDefinition(),
+            baseUrl: site.Url,
+            app: new EngineAppInfo { Base = E2E.Internal.Urls.NormalizeBaseUrl(site.Url) }
         );
         session.Remember([Secret.Create("pin", "482910")]);
 
@@ -1114,8 +1115,9 @@ public sealed class AcpTests : IDisposable
         await using var session = await StartAsync(
             agent.Executor,
             new TodoPage().World(),
-            engine: new WebEngineAdapter(headless: true),
-            baseUrl: site.Url
+            definition: WebEngine.Create(new WebEngineOptions { Headless = true }).AsDefinition(),
+            baseUrl: site.Url,
+            app: new EngineAppInfo { Base = E2E.Internal.Urls.NormalizeBaseUrl(site.Url) }
         );
 
         await session.Agent.ActAsync("add a todo");

@@ -10,6 +10,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Tests.BrowserProvider;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.ChromiumServices;
 
@@ -707,6 +709,48 @@ public sealed class DirectChromiumServicesTests
         finally
         {
             directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Waits_on_in_flight_dispose_without_rethrowing_prior_cleanup_failures_on_a_second_caller()
+    {
+        await using var chrome = await RemoteChrome.LaunchAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releases = 0;
+        var cloud = new ToyCloud(BrowserProviderScope.Attempt)
+        {
+            OnAcquire = (request, token) =>
+                Task.FromResult(new BrowserLease { Id = "lease-1", CdpEndpoint = chrome.Endpoint }),
+            OnRelease = async (lease, context, token) =>
+            {
+                Interlocked.Increment(ref releases);
+                await gate.Task;
+                throw new InvalidOperationException("lease release failed");
+            },
+        };
+        var engine = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var lines = new List<string>();
+        var preparation = new Prepared(engine, await engine.Prepare!(PrepareOptions(1, lines.Add)), lines);
+        var worker = await StartedAsync(preparation);
+        try
+        {
+            var handle = await OpenedAsync(worker);
+            var budget = new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) };
+            var first = handle.Dispose!(budget);
+            var second = handle.Dispose!(budget);
+            await LeaseTestKit.Eventually(() => Volatile.Read(ref releases) == 1);
+            Assert.False(second.IsCompleted);
+            gate.SetResult();
+            var error = await Assert.ThrowsAnyAsync<Exception>(() => first);
+            Assert.Contains("lease release failed", error.Message, StringComparison.Ordinal);
+            await second;
+            Assert.Equal(1, releases);
+        }
+        finally
+        {
+            gate.TrySetResult();
+            await DisposeAsync(worker, preparation);
         }
     }
 }

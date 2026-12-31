@@ -6,10 +6,10 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using E2E.Electron.Cdp;
 using E2E.Engine;
+using E2E.Engine.Cdp;
 using E2E.Internal;
-using CdpSession = E2E.Electron.Cdp.Session;
+using CdpSession = E2E.Engine.Cdp.Session;
 
 namespace E2E.Electron;
 

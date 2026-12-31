@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 using E2E.Internal;
-using CdpSession = E2E.Electron.Cdp.Session;
+using CdpSession = E2E.Engine.Cdp.Session;
 
 namespace E2E.Electron;
 
