@@ -132,9 +132,9 @@ public sealed class ContextCreateTests
                         }) { Targets = ["site"], Sessions = ["author"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
-                        ["other"] = new(Engine: other),
-                        ["managed"] = new(Engine: managed),
+                        ["site"] = new(Definition: new CoreFakeEngine(state: true).Engine),
+                        ["other"] = new(Definition: other.Engine),
+                        ["managed"] = new(Definition: managed.Engine),
                     },
                     Services = new Dictionary<string, Service>(StringComparer.Ordinal)
                     {
@@ -412,8 +412,8 @@ public sealed class ContextCreateTests
                         }) { Targets = ["site"] }, new("keeps admin active in the run", async session => await session.App.OpenAsync()) { Targets = ["admin"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Engine: new CoreFakeEngine()),
-                        ["admin"] = new(Engine: new CoreFakeEngine()),
+                        ["site"] = new(Definition: new CoreFakeEngine().Engine),
+                        ["admin"] = new(Definition: new CoreFakeEngine().Engine),
                     },
                     Agents = new Dictionary<string, AgentOptions>
                     {
@@ -474,7 +474,7 @@ public sealed class ContextCreateTests
         var starts = 0;
         var deskEngine = new CoreFakeEngine
         {
-            OnPrepareResult = _ => new EnginePrepareResult { ReservedResources = ["desktop"], Limit = 1 },
+            OnPrepareResult = _ => new EnginePrepareResult<object> { ReservedResources = ["desktop"], Limit = 1 },
             OnStart = _ =>
             {
                 if (Interlocked.Increment(ref starts) == 1)
@@ -515,9 +515,9 @@ public sealed class ContextCreateTests
                         }) { Targets = ["site"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
-                        ["desk"] = new(Engine: deskEngine),
-                        ["alias"] = new(Engine: deskEngine),
+                        ["site"] = new(Definition: new CoreFakeEngine(state: true).Engine),
+                        ["desk"] = new(Definition: deskEngine.Engine),
+                        ["alias"] = new(Definition: deskEngine.Engine),
                     },
                     Config = """
                     {
@@ -547,7 +547,7 @@ public sealed class ContextCreateTests
     [Fact]
     public async Task Counts_a_scheduled_runtime_against_the_destination_limit_without_requiring_resource_IDs()
     {
-        var deskEngine = new CoreFakeEngine { OnPrepareResult = _ => new EnginePrepareResult { Limit = 1 } };
+        var deskEngine = new CoreFakeEngine { OnPrepareResult = _ => new EnginePrepareResult<object> { Limit = 1 } };
         var project = RunProject.CreateProject();
         try
         {
@@ -570,8 +570,8 @@ public sealed class ContextCreateTests
                         }) { Targets = ["site"] }, new("desk", _ => Task.CompletedTask) { Targets = ["desk"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Engine: new CoreFakeEngine()),
-                        ["desk"] = new(Engine: deskEngine),
+                        ["site"] = new(Definition: new CoreFakeEngine().Engine),
+                        ["desk"] = new(Definition: deskEngine.Engine),
                     },
                     Config = """
                     {

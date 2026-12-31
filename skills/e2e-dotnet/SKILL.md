@@ -76,7 +76,8 @@ null (`INVALID_CONFIG` for a target, `INVALID_ARGUMENT` for a launch).
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
-`Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
+`Expect.Of<TSurface>(member)`. `Launch.LaunchAsync` runs `Extend` as it opens a
+context, so one that throws fails the launch. `EngineExtension.Keyboard` builds each screen's
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
 On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
 Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`
@@ -170,8 +171,9 @@ of either cancels the other, is a run error, and no test runs.
   attempt's result row and artifact directory name its target, so a test on two
   targets keeps two rows and two directories; each target a test is left out on
   (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, with the `id`,
-  `titlePath`, and `file` of the executed one, and only that
-  target's instance skips (topic `writing-tests`, "Scope a test to targets").
+  `titlePath`, and `file` of the executed one, and only that target's instance
+  skips, except a pair whose test is a setup test, which has no skipped row
+  (topic `writing-tests`, "Scope a test to targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`

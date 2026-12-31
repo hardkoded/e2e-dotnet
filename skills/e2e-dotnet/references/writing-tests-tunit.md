@@ -73,6 +73,8 @@ public sealed class BillingTests : E2ETest
 - The default cache title is the class and method name with every argument
   (`[Arguments]`, a data source) in full, so each row keeps its own replay.
   Override `CacheTitle(TestContext)` to change it.
+- A generic class is written with its type arguments by simple name, as NUnit
+  writes it, so a new assembly version does not change the title.
 - `[Category("RealModel")]` marks a test that needs a real model.
 - The fixture reads the same settings as the other frameworks: override a
   property such as `Config`, `BaseUrl`, or `CacheMode` on the class.

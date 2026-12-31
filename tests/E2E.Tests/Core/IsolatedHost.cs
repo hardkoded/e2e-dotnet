@@ -46,7 +46,7 @@ public static class IsolatedHost
     /// <summary>Runs inside the copy: launches a context on a fake engine, closes it, and returns the token its engine saw.</summary>
     public static async Task<string?> RunAsync(string cwd)
     {
-        var engine = new CoreFakeEngine();
+        var engine = new LegacyFakeEngine();
         await using var opened = await Launch.LaunchAsync(
             (IEngine)engine,
             new LaunchOptions { Cwd = cwd, Env = new Dictionary<string, string?>() }

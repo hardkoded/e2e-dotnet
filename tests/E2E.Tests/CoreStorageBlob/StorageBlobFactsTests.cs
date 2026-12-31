@@ -82,15 +82,52 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
             }
         );
 
+    private async Task<Context> Host(Engine<object> engine, LaunchOptions? options = null)
+    {
+        var opened = await Launch.LaunchAsync(
+            engine,
+            (options ?? new LaunchOptions()) with
+            {
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        _launched.Add(opened);
+        return opened;
+    }
+
+    private PreparedEngine Prepare(Engine<object> engine, LaunchApp? app = null) =>
+        Launch.Prepare(
+            engine,
+            new PrepareOptions
+            {
+                App = app ?? FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+
+    private Task<Context> LaunchWith(Engine<object> engine, LaunchApp app, Blob storage) =>
+        Launch.LaunchAsync(
+            engine,
+            new LaunchOptions
+            {
+                App = app,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                Storage = storage,
+            }
+        );
+
     [Fact]
     public async Task RefusesStoragePastItsExpiresAtWithSESSIONEXPIREDInStorageSetAndBothFormsOfLaunch()
     {
         var fake = new CoreFakeEngine(state: true) { StateExpiresAt = "2000-01-01T00:00:00Z" };
-        var context = await Host(fake, new LaunchOptions { App = FakeApp });
+        var context = await Host(fake.Engine, new LaunchOptions { App = FakeApp });
         var storage = await context.Storage.GetAsync();
         var set = await Assert.ThrowsAsync<ConfigurationException>(() => context.Storage.SetAsync(storage));
-        var launch = await Assert.ThrowsAsync<ConfigurationException>(() => LaunchWith(fake, FakeApp, storage));
-        await using var runtime = Prepare(fake);
+        var launch = await Assert.ThrowsAsync<ConfigurationException>(() => LaunchWith(fake.Engine, FakeApp, storage));
+        await using var runtime = Prepare(fake.Engine);
         var shared = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage })
         );
@@ -107,12 +144,15 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
     public async Task RefusesStorageAnotherAppReadWithSESSIONMISMATCHInStorageSetAndBothFormsOfLaunch()
     {
         var fake = new CoreFakeEngine(state: true);
-        var other = await Host(fake, new LaunchOptions { App = new LaunchApp { Url = "http://127.0.0.1:9/other" } });
+        var other = await Host(
+            fake.Engine,
+            new LaunchOptions { App = new LaunchApp { Url = "http://127.0.0.1:9/other" } }
+        );
         var storage = await other.Storage.GetAsync();
-        var context = await Host(fake, new LaunchOptions { App = FakeApp });
+        var context = await Host(fake.Engine, new LaunchOptions { App = FakeApp });
         var set = await Assert.ThrowsAsync<ConfigurationException>(() => context.Storage.SetAsync(storage));
-        var launch = await Assert.ThrowsAsync<ConfigurationException>(() => LaunchWith(fake, FakeApp, storage));
-        await using var runtime = Prepare(fake);
+        var launch = await Assert.ThrowsAsync<ConfigurationException>(() => LaunchWith(fake.Engine, FakeApp, storage));
+        await using var runtime = Prepare(fake.Engine);
         var shared = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage })
         );
@@ -182,8 +222,8 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
     {
         var older = new CoreFakeEngine(state: true, version: "1.0.0");
         var newer = new CoreFakeEngine(state: true, version: "2.0.0");
-        var storage = await (await Host(older, new LaunchOptions { App = FakeApp })).Storage.GetAsync();
-        var context = await Host(newer, new LaunchOptions { App = FakeApp });
+        var storage = await (await Host(older.Engine, new LaunchOptions { App = FakeApp })).Storage.GetAsync();
+        var context = await Host(newer.Engine, new LaunchOptions { App = FakeApp });
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() => context.Storage.SetAsync(storage));
         Assert.Equal("SESSION_MISMATCH", refused.Code);
         Assert.Contains("engine version", refused.Message, StringComparison.Ordinal);

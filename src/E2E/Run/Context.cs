@@ -137,6 +137,9 @@ public class Context : IAsyncDisposable
             ? fixtures
             : (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
 
+    /// <summary>Builds the engine's members now rather than on first read, as upstream's <c>addMembers</c> does when it makes the context.</summary>
+    internal void ReadMembers() => _members?.Read();
+
     /// <summary>The name of a test's own context, which no context <c>launch()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
 

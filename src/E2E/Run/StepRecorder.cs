@@ -2108,6 +2108,11 @@ internal sealed partial class StepRecorder : IStepReport
                 }
             : details.ObservationBytes is null ? current.Metrics
             : (current.Metrics ?? new StepMetrics()) with { ObservationBytes = largest };
+        if (details.ContextBytes is { } contextBytes)
+        {
+            current.Metrics = (current.Metrics ?? new StepMetrics()) with { ContextBytes = contextBytes };
+        }
+
         if (details.Model is { } model)
         {
             lock (_gate)

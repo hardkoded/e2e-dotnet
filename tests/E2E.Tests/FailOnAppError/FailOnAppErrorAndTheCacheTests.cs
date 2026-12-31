@@ -54,10 +54,10 @@ public sealed class FailOnAppErrorAndTheCacheTests
                             ],
                         },
                     ],
-                    EngineHandle = new ThrowingEngine(
+                    EngineDefinition = new ThrowingEngine(
                         scene: [new SemanticNode(new NodeRef("more", ""), Role: "button", Name: "More")],
                         counter: true
-                    ).Handle,
+                    ).Definition,
                     Config = """
                     {
                       "cache": { "mode": "read-write" },

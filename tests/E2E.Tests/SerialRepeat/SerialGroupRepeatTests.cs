@@ -40,7 +40,7 @@ public sealed class SerialGroupRepeatTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                    EngineDefinition = new CoreFakeEngine().Engine,
                     Config = """{ "cache": { "mode": "off" } }""",
                     Tests = [Member("first", fails: false), Member("second", fails: true)],
                     RepeatEach = 2,

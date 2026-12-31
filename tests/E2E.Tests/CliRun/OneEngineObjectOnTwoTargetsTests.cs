@@ -28,7 +28,7 @@ public sealed class OneEngineObjectOnTwoTargetsTests
         var engine = new CoreFakeEngine
         {
             OnPrepare = info => Log($"prepare {info.TargetName} [{string.Join(",", info.ReservedResources)}]"),
-            OnPrepareResult = info => new EnginePrepareResult
+            OnPrepareResult = info => new EnginePrepareResult<object>
             {
                 ReservedResources = [new[] { "A", "B", "C" }.First(id => !info.ReservedResources.Contains(id))],
             },
@@ -55,8 +55,8 @@ public sealed class OneEngineObjectOnTwoTargetsTests
                         }) { Targets = ["second"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["first"] = new(Engine: engine),
-                        ["second"] = new(Engine: engine),
+                        ["first"] = new(Definition: engine.Engine),
+                        ["second"] = new(Definition: engine.Engine),
                     },
                     Config = """
                     {

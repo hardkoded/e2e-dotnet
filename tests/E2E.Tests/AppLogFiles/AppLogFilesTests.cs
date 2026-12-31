@@ -104,7 +104,7 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                         Session = "seeded",
                     },
                 ],
-                EngineHandle = EngineHandleAdapter.ToHandle(_engine),
+                EngineDefinition = _engine.Engine,
                 NoCache = true,
                 Config = JsonSerializer.Serialize(new Dictionary<string, object> { ["trace"] = "on" }),
             }
