@@ -412,7 +412,7 @@ public Task FillAsync(string value, ActionOptions? options = null, CancellationT
 
 
 Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
-`ACTION_FAILED`.
+`ACTION_FAILED`. A null value, such as an unset environment variable, fails with `INVALID_ARGUMENT` before any action.
 
 **Parameters**
 

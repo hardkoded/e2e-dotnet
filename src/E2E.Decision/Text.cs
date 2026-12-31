@@ -232,8 +232,14 @@ public static partial class Text
     [GeneratedRegex(@"^\.(?![\p{L}\p{N}])", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex OwnStop();
 
-    [GeneratedRegex(@":\s+\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    [GeneratedRegex(@"(?::\s+|：\s*)\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex AfterColon();
+
+    [GeneratedRegex(@"\p{Nd}：\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex HoursBefore();
+
+    [GeneratedRegex(@"^\p{Nd}+\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex Minutes();
 
     /// <summary>
     /// Drops the full stop that ends an instruction from a field value (upstream's <c>withoutSentenceStop</c>). A value keeps it when a
@@ -260,7 +266,9 @@ public static partial class Text
         for (var at = instruction.IndexOf(value, StringComparison.Ordinal); at != -1; )
         {
             var rest = instruction[(at + value.Length)..];
-            if (SentenceStop().IsMatch(rest) && !AfterColon().IsMatch(instruction[..at]))
+            var before = instruction[..at];
+            var minutes = HoursBefore().IsMatch(before) && Minutes().IsMatch(value);
+            if (SentenceStop().IsMatch(rest) && (minutes || !AfterColon().IsMatch(before)))
             {
                 ends = true;
             }

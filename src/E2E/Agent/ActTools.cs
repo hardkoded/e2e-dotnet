@@ -314,9 +314,12 @@ internal sealed partial class ActTools(
         if (call.Name == "type" && Keyboard)
         {
             var value = Args.String(arguments, "value") ?? "";
+            var replace = Args.Bool(arguments, "replace");
+            // Named by the id the model asked for, as upstream does, also when the node remounted under another.
+            var reference = ReferenceOf(arguments);
             return await ActingAsync(
-                    NodeLabel(call.Name, arguments, "#" + node.Ref.Id),
-                    () => TypeIntoNodeAsync(actions, target, value, "#" + node.Ref.Id, token),
+                    NodeLabel(call.Name, arguments, reference),
+                    () => TypeIntoNodeAsync(actions, target, value, reference, replace, token),
                     token
                 )
                 .ConfigureAwait(false);
@@ -586,14 +589,7 @@ internal sealed partial class ActTools(
                     await SelectAtAsync(point, text, actions, token).ConfigureAwait(false),
                     label.ExpectChange
                 ),
-                "type_at" => await TypeAtAsync(
-                        point,
-                        At(px, py),
-                        text,
-                        Args.Bool(arguments, "replace") == true,
-                        actions,
-                        token
-                    )
+                "type_at" => await TypeAtAsync(point, At(px, py), text, Args.Bool(arguments, "replace"), actions, token)
                     .ConfigureAwait(false),
                 _ => new ActionOutcome(
                     await PressAtAsync(point, At(px, py), text, actions, token).ConfigureAwait(false),
@@ -677,7 +673,7 @@ internal sealed partial class ActTools(
         Point point,
         string at,
         string value,
-        bool replace,
+        bool? replace,
         IExecutorActions actions,
         CancellationToken token
     )
@@ -685,9 +681,13 @@ internal sealed partial class ActTools(
         var (control, summary) = await FocusAtAsync(point, at, "type_at", actions, token).ConfigureAwait(false);
         if (control is null)
         {
-            await actions.TypeTextAsync(value, new TypeTextOptions { Replace = replace }, token).ConfigureAwait(false);
+            await actions
+                .TypeTextAsync(value, new TypeTextOptions { Replace = replace == true }, token)
+                .ConfigureAwait(false);
         }
-        else if (await TypeIntoNodeAsync(actions, control, value, summary, token).ConfigureAwait(false) is { } note)
+        else if (
+            await TypeIntoNodeAsync(actions, control, value, summary, replace, token).ConfigureAwait(false) is { } note
+        )
         {
             return note;
         }
@@ -730,25 +730,66 @@ internal sealed partial class ActTools(
     // unrelated field an earlier action left focused, and typing into it would corrupt that field while reporting success on this node.
     // Returns that path's outcome: its lead, and no change expected of the tree, which does not list what such a node holds, so an
     // unchanged listing would otherwise read as the typing having failed. Null when the node took the value as a fill.
+    // With replace false the node is tapped and the value inserted at the caret, never filled.
     private async Task<ActionOutcome?> TypeIntoNodeAsync(
         IExecutorActions actions,
         ExecutorTarget target,
         string value,
         string label,
+        bool? replace,
         CancellationToken token
     )
     {
+        var canTapAndType = Verbs.Contains(ExecutorVerb.TypeText) && Verbs.Contains(ExecutorVerb.Tap);
+        if (replace == false)
+        {
+            if (!canTapAndType)
+            {
+                throw new TestException(
+                    "UNSUPPORTED_CAPABILITY",
+                    "type with target and replace: false requires tap and keyboard support on this engine"
+                );
+            }
+
+            await actions.TapAsync(target, token).ConfigureAwait(false);
+            await actions.TypeTextAsync(value, new TypeTextOptions { Replace = false }, token).ConfigureAwait(false);
+            return _screen.ListedLine(target.Id) is { } line && !HasListedEditableValue(line)
+                ? new ActionOutcome("Typed into " + label + ".", false)
+                : null;
+        }
+
         var result = await Fill.FillWithKeyboardRecoveryAsync(
                 () => actions.TypeAsync(target, value, token),
                 actions,
                 target,
                 value,
-                Keyboard,
+                canTapAndType,
                 token
             )
             .ConfigureAwait(false);
         return result == TypeParamResult.Keyboard ? KeyboardOutcome(label) : null;
     }
+
+    [GeneratedRegex(
+        @"^#\S+\s+(?:textbox|searchbox|combobox|spinbutton)(?:\s|\z)",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex ListedInputRole();
+
+    [GeneratedRegex(@"""(?:\\.|[^""\\])*""", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex QuotedText();
+
+    [GeneratedRegex(
+        @"(?:^|\s)value=(?:""""|<secure>)(?:\s|\z)",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex ListedEmptyValue();
+
+    // Upstream's hasListedEditableValue: the listing shows what an input holds, so an unchanged line after typing is a sign of a miss.
+    private static bool HasListedEditableValue(string line) =>
+        ListedInputRole().IsMatch(line) || ListedEmptyValue().IsMatch(QuotedText().Replace(line, "\"\""));
 
     // Upstream's keyboardOutcome.
     private static ActionOutcome KeyboardOutcome(string label) =>

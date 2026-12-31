@@ -35,7 +35,12 @@ The built-in agent can replay recorded `ActAsync` steps without a model. The fir
   through. On an engine
   with a keyboard (the web engine), `type_at` and `press_at` on a point on
   nothing listed tap it to focus it and go through the keyboard, and `fill`
-  with no target types into the focused field (`replace` clears it first);
+  with no target types into the focused field (`replace` clears it first).
+  With a target, `type` and `type_at` replace the field's value unless
+  `replace` is `false`, which taps the node's center by id and inserts where
+  that tap places the caret, and needs `tap` too (`UNSUPPORTED_CAPABILITY`
+  without it). For an exact caret place, call `tap_at` and then `type` without
+  a target;
   `select_at` needs a listed control. The web engine
   rejects typing when only the page itself or a read-only field has focus, and
   `replace` also when a button, link, select, or non-text input has focus, inside

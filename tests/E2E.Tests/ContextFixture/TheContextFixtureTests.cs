@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Engine;
 using E2E.Tests.ScreenPinning;
 
@@ -59,6 +60,44 @@ public sealed class TheContextFixtureTests
 
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Empty(windowed.Fake.OperationsOf("session.close"));
+    }
+
+    [Fact]
+    public async Task Does_not_treat_a_deep_link_as_the_URL_of_an_unreachable_browser_app()
+    {
+        // A device that opens links, whose open fails with a reason that would name the link's secret.
+        var engine = TestEngines.Of("toy", () => new EngineSessionHandle
+            {
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Navigate = (_, _) =>
+                    Task.FromException(
+                        new TestException(
+                            "ACTION_FAILED",
+                            "ECONNREFUSED on device",
+                            new InvalidOperationException("failed for SECRET")
+                        )
+                    ),
+                OpensLinks = true,
+                LaunchesPinnedApp = true,
+                OpenApp = (_, _) => Task.CompletedTask,
+            });
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Definition = engine,
+                TestTitle = "deep link",
+                CacheEnabled = false,
+            }
+        );
+
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            session.Screen.NavigateAsync("myapp://reset?token=SECRET#HASH")
+        );
+
+        Assert.Equal(("ACTION_FAILED", "navigation to myapp://reset failed"), (error.Code, error.Message));
+        Assert.DoesNotMatch("SECRET|HASH|app\\.url|app\\.command", JsonSerializer.Serialize(session.StepRecords));
+        session.Complete();
     }
 
     // Partial: the port's agent is built with the attempt, so there is no lazy read to observe; a context with no agent configured is made all the same,

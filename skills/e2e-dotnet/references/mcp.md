@@ -180,9 +180,12 @@ session has. Gotchas:
 - On an engine that declares `TapModifiers` (web), `tap`, `double_tap`, and
   `right_click` take `modifiers` (`Shift`, `Control`, `Alt`, `Meta`,
   `ControlOrMeta`).
-- `type` takes the whole value; without a `target` (web) it types into whatever
-  has focus, and `replace` clears first. `type_secret {target, name}` appears
-  only when the config declares `credentials` or `secrets`.
+- `type` takes the whole value; with a `target` it replaces the field's value
+  unless `replace` is `false`, which taps the field and inserts at the caret the
+  tap places (test line `TapAsync(); await Screen.Keyboard.TypeAsync(...)`).
+  Without a `target` (web) it types into whatever has focus, and `replace` clears
+  first. `type_secret {target, name}` appears only when the config declares
+  `credentials` or `secrets`.
 - `navigate` opens a path or an http or https URL; any other scheme is
   `POLICY_DENIED`. `screenshot {path?}` masks secure fields; `path` must be a
   `.png` inside the project, not hidden. It is checked as the filesystem spells
@@ -242,7 +245,7 @@ recording into tests, one behavior each with its checks at the end (topic
 - A point tool prints the line of the listed control under its point:
   `tap_at` and `hover_at` as `TapAsync()` and `HoverAsync()` and `drag_at`
   as `DragToAsync(...)` where the engine cannot take the bare point, and
-  `type_at` as `FillAsync(...)`, `press_at` as `PressAsync(key)`, and
+  `type_at` as `FillAsync(...)` (or `TapAsync()` and `Screen.Keyboard.TypeAsync(...)` with `replace: false`), `press_at` as `PressAsync(key)`, and
   `select_at` as `SelectOptionAsync(...)` whatever the engine's bare-point
   support, since they always act on that control. A bare `tap_at` prints
   `Screen.TapAtAsync(new Point(x, y))` in CSS pixels (even on nothing

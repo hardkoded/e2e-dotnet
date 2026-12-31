@@ -100,7 +100,7 @@ public required Func<string, string> Redact { get; init; }
 ```
 
 
-Replaces every fixed-value secret and credential password in the text, and any run of 8 or more consecutive characters of one.
+Replaces every fixed-value secret and credential password in the text.
 
 **Value:** [Func&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 

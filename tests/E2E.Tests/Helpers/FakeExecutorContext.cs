@@ -17,12 +17,14 @@ namespace E2E.Tests.Helpers;
 internal sealed class FakeExecutorContext
 {
     private readonly Dictionary<string, Func<object?[], Task>> _overrides = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<object?[], object>> _answers = new(StringComparer.Ordinal);
     private readonly List<string> _dispatched = [];
 
     private FakeExecutorContext(
         IReadOnlySet<ExecutorVerb> verbs,
         bool tapModifiers,
-        IReadOnlyList<ExecutorSecret> secrets
+        IReadOnlyList<ExecutorSecret> secrets,
+        Func<SessionObservation>? observe
     )
     {
         var proxy = DispatchProxy.Create<IExecutorActions, ActionsProxy>();
@@ -33,9 +35,22 @@ internal sealed class FakeExecutorContext
             capabilities |= EngineCapabilities.Keyboard;
         }
 
+        var declared = observe is not null;
+        var target = new FakeTarget(
+            observe ?? (() => Screen),
+            declared && verbs.Contains(ExecutorVerb.TapAt) ? ["tap"] : []
+        );
         var scope = new AttemptScope
         {
-            Target = new FakeTarget(Screen),
+            Target = target,
+            // A test that gives a screen reads its tools from the verbs, so the scope declares the action kinds behind them.
+            ActionKinds = declared
+                ?
+                [
+                    .. verbs.Contains(ExecutorVerb.Tap) ? ["tap"] : Array.Empty<string>(),
+                    .. verbs.Contains(ExecutorVerb.Type) ? ["fill"] : Array.Empty<string>(),
+                ]
+                : null,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = false,
@@ -103,12 +118,14 @@ internal sealed class FakeExecutorContext
     public static FakeExecutorContext Create(
         IReadOnlySet<ExecutorVerb>? verbs = null,
         bool tapModifiers = false,
-        IReadOnlyList<ExecutorSecret>? secrets = null
+        IReadOnlyList<ExecutorSecret>? secrets = null,
+        Func<SessionObservation>? observe = null
     ) =>
         new(
             verbs ?? new HashSet<ExecutorVerb>(Enum.GetValues<ExecutorVerb>()),
             tapModifiers,
-            secrets ?? [new ExecutorSecret("admin", "password")]
+            secrets ?? [new ExecutorSecret("admin", "password")],
+            observe
         );
 
     /// <summary>
@@ -118,6 +135,13 @@ internal sealed class FakeExecutorContext
     public FakeExecutorContext On(string verb, Func<object?[], Task> handler)
     {
         _overrides[verb] = handler;
+        return this;
+    }
+
+    /// <summary>Overrides one verb that answers with a value, such as <c>HitTestAsync</c>: the handler returns its task.</summary>
+    public FakeExecutorContext Answers(string verb, Func<object?[], object> handler)
+    {
+        _answers[verb] = handler;
         return this;
     }
 
@@ -143,6 +167,11 @@ internal sealed class FakeExecutorContext
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var name = targetMethod!.Name;
+            if (Owner._answers.TryGetValue(name, out var answer))
+            {
+                return answer(args ?? []);
+            }
+
             try
             {
                 return targetMethod.ReturnType == typeof(Task)
@@ -156,13 +185,14 @@ internal sealed class FakeExecutorContext
         }
     }
 
-    private sealed class FakeTarget(SessionObservation screen) : ITargetSession
+    private sealed class FakeTarget(Func<SessionObservation> screen, IReadOnlyList<string> pointerKinds)
+        : ITargetSession
     {
         public IReadOnlySet<string> Verbs => new HashSet<string>();
 
         public IReadOnlySet<string> Actions => new HashSet<string>();
 
-        public IReadOnlySet<string> PointerActions => new HashSet<string>();
+        public IReadOnlySet<string> PointerActions => new HashSet<string>(pointerKinds);
 
         public bool TapModifiers => false;
 
@@ -191,7 +221,7 @@ internal sealed class FakeExecutorContext
         public Func<EngineStorageData, OperationContext, Task>? RestoreState => null;
 
         public Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null) =>
-            Task.FromResult(screen);
+            Task.FromResult(screen());
 
         public Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(
             LocatorExpression expression,

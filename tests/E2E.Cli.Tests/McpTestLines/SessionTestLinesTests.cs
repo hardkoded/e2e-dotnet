@@ -2,11 +2,13 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Cli.Mcp;
 using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
+using E2E.Tests.Helpers;
 using static E2E.Cli.Tests.McpTestLines.TestLineHarness;
 
 namespace E2E.Cli.Tests.McpTestLines;
@@ -596,6 +598,111 @@ public sealed class SessionTestLinesTests
             "Test line: await Screen.GetByRole(\"button\", \"Attach\").SetInputFilesAsync(\"fixtures/photo.png\");",
             NoteOf(await session.RunAsync("upload", """{ "target": "n62", "files": ["fixtures/photo.png"] }"""))
         );
+    }
+
+    [Fact]
+    public async Task Emits_tap_and_keyboard_type_for_type_with_target_and_replace_false_fill_for_replace_true_or_omitted_and_no_line_without_target()
+    {
+        var notes = new Fake("n772", "textbox", "Document", Y: 40);
+        var cell = new Fake("n773", "gridcell", "Cell", Y: 80);
+        var canvas = new Fake("n774", "image", "Pad", Y: 120);
+        var session = new TestLineHarness([notes, cell, canvas]);
+        var calls = new List<object?[]>();
+        var type = TypeTool([notes, cell, canvas], calls);
+
+        // One call through the session's wrapping: its test line, around the grammar tool running the same input.
+        async Task<string> RunAsync(string? target, string value, bool? replace)
+        {
+            var session_ = new Dictionary<string, object?> { ["text"] = value };
+            var grammar = new Dictionary<string, object?> { ["value"] = value };
+            foreach (var arguments in new[] { session_, grammar })
+            {
+                if (target is not null)
+                {
+                    arguments["target"] = target;
+                }
+
+                if (replace is not null)
+                {
+                    arguments["replace"] = replace;
+                }
+            }
+
+            return NoteOf(await session.RunAsync("type", JsonSerializer.Serialize(session_), async () => (
+                        await type.ExecuteAsync(
+                            new ModelToolCall
+                            {
+                                Id = "type",
+                                Name = "type",
+                                Arguments = JsonSerializer.SerializeToElement(grammar),
+                            },
+                            CancellationToken.None
+                        )
+                    ).Content));
+        }
+
+        Assert.Equal(
+            "Test line: await Screen.GetByRole(\"textbox\", \"Document\").TapAsync(); await Screen.Keyboard.TypeAsync(\" + append\");",
+            await RunAsync("n772", " + append", false)
+        );
+        Assert.Equal(
+            "Test line: await Screen.GetByRole(\"gridcell\", \"Cell\").TapAsync(); await Screen.Keyboard.TypeAsync(\"X\");",
+            await RunAsync("n773", "X", false)
+        );
+        Assert.Equal(
+            "Test line: await Screen.GetByRole(\"image\", \"Pad\").TapAsync(); await Screen.Keyboard.TypeAsync(\"Y\");",
+            await RunAsync("n774", "Y", false)
+        );
+        Assert.Equal(
+            "Test line: await Screen.GetByRole(\"textbox\", \"Document\").FillAsync(\"fresh\");",
+            await RunAsync("n772", "fresh", true)
+        );
+        Assert.Equal(
+            "Test line: await Screen.GetByRole(\"textbox\", \"Document\").FillAsync(\"default\");",
+            await RunAsync("n772", "default", null)
+        );
+        const string Focused =
+            "No test line: the value went to the focused field; type into a listed node by id for a line.";
+        Assert.Equal(Focused, await RunAsync(null, "focused", false));
+        Assert.Equal(Focused, await RunAsync(null, "cleared", true));
+        Assert.Equal(
+            [
+                ["tap", "n772"],
+                ["typeText", " + append", false],
+                ["tap", "n773"],
+                ["typeText", "X", false],
+                ["tap", "n774"],
+                ["typeText", "Y", false],
+                ["type", "n772", "fresh"],
+                ["type", "n772", "default"],
+                ["typeText", "focused", false],
+                ["typeText", "cleared", true],
+            ],
+            calls
+        );
+    }
+
+    // The grammar's type tool on a screen of the harness's nodes, whose actions record what ran.
+    private static ToolLoopTool TypeTool(Fake[] screen, List<object?[]> calls)
+    {
+        Task Record(params object?[] call)
+        {
+            calls.Add(call);
+            return Task.CompletedTask;
+        }
+
+        var observation = FakeExecutorContext.Screen with
+        {
+            Tree = new Fake("root", "document", "Page", Children: screen).ToNode(),
+        };
+        var context = FakeExecutorContext
+            .Create(observe: () => observation)
+            .On("TapAsync", args => Record("tap", ((ExecutorTarget)args[0]!).Id))
+            .On("TypeAsync", args => Record("type", ((ExecutorTarget)args[0]!).Id, (string)args[1]!))
+            .On("TypeTextAsync", args =>
+                Record("typeText", (string)args[0]!, ((TypeTextOptions?)args[1])?.Replace == true)
+            );
+        return AgentTools.CreateGrammarTools(context.Context).Single(tool => tool.Definition.Name == "type");
     }
 
     [Fact]

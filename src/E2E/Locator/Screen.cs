@@ -1431,11 +1431,16 @@ public sealed class Locator
 
     /// <summary>
     /// Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
-    /// <c>ACTION_FAILED</c>.
+    /// <c>ACTION_FAILED</c>. A null value, such as an unset environment variable, fails with <c>INVALID_ARGUMENT</c> before any action.
     /// </summary>
     public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(value);
+        // Such as Environment.GetEnvironmentVariable("PASSWORD")! with no variable.
+        if (value is null)
+        {
+            throw new TestException("INVALID_ARGUMENT", "fill takes a string or a Secret, got null");
+        }
+
         return ActAsync(new LocatorAction.Fill(value), options, cancellationToken);
     }
 

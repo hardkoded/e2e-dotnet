@@ -487,7 +487,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 
 `ClickAsync` (and `TapAsync`), `DoubleTapAsync` (and `DblClickAsync`),
 `SecondaryTapAsync`, `LongPressAsync`, `HoverAsync`, `DragToAsync(target)`,
-`SwipeAsync`, `FillAsync` (a string or a `Secret`), `PressSequentiallyAsync`,
+`SwipeAsync`, `FillAsync` (a string or a `Secret`; a null string fails with `INVALID_ARGUMENT`), `PressSequentiallyAsync`,
 `PressAsync`, `CheckAsync`, `UncheckAsync`, `ClearAsync`, `SelectOptionAsync`,
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one

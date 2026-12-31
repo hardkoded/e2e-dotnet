@@ -84,6 +84,16 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
                 "await Screen.GetByRole(\"textbox\", \"Password\").FillAsync(Credentials.User(\"admin\").Password);"
             ),
             (
+                "type",
+                new()
+                {
+                    ["target"] = ServedCli.RefOf(screen, "textbox \"Note\""),
+                    ["text"] = "X",
+                    ["replace"] = false,
+                },
+                "await Screen.GetByRole(\"textbox\", \"Note\").TapAsync(); await Screen.Keyboard.TypeAsync(\"X\");"
+            ),
+            (
                 "select",
                 new() { ["target"] = ServedCli.RefOf(screen, "combobox \"Plan\""), ["value"] = "Pro" },
                 "await Screen.GetByRole(\"combobox\", \"Plan\").SelectOptionAsync(\"Pro\");"
@@ -139,7 +149,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
         }
 
         Assert.Contains(
-            "status \"Summary\" text=\"user=ada@example.test password=set plan=Pro terms=true offer=B kept=shadow picked=2 starred=true\"",
+            "status \"Summary\" text=\"user=ada@example.test password=set note=abcX plan=Pro terms=true offer=B kept=shadow picked=2 starred=true\"",
             (await _cli.CallAsync("observe")).Text,
             StringComparison.Ordinal
         );
@@ -164,7 +174,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
         var run = await DraftedTestRun.RunAsync(
             _project.Directory,
             body,
-            "await Expect.That(Screen.GetByRole(\"status\", \"Summary\")).ToHaveTextAsync(\"user=ada@example.test password=set plan=Pro terms=true offer=B kept=shadow picked=2 starred=true\");"
+            "await Expect.That(Screen.GetByRole(\"status\", \"Summary\")).ToHaveTextAsync(\"user=ada@example.test password=set note=abcX plan=Pro terms=true offer=B kept=shadow picked=2 starred=true\");"
         );
         Assert.True(run.Code == 0, run.Output);
     }

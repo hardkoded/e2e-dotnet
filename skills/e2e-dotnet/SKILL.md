@@ -88,7 +88,8 @@ holds a key until `UpAsync(key)` or a press that names it, `InsertTextAsync(text
 `((ElectronKeyboard)Screen.Keyboard).TypeAsync(text, new ElectronTypeOptions { Delay = ... })`
 waits between keys and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
-secret into a field with `Locator.FillAsync(Secret)`. On the web engine a tap,
+secret into a field with `Locator.FillAsync(Secret)`. `FillAsync` of a null string, such as an unset
+environment variable, fails with `INVALID_ARGUMENT` before any action. On the web engine a tap,
 hover, long press, drag or check inside a hidden frame waits for the frame to
 show, and a pointer action at a point sends it unrounded. Every
 step an extension builds fails first with a pending `error` event of the handle.
@@ -364,6 +365,8 @@ of either cancels the other, is a run error, and no test runs.
   to `FillAsync` or `ActOptions.Params`.
   Keep tags (categories, traits) free of secrets: a test filter reads them masked.
   The agent reads `<secret:name>` for a value in a tool's description and its schema's `description`, `title` and `$comment`; keep secrets out of the rest of a tool definition.
+- With a decision model and a text model, the executor offers `upload` on file inputs and on buttons and links
+  that open a file chooser.
 - **Reuse existing code:** extend the existing tests, helpers, and page
   objects instead of duplicating setup or locators.
 - **Agent instructions:** one goal per test, the wording on screen, real

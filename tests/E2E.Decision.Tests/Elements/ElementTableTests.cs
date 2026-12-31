@@ -202,14 +202,19 @@ public sealed class ElementTableTests
     }
 
     [Fact]
-    public void Offers_upload_on_a_file_input_with_a_text_model_never_tap()
+    public void Offers_upload_on_a_file_input_and_on_an_upload_button_with_a_text_model_never_tap_on_the_input()
     {
         var file = new Dictionary<string, string> { ["type"] = "file" };
-        var space = SpaceFor([Node("f", "button", "Attachments", attributes: file)]);
-        Assert.Equal(["1"], Keys(space, Operation.Upload));
-        Assert.False(space.Targets.ContainsKey(Operation.Tap));
-        Assert.False(space.Targets.ContainsKey(Operation.DoubleTap));
-        var noText = SpaceOf(Context().Ctx, [Node("f", "button", "Attachments", attributes: file)], "/form", false);
+        ExecutorNode[] children =
+        [
+            Node("f", "button", "Attachments", attributes: file),
+            Node("b", "button", "Upload photo"),
+        ];
+        var space = SpaceFor(children);
+        Assert.Equal(["1", "2"], Keys(space, Operation.Upload));
+        Assert.Equal(["2"], Keys(space, Operation.Tap));
+        Assert.Equal(["2"], Keys(space, Operation.DoubleTap));
+        var noText = SpaceOf(Context().Ctx, children, "/form", false);
         Assert.False(noText.Targets.ContainsKey(Operation.Upload));
     }
 
@@ -243,7 +248,7 @@ public sealed class ElementTableTests
     {
         var space = SpaceFor([Node("a", "button", "Add")]);
         Assert.Equal(Operation.Tap, space.OperationNamed("tap"));
-        Assert.Null(space.OperationNamed("upload"));
+        Assert.Null(space.OperationNamed("select"));
         Assert.Equal(Control.Back, space.ControlNamed("back"));
         Assert.Null(space.ControlNamed("tap"));
     }
