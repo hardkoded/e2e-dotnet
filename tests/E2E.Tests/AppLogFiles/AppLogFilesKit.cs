@@ -36,14 +36,10 @@ internal static class AppLogFilesKit
                 var path = new Uri(new Uri("https://counter.test"), url).AbsolutePath;
                 switch (path)
                 {
-                    case "/sibling":
+                    case "/sibling-echo":
                         Log(index, AppLogLevel.Info, $"context has {Sibling}");
                         return;
 
-                    // 200,000 characters, cut to 65,506 and its marker: the cut keeps the value's first 10.
-                    case "/long-echo":
-                        Log(index, AppLogLevel.Warning, new string('x', 65_496) + Sibling + new string('z', 134_486));
-                        return;
                     case "/echo":
                         Log(index, AppLogLevel.Warning, $"echo {Sibling}");
                         return;

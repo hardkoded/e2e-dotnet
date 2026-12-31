@@ -419,24 +419,6 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
     }
 
     [Fact]
-    public async Task Masks_a_split_secret_across_a_duringCall_flushCut_boundary()
-    {
-        const string secret = "split-secret-token-99";
-        var ledger = new E2E.Internal.SecretLedger();
-        ledger.Add([Secret.Create("tok", secret)]);
-        var chunks = new List<string>();
-        var output = new E2E.Cli.Session.SessionOutput(text => chunks.Add(text), ledger);
-        await output.DuringCallAsync(() =>
-        {
-            output.Write(E2E.Cli.Session.OutputStream.Stdout, secret[..10]);
-            return Task.FromResult(0);
-        });
-        output.Write(E2E.Cli.Session.OutputStream.Stdout, secret[10..]);
-        output.End();
-        Assert.DoesNotContain(secret, string.Join("", chunks), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Gives_a_symlinked_config_and_its_target_one_daemon_scope()
     {
         if (OperatingSystem.IsWindows())

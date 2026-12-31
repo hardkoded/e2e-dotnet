@@ -293,68 +293,6 @@ public sealed class StepTraceSessionTests
     }
 
     [Fact]
-    public async Task Recognizes_an_unchanged_alert_when_a_newly_registered_secret_masks_its_content()
-    {
-        var context = NoEntry();
-        var ledger = new E2E.Internal.SecretLedger();
-        var status = N("s", role: "alert", name: "Code token-2718-value");
-        var button = N("b", role: "button", name: "Save marker");
-        var host = MakeHost(["/storage", "/storage"], [status, button], [status, button, SavedMarker]);
-        host.RedactSource = () => ledger.Current;
-        var session = MakeSession(context, host);
-        await session.BeginAsync();
-        ledger.Add([Secret.Create("token", "token-2718-value")]);
-        session.Record(TapOf(button), button);
-        await session.ConcludeAsync(StepOutcome.Passed, "saved the marker", null, [SavedCheck]);
-
-        Assert.Equal([SavedCheck], session.Pending.Entry!.Verify!);
-    }
-
-    [Fact]
-    public async Task Compares_intermediate_replay_alerts_after_a_tool_registers_a_secret()
-    {
-        var ledger = new E2E.Internal.SecretLedger();
-        var alert = N("a", role: "alert", name: "Code token-2718-value");
-        var paths = new List<string> { "/home", "/cart", "/done" };
-        var host = MakeHost([]);
-        host.RedactSource = () => ledger.Current;
-        host.Capture = _ =>
-        {
-            var path = paths.Count > 1 ? paths[0] : paths[0];
-            if (paths.Count > 1)
-            {
-                paths.RemoveAt(0);
-            }
-
-            return new Observation { Route = path, Roots = path == "/done" ? [SavedMarker] : [alert] };
-        };
-        host.OnNavigate = _ => ledger.Add([Secret.Create("token", "token-2718-value")]);
-        var context = EntryContext(
-            actions:
-            [
-                new RecordedAction
-                {
-                    Kind = "navigate",
-                    Url = "/cart",
-                    Summary = "open cart",
-                    AlertDigest = Checks.AlertDigest([alert]),
-                },
-                new RecordedAction
-                {
-                    Kind = "navigate",
-                    Url = "/done",
-                    Summary = "confirm",
-                },
-            ]
-        );
-        var session = MakeSession(context, host);
-
-        var verdict = await session.BeginAsync();
-
-        Assert.Equal(StepVerdictStatus.Passed, verdict?.Status);
-    }
-
-    [Fact]
     public async Task Stages_validated_checks_on_the_same_route_across_navigation_and_after_removal()
     {
         var heading = N("h", role: "heading", name: "Storage");

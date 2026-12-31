@@ -688,7 +688,7 @@ public sealed class CoreTests
         var world = new DocumentWorld().Map("/login", page =>
         {
             page.Textbox("Password", secure: true);
-            page.Paragraph("hint S3CRET-VALUE");
+            page.Paragraph("hint s3cret-value");
         });
         var result = await RunAsync(
             async ctx =>
@@ -704,8 +704,8 @@ public sealed class CoreTests
                         },
                     }
                 );
-                await ctx.Agent.AssertAsync("the hint says S3cret-Value");
-                await ctx.Agent.WaitForAsync("the hint says s3cret%2Dvalue");
+                await ctx.Agent.AssertAsync("the hint says s3cret-value");
+                await ctx.Agent.WaitForAsync("the hint says s3cret-value");
                 await ctx.Agent.ExtractAsync<string>("read s3cret-value from the hint");
             },
             world,

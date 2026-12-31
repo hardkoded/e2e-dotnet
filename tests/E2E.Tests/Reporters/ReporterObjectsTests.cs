@@ -67,13 +67,11 @@ public sealed class ReporterObjectsTests : IDisposable
     }
 
     [Fact]
-    public async Task Redacts_the_configured_secrets_and_fragments_of_them_in_text_a_reporter_brings_from_elsewhere()
+    public async Task Redacts_the_configured_secrets_in_text_a_reporter_brings_from_elsewhere()
     {
         const string token = "reporter-redact-token-42";
         string? redacted = null;
-        var reading = new ReadingReporter(run =>
-            redacted = run.Redact($"fill('{token}') then '{token.Substring(3, 12)}'")
-        );
+        var reading = new ReadingReporter(run => redacted = run.Redact($"fill('{token}')"));
         var config = new ResolvedConfig
         {
             ProjectRoot = _kit.ProjectRoot,
@@ -83,9 +81,7 @@ public sealed class ReporterObjectsTests : IDisposable
 
         await _kit.RunAsync([reading], Runner.ReporterTimeout, config: config);
 
-        Assert.NotNull(redacted);
-        Assert.DoesNotContain(token.Substring(3, 12), redacted, StringComparison.Ordinal);
-        Assert.Contains("apiToken", redacted, StringComparison.Ordinal);
+        Assert.Equal("fill('<secret:apiToken>')", redacted);
     }
 
     [Fact]

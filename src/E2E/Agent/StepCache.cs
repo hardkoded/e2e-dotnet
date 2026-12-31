@@ -1294,8 +1294,9 @@ internal sealed class StepTraceSession
                 settled is { Kind: PreparedKind.Semantic }
                     ?
                     [
-                        .. settled.Nodes.Values
-                            .Where(node => node.States?.Hidden != true && node.Role is "alert" or "alertdialog"),
+                        .. settled.Nodes.Values.Where(node =>
+                            node.States?.Hidden != true && node.Role is "alert" or "alertdialog"
+                        ),
                     ]
                     : null
             );

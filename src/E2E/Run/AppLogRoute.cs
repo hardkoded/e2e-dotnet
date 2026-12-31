@@ -38,8 +38,7 @@ internal sealed record AppNetworkEvent(
     DateTimeOffset? StartedAt = null,
     string? ContentType = null,
     long? ResponseBytes = null,
-    string? ResponseBody = null,
-    bool UrlCut = false
+    string? ResponseBody = null
 )
 {
     /// <summary>Whether the request failed or got an error status (upstream's <c>isNetworkErrorOrWarning</c>).</summary>
@@ -474,8 +473,7 @@ internal sealed partial class AppLogRoute
             network.StartedAt,
             NonEmpty(network.ContentType),
             NonNegative(network.ResponseBytes),
-            status >= 400 && !string.IsNullOrEmpty(network.ResponseBody) ? network.ResponseBody : null,
-            url != network.Url.Trim()
+            status >= 400 && !string.IsNullOrEmpty(network.ResponseBody) ? network.ResponseBody : null
         );
     }
 

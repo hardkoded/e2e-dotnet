@@ -119,10 +119,7 @@ internal static class SnapshotText
         // A checkbox's or radio's value is an app token its checked state already says more than.
         else if (!string.IsNullOrEmpty(node.Value) && !Roles.IsCheckable(node))
         {
-            builder
-                .Append(" value=\"")
-                .Append(AgentObservation.RedactText(node.Value!, redactor))
-                .Append('"');
+            builder.Append(" value=\"").Append(AgentObservation.RedactText(node.Value!, redactor)).Append('"');
         }
 
         // What a Shift+Arrow press selected: without it the model extends a selection blind and cannot tell one word

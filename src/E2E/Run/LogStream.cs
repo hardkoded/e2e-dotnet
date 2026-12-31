@@ -66,12 +66,7 @@ internal sealed class AppLogStore
     /// One entry as the store keeps it, with its place in the one sequence both kinds share and the screen it came from, as the engine said
     /// (upstream's <c>Kept</c>).
     /// </summary>
-    private sealed record Kept<T>(
-        int Index,
-        T Value,
-        string? ScreenId,
-        bool FirstScreen
-    );
+    private sealed record Kept<T>(int Index, T Value, string? ScreenId, bool FirstScreen);
 
     /// <summary>
     /// Keeps a <c>console</c> entry as a log and an <c>error</c> entry as an error. A <c>TraceOnly</c> entry, any other source, and anything
@@ -167,11 +162,7 @@ internal sealed class AppLogStore
         return
         [
             .. logs.Select(kept => (kept.Index, Line: (AppLogLine)new LoggedLine(kept.Value)))
-                .Concat(
-                    errors.Select(kept =>
-                        (kept.Index, Line: (AppLogLine)new ErroredLine(kept.Value))
-                    )
-                )
+                .Concat(errors.Select(kept => (kept.Index, Line: (AppLogLine)new ErroredLine(kept.Value))))
                 .OrderBy(each => each.Index)
                 .Select(each => each.Line),
         ];
@@ -275,9 +266,7 @@ internal sealed class AppLogStore
             Task<IReadOnlyList<T>> Body()
             {
                 Require();
-                return Task.FromResult<IReadOnlyList<T>>([
-                    .. Held(kind, after, Matches).Select(each => each.Value),
-                ]);
+                return Task.FromResult<IReadOnlyList<T>>([.. Held(kind, after, Matches).Select(each => each.Value)]);
             }
 
             return parts.Steps is null ? Body() : parts.Steps.RunAsync(StepKind.Resource, api + ".snapshot", "", Body);

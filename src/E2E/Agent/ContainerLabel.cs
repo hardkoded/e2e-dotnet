@@ -324,6 +324,5 @@ internal static class ContainerLabel
         node.Ref.Id == id || (node.Children?.Any(child => Contains(child, id)) ?? false);
 
     // Upstream redacts each node field once, when it builds the observation; the port keeps raw nodes, so the text is redacted here.
-    private static string? Read(string? text, Redactor redactor) =>
-        E2E.Agent.RedactField(text, redactor);
+    private static string? Read(string? text, Redactor redactor) => E2E.Agent.RedactField(text, redactor);
 }

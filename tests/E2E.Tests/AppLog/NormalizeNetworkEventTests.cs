@@ -15,14 +15,7 @@ public sealed class NormalizeNetworkEventTests
     {
         var started = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
         Assert.Equal(
-            new AppNetworkEvent(
-                "GET",
-                "https://shop.test/api/ok",
-                200,
-                DurationMs: 13,
-                StartedAt: started,
-                UrlCut: true
-            ),
+            new AppNetworkEvent("GET", "https://shop.test/api/ok", 200, DurationMs: 13, StartedAt: started),
             AppLogRoute.NormalizeNetworkEvent(
                 new EngineEvent.Network("GET", "https://user:pass@shop.test/api/ok?token=1#frag", 200)
                 {
@@ -38,8 +31,7 @@ public sealed class NormalizeNetworkEventTests
                 "GET",
                 "//<secret:tenant>.shop.test/cb/https://other",
                 200,
-                Error: "net::ERR_CONNECTION_RESET",
-                UrlCut: true
+                Error: "net::ERR_CONNECTION_RESET"
             ),
             AppLogRoute.NormalizeNetworkEvent(
                 new EngineEvent.Network(

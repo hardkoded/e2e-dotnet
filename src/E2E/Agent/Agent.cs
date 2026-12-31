@@ -2659,7 +2659,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         OnRecordingLink = OnRecordingLink,
                         OnDownload = OnDownload,
                         Store = ArtifactStore,
-                        Ledger = () => Redactor,
                         Identity = new ArtifactIdentity(
                             AttemptReport.RunId,
                             Ids.TestId(TestFile ?? "", [TestTitle]),

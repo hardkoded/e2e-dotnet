@@ -574,10 +574,7 @@ internal static partial class AgentObservation
                     Role = node.Role is null ? null : RedactText(node.Role, redactor),
                     Name = node.Name is null ? null : RedactText(node.Name, redactor),
                     Text = node.Text is null ? null : RedactText(node.Text, redactor),
-                    Value =
-                        node.Value is null || node.States?.Secure == true
-                            ? null
-                            : RedactText(node.Value, redactor),
+                    Value = node.Value is null || node.States?.Secure == true ? null : RedactText(node.Value, redactor),
                     Selection = node.States?.Secure == true ? null : SnapshotText.Selection(node, redactor),
                     InputPurpose = node.InputPurpose,
                     States = NodeStates.Of(node.States),

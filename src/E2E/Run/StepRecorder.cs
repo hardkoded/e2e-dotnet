@@ -142,7 +142,6 @@ internal sealed partial class StepRecorder : IStepReport
 
     private const int MaxNetworkMetaChars = 128;
 
-
     // The requests made before the attempt's first step, told under it once it starts.
     private readonly List<(AppNetworkEvent Network, DateTimeOffset At)> _earlyNetwork = [];
 

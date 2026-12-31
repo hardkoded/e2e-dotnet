@@ -1313,21 +1313,12 @@ internal sealed class SessionCatalog
         var name = named ? node.Name : node.Text;
         if (!string.IsNullOrEmpty(name))
         {
-            parts.Add(
-                Quote(
-                    TextRules.Normalize(AgentObservation.RedactText(name, redactor))
-                )
-            );
+            parts.Add(Quote(TextRules.Normalize(AgentObservation.RedactText(name, redactor))));
         }
 
         if (!string.IsNullOrEmpty(node.Name) && !string.IsNullOrEmpty(node.Text) && node.Text != node.Name)
         {
-            parts.Add(
-                "text "
-                    + Quote(
-                        TextRules.Normalize(AgentObservation.RedactText(node.Text!, redactor))
-                    )
-            );
+            parts.Add("text " + Quote(TextRules.Normalize(AgentObservation.RedactText(node.Text!, redactor))));
         }
 
         if (node.States?.Secure is not true && node.Value is not null)

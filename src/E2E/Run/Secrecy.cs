@@ -24,6 +24,9 @@ internal static class Secrecy
     private static Redactor s_processRedactor = Redactor.None;
     private static Combined? s_combined;
 
+    // Upstream registers the environment's provider keys as the module loads.
+    static Secrecy() => RegisterProviderKeys();
+
     // The process redactor joined with the shared values and provider keys it was built from.
     private sealed record Combined(
         Redactor Ledger,

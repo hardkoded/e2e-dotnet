@@ -58,22 +58,19 @@ public static partial class Urls
     internal static string RedactUrlsInText(string text)
     {
         var redacted = UrlInText()
-            .Replace(
-                text,
-                match =>
+            .Replace(text, match =>
+            {
+                var after = Trailing(match.Value);
+                var raw = match.Value[..^after.Length];
+                if (WhatwgUrl.Parse(raw) is not { } parsed)
                 {
-                    var after = Trailing(match.Value);
-                    var raw = match.Value[..^after.Length];
-                    if (WhatwgUrl.Parse(raw) is not { } parsed)
-                    {
-                        return raw.AsSpan().IndexOfAny('@', '?', '#') >= 0 ? "<redacted-url>" + after : match.Value;
-                    }
-
-                    var href = parsed.Href;
-                    parsed.ClearSensitiveParts();
-                    return parsed.Href == href ? match.Value : parsed.Href + after;
+                    return raw.AsSpan().IndexOfAny('@', '?', '#') >= 0 ? "<redacted-url>" + after : match.Value;
                 }
-            );
+
+                var href = parsed.Href;
+                parsed.ClearSensitiveParts();
+                return parsed.Href == href ? match.Value : parsed.Href + after;
+            });
         redacted = UserinfoWithoutScheme().Replace(redacted, "$1//");
         redacted = QueryOfRootedPath()
             .Replace(redacted, match => match.Groups[1].Value + Trailing(match.Groups[2].Value));

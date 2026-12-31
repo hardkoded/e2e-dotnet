@@ -2008,6 +2008,7 @@ internal static partial class Runner
         var results = new List<ReportResult>();
         var errors = new List<ReportError>();
         // The config's secrets and what only the process knows, such as a model key a service's error quotes.
+        Secrecy.RegisterProviderKeys(env);
         var configured = Redactor.For(config.AllSecrets);
         string redact(string text) => Secrecy.RedactError(configured.Redact(text));
         E2EException? failure = null;

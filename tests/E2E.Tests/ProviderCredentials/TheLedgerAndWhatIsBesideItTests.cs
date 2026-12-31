@@ -16,9 +16,9 @@ public sealed class TheLedgerAndWhatIsBesideItTests : ProviderEnvironment
     {
         var ledger = global::E2E.Tests.SecretLedger.Ledger.Of(("token", "alone-secret-value-3391"));
         Assert.Equal("<secret:token>", ledger.Redact("alone-secret-value-3391"));
-        Assert.False(ledger.IsEmpty);
+        Assert.True(ledger.RedactsAnything);
         Assert.Equal("plain text stays as written", ledger.Redact("plain text stays as written"));
-        Assert.True(Redactor.None.IsEmpty);
+        Assert.False(Redactor.None.RedactsAnything);
     }
 
     [Fact]

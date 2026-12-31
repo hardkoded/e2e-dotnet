@@ -142,11 +142,7 @@ public sealed class WindowActions : IWindowActions
         catch (EngineException cause) when (action is LocatorAction.Fill { Sensitive: true, Value.Length: > 0 } fill)
         {
             // The message can quote the value in any spelling or cut short. The cause is dropped: it holds the text unredacted.
-            throw new EngineException(
-                cause.Code,
-                Redactor.ForValue(fill.Value).Redact(cause.Message),
-                cause.Retryable
-            );
+            throw new EngineException(cause.Code, Redactor.ForValue(fill.Value).Redact(cause.Message), cause.Retryable);
         }
     }
 

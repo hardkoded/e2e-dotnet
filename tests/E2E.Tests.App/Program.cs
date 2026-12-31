@@ -24,6 +24,7 @@ using System.Text;
 //   idle                           stays up and answers nothing
 //   exit <code>                    exits with the code
 //   chatter <code>                 prints a line to stdout and one to stderr, then exits with the code
+//   print-numbered <count>           prints count colored, numbered lines ended by CRLF, then stays up
 //   leak <token>                   prints the token to stderr three ways (whole, split across two writes, no newline), then "printed" to stdout
 //   print <code|stay> <line>...    prints each line to stdout, then exits with the code or stays up
 //   echo-input <template>          reads the JSON object on stdin and prints the template with {name} replaced by that property
@@ -186,6 +187,16 @@ switch (args[0])
         }
 
         return int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    case "print-numbered":
+        // args[1] lines "line NNNN xxx...", each red and ended by CRLF, then it stays up.
+        for (var number = 1; number <= int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture); number++)
+        {
+            Console.Out.Write($"\u001b[31mline {number:D4} {new string('x', 60)}\u001b[0m\r\n");
+        }
+
+        Console.Out.Flush();
+        await Task.Delay(Timeout.Infinite);
+        return 0;
     case "echo-input":
         var echoed = args[1];
         using (var document = System.Text.Json.JsonDocument.Parse(await Console.In.ReadToEndAsync()))

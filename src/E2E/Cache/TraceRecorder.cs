@@ -785,9 +785,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, int? maxActions = n
             Text = text == name ? null : NonEmpty(Trace.BoundDescriptor(text)),
             TestId = NonEmpty(Trace.BoundDescriptor(Redact(node.TestId, redactor))),
             Placeholder = NonEmpty(
-                Trace.BoundDescriptor(
-                    RedactField(node.Attributes?.GetValueOrDefault("placeholder"), redactor)
-                )
+                Trace.BoundDescriptor(RedactField(node.Attributes?.GetValueOrDefault("placeholder"), redactor))
             ),
             Selector = NonEmpty(Trace.BoundDescriptor(Redact(node.Selector, redactor))),
             InputPurpose = node.InputPurpose is null or "none" or "" ? null : node.InputPurpose,

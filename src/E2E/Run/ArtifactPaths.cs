@@ -699,13 +699,6 @@ internal sealed class AttemptArtifactsOptions
     /// <summary>How long each store call may take; null is five minutes. Only tests shorten it (upstream's <c>storeTimeoutMs</c>).</summary>
     public TimeSpan? StoreTimeout { get; init; }
 
-    /// <summary>
-    /// The ledger of the session the attempt runs on, read when a download is registered; null (no session open yet) leaves every download
-    /// as served. While it holds a value (<c>Secrecy.RedactsDownloads</c>), a text-like download is rewritten through it before it is hashed
-    /// or stored.
-    /// </summary>
-    public Func<Redactor?>? Ledger { get; init; }
-
     /// <summary>Report identity handed to the store with each artifact.</summary>
     public ArtifactIdentity? Identity { get; init; }
 
@@ -816,7 +809,6 @@ internal sealed class AttemptArtifacts
             var startedAt = registration?.StartedAt;
             var mediaType = ArtifactPaths.MediaTypeFor(canonical);
             var reportPath = string.Join('/', [.. options.Segments, canonical]);
-            var ledger = kind == ArtifactKind.Download ? options.Ledger?.Invoke() : null;
             int index;
             string id;
             lock (owner._gate)
@@ -853,17 +845,7 @@ internal sealed class AttemptArtifacts
             }
 
             owner.Track(
-                owner.RunAsync(
-                    index,
-                    kind,
-                    absolute,
-                    reportPath,
-                    mediaType,
-                    stepId,
-                    startedAt,
-                    ledger,
-                    registration?.Redaction
-                )
+                owner.RunAsync(index, kind, absolute, reportPath, mediaType, stepId, startedAt, registration?.Redaction)
             );
             return id;
         }
@@ -915,7 +897,6 @@ internal sealed class AttemptArtifacts
         string mediaType,
         string? stepId,
         DateTimeOffset? startedAt,
-        Redactor? ledger,
         ArtifactRedaction? producerRedaction
     )
     {

@@ -117,8 +117,7 @@ public sealed class TheSessionAppLogRouteTests
                     ResourceType: "fetch-<secret:k>",
                     ContentType: "application/vnd.<secret:k>+json",
                     StartedAt: new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-                    ResponseBody: "{\"err\":\"<secret:k>\"}",
-                    UrlCut: true
+                    ResponseBody: "{\"err\":\"<secret:k>\"}"
                 ),
                 new AppNetworkEvent("GET", "/gone", Error: "net::ERR_FAILED"),
             ],
@@ -183,6 +182,46 @@ public sealed class TheSessionAppLogRouteTests
         Assert.Equal(["GET /api 503 Upstream maintenance: [secret]"], steps.AppLog().Select(entry => entry.Text));
         var heard = Assert.IsType<SessionEvent.Network>(Assert.Single(session.Heard));
         Assert.Equal("Upstream maintenance: [secret]", heard.StatusText);
+    }
+
+    [Fact]
+    public void Redacts_a_secret_before_cutting_a_console_or_network_line_and_keeps_the_status_after_a_long_URL()
+    {
+        const string secret = "apiKey-Tn5Vb8Hs3Jd6";
+        static string Redact(string text) => text.Replace(secret, "<secret:key>", StringComparison.Ordinal);
+        var steps = new StepRecorder("attempt", new StepRecorderOptions { Redact = Redact });
+        var straddled = new string('x', 276);
+        steps.RecordAppEvent(
+            new AppEvent.Log(new AppLogEntry(AppLogSource.Console, AppLogLevel.Error, $"{straddled} {secret}"))
+        );
+        var url = $"https://app.test/{new string('a', 240)}.";
+        steps.RecordAppEvent(
+            new AppEvent.Network(
+                new AppNetworkEvent("GET", $"{url}{secret}.{new string('b', 200)}", 503)
+                {
+                    StatusText = "Service Unavailable",
+                }
+            )
+        );
+
+        var texts = steps.AppLog().Select(entry => entry.Text).ToList();
+        Assert.Equal([$"{straddled} <secret:key>", $"GET {url}<secret:key>.… 503 Service Unavailable"], texts);
+        Assert.Equal(300, texts[1].Length);
+    }
+
+    [Fact]
+    public void Keeps_the_HTTP_status_on_a_long_URL_when_tracing_is_off()
+    {
+        var session = SessionRoute.Open(traced: false);
+        var steps = new StepRecorder("attempt");
+        session.Route.Route((appEvent, at) => steps.RecordAppEvent(appEvent, at));
+        session.Emit(
+            new EngineEvent.Network("GET", $"https://app.test/{new string('a', 320)}", 503, "Service Unavailable")
+        );
+
+        var entry = Assert.Single(steps.AppLog());
+        Assert.Matches("^GET https://app\\.test/a+… 503 Service Unavailable$", entry.Text);
+        Assert.Equal(300, entry.Text.Length);
     }
 
     [Fact]

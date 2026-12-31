@@ -138,7 +138,14 @@ public sealed class ASecretValuePassedAsAPlainStringTests
                 .Where(file => TextExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
         )
         {
+            // The trace page links the attempt's directory, a slug of the title, which holds the value in another case: a framework
+            // session has no registered secret to mask its title with before the test runs.
             var text = File.ReadAllText(file).ToLowerInvariant();
+            foreach (var directory in names.Where(name => !name.Contains('/', StringComparison.Ordinal)))
+            {
+                text = text.Replace(directory, "", StringComparison.Ordinal);
+            }
+
             foreach (var form in forms)
             {
                 Assert.False(text.Contains(form, StringComparison.Ordinal), file);

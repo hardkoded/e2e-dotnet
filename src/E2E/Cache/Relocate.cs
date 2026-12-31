@@ -713,10 +713,7 @@ internal static class Relocate
 
         if (
             E2E.Agent.RedactField(node.Text, redactor) == message
-            || (
-                node.Children is null or { Count: 0 }
-                && E2E.Agent.RedactField(node.Name, redactor) == message
-            )
+            || (node.Children is null or { Count: 0 } && E2E.Agent.RedactField(node.Name, redactor) == message)
         )
         {
             return true;
