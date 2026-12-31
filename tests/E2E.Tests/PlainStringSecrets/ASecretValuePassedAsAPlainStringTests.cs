@@ -5,8 +5,10 @@
 using System.Text;
 using System.Text.Json;
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 using E2E.Tests.AgentAct;
+using E2E.Tests.Select;
 using static E2E.Tests.AgentAct.ExecutorKit;
 
 namespace E2E.Tests.PlainStringSecrets;
@@ -69,6 +71,160 @@ public sealed class ASecretValuePassedAsAPlainStringTests
         Assert.All(inputs, input => Assert.Equal("context " + Marker, input.AgentContext));
         Assert.All(inputs, input => Assert.Equal(["suite " + Marker + " > title holds " + Marker], input.TitlePath));
         Assert.DoesNotContain(Value, JsonSerializer.Serialize(inputs), StringComparison.Ordinal);
+    }
+
+    // Upstream declares the tags on a describe and a test; a framework hands the port one list of categories for a test.
+    private static DiscoveredTest Tagged(string title, params string[] tags) =>
+        new(
+            "E2E.Tests.PlainStringSecrets.TaggedTests." + title,
+            "E2E.Tests.PlainStringSecrets",
+            "TaggedTests",
+            title,
+            tags
+        );
+
+    private static DiscoveredTest[] TaggedSuite() =>
+        [Tagged("title holds", "smoke", Value, "case-" + Value), Tagged("types the secret through its handle")];
+
+    private static Selection SelectTagged(
+        DiscoveredTest[] discovered,
+        SelectionFilters filters,
+        params (string Name, string Value)[] secrets
+    )
+    {
+        var values = secrets.Length == 0 ? [("probe", Value)] : secrets;
+        return Selector.Select(
+            HostTestFilters.Collect(discovered, [], values, out _),
+            SelectKit.ConfigOf() with
+            {
+                AllSecrets = values,
+            },
+            filters
+        );
+    }
+
+    private static IEnumerable<string> Runs(Selection selection) =>
+        selection.Pairs.Where(pair => pair.Disposition == Disposition.Run).Select(pair => pair.Test.Title);
+
+    /// <summary>
+    /// Partial: the port has no <c>e2e list</c> with tag flags, so the selection is made as the runner makes it and the listing is the
+    /// run's <c>collected</c> event.
+    /// </summary>
+    [Fact]
+    public void Partial_Masks_inherited_and_local_tags_in_reports_and_listings_while_selecting_the_declared_tags()
+    {
+        string[] masked = ["smoke", Marker, "case-" + Marker];
+        using var capture = new RunEvents.NoticeCapture();
+        HostRun.Planned(
+            "web",
+            TaggedSuite(),
+            new Dictionary<string, string>(),
+            AppContext.BaseDirectory,
+            secrets: [Secret.Create("probe", Value)]
+        );
+        var listed = Assert.Single(capture.Events.Select(each => each.Fact).OfType<CollectedEvent>());
+        Assert.Equal(masked, listed.Tests[0].Tags);
+
+        var selected = SelectTagged(
+            TaggedSuite(),
+            new SelectionFilters { Tags = [Value, "case-" + Value], TagMode = TagMode.All }
+        );
+        Assert.Equal(
+            [masked],
+            selected.Pairs.Where(pair => pair.Disposition == Disposition.Run).Select(pair => pair.Test.Tags.ToArray())
+        );
+        var excluded = SelectTagged(TaggedSuite(), new SelectionFilters { ExcludeTags = [Value] });
+        Assert.Equal(["types the secret through its handle"], Runs(excluded));
+        var literal = SelectTagged(TaggedSuite(), new SelectionFilters { ExcludeTags = [Marker] });
+        Assert.Equal(2, Runs(literal).Count());
+    }
+
+    [Fact]
+    public void Partial_Masks_tag_filters_in_the_error_when_no_tests_match()
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            SelectTagged(TaggedSuite(), new SelectionFilters { Tags = [Value, "absent"], TagMode = TagMode.All })
+        );
+        Assert.Contains($"all of the tags {Marker}, absent", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Value, error.Message, StringComparison.Ordinal);
+
+        string Message(SelectionFilters filters) =>
+            Assert.Throws<ConfigurationException>(() => SelectTagged(TaggedSuite()[..1], filters)).Message;
+        Assert.Contains(
+            $"excluded tags {Marker}",
+            Message(new SelectionFilters { Tags = ["smoke"], ExcludeTags = [Value] }),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"{Marker} (no test declares it)",
+            Message(new SelectionFilters { Tags = [Marker] }),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "secret:probe (no test declares it)",
+            Message(new SelectionFilters { Tags = ["secret:probe"] }),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void Partial_Suggests_a_close_tag_only_for_an_unmasked_filter()
+    {
+        string Message(string tag) =>
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    SelectTagged(
+                        TaggedSuite(),
+                        new SelectionFilters { Tags = [tag] },
+                        ("probe", Value),
+                        ("filter", "smokes")
+                    )
+                )
+                .Message;
+        Assert.Contains("<secret:filter> (no test declares it)", Message("smokes"), StringComparison.Ordinal);
+        Assert.Contains("did you mean smoke", Message("smoky"), StringComparison.Ordinal);
+        Assert.Contains("smoke, (did you mean smoke?)", Message("smoke,"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Partial: the port has no workers, and a result the framework runs carries no tags, so this checks the selection by the original
+    /// tag and the masked tags of the selected pairs.
+    /// </summary>
+    [Fact]
+    public void Partial_Selects_the_original_tag_and_reports_masked_tags_with_two_workers()
+    {
+        var discovered = new[] { Tagged("selected", Value), Tagged("unrelated", "smoke") };
+        var selection = SelectTagged(discovered, new SelectionFilters { Tags = [Value] });
+        Assert.Equal(["selected"], Runs(selection));
+        Assert.Equal([Marker], selection.Pairs[0].Test.Tags);
+    }
+
+    [Fact]
+    public void Partial_Hides_the_whole_tag_when_encoding_a_marker_would_reveal_another_secret()
+    {
+        (string, string)[] secrets = [("qa,prod", Value), ("other", "qa%2Cprod")];
+        var discovered = new[] { Tagged("selected", Value, "smoke"), Tagged("literal", "…") };
+        var selected = SelectTagged(discovered, new SelectionFilters { Tags = [Value] }, secrets);
+        Assert.Equal(["…", "smoke"], selected.Pairs[0].Test.Tags);
+        Assert.Equal(["…"], selected.Pairs[1].Test.Tags);
+        Assert.Equal(["selected"], Runs(selected));
+        var excluded = SelectTagged(discovered, new SelectionFilters { ExcludeTags = [Value] }, secrets);
+        Assert.Equal(["literal"], Runs(excluded));
+        var error = Assert.Throws<ConfigurationException>(() =>
+            SelectTagged(discovered, new SelectionFilters { Tags = [Value, "absent"], TagMode = TagMode.All }, secrets)
+        );
+        Assert.Contains("all of the tags …, absent", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Partial_Keeps_masked_tags_unique_and_comma_free_in_the_report()
+    {
+        const string marker = "<secret:qa%2Cprod>";
+        var discovered = new[] { Tagged("selected", Value, marker), Tagged("literal", marker) };
+        var selected = SelectTagged(discovered, new SelectionFilters { Tags = [Value] }, ("qa,prod", Value));
+        Assert.Equal([marker], selected.Pairs[0].Test.Tags);
+        Assert.Equal([marker], selected.Pairs[1].Test.Tags);
+        Assert.Equal(["selected"], Runs(selected));
     }
 
     [Fact]

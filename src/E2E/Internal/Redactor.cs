@@ -205,6 +205,9 @@ internal sealed class Redactor
 
     public static string Marker(string name) => "<secret:" + name + ">";
 
+    /// <summary>Checks the literal text, including text inside known markers, which <see cref="Redact"/> deliberately skips (upstream's <c>SecretLedger.containsSecret</c>).</summary>
+    public bool ContainsSecret(string text) => _pattern?.IsMatch(text) == true;
+
     /// <summary>Rewrites every whole occurrence of a value, in any spelling, with its marker.</summary>
     public string Redact(string text)
     {
