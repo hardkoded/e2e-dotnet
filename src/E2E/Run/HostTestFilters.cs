@@ -276,8 +276,10 @@ internal static class HostTestFilters
             .Select(pair => pair.Test.Id)
             .ToHashSet(StringComparer.Ordinal);
         // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it;
-        // every (test, target) pair left out has a result, as upstream reports every pair. A test that still runs on another target is left out on
-        // this one alone, which needs its fixture to have been placed: an unplaced test's instance may run on any target, so it is left out only on all.
+        // every (test, target) pair left out has a result, as upstream reports every pair, except a setup test: upstream's runner drops setup
+        // tests from the non-run results (run/runner.ts: only a pair whose test is not a setup test and does not run is reported). A test that
+        // still runs on another target is left out on this one alone, which needs its fixture to have been placed: an unplaced test's instance
+        // may run on any target, so it is left out only on all.
         foreach (
             var pair in filtered.Selection.Pairs.Where(pair =>
                 pair.Skip is { Cause: "filtered" or "fixme" }
@@ -290,7 +292,11 @@ internal static class HostTestFilters
                 running.Contains(pair.Test.Id) ? LeftOutKey(key, pair.Target.Name) : key,
                 pair.Skip!.Reason
             );
-            results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
+            // Upstream's non-run results cover only pairs whose test is not a setup test (run/runner.ts), so a left-out setup test has no result.
+            if (pair.Test.Kind != TestKind.Setup)
+            {
+                results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
+            }
         }
 
         // The tree the rerun starts from keeps the files the report it reruns names, and its own attempts go in a directory no earlier run wrote into.
@@ -462,7 +468,15 @@ internal static class HostTestFilters
         {
             Platform = offTarget.Platform,
         };
-        var selection = new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null);
+        // An off-target setup test is a non-run result too, which upstream drops; the report is still written.
+        var selection = test.Saves is null
+            ? new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null)
+            : new HostSelection(
+                new Dictionary<string, string>(StringComparer.Ordinal) { [test.Key] = offTarget.Skip.Reason },
+                [],
+                [],
+                null
+            );
         await WriteReportAsync(config, selection, cancellationToken, resultsRoot, runsOn).ConfigureAwait(false);
     }
 
@@ -564,7 +578,13 @@ internal static class HostTestFilters
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(selection);
-        if (selection.Changes is null && selection.Results.Count == 0 && selection.Previous is null)
+        // A left-out setup test has no result, so `Excluded` says a filter had a say when no result does.
+        if (
+            selection.Changes is null
+            && selection.Results.Count == 0
+            && selection.Excluded.Count == 0
+            && selection.Previous is null
+        )
         {
             return;
         }

@@ -171,8 +171,9 @@ of either cancels the other, is a run error, and no test runs.
   attempt's result row and artifact directory name its target, so a test on two
   targets keeps two rows and two directories; each target a test is left out on
   (a filter, `--last-failed`, `[Fixme]`) has its own skipped row, with the `id`,
-  `titlePath`, and `file` of the executed one, and only that
-  target's instance skips (topic `writing-tests`, "Scope a test to targets").
+  `titlePath`, and `file` of the executed one, and only that target's instance
+  skips, except a pair whose test is a setup test, which has no skipped row
+  (topic `writing-tests`, "Scope a test to targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`

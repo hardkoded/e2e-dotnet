@@ -2022,11 +2022,44 @@ internal static partial class Runner
             abandoned || cancellationToken.IsCancellationRequested || forceToken.IsCancellationRequested;
         var targetFailures = RunApps.FailuresOf(config);
         IDisposable? failureObservation = null;
+        // The reason each test left out gives, and the result the selection built for it, with the filter that left it out; the host reports those as
+        // they are. `finished` holds the tests this run has dealt with.
+        IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
+        var leftOut = new Dictionary<string, ReportResult>(StringComparer.Ordinal);
+        var finished = new HashSet<string>(StringComparer.Ordinal);
+
+        // A test left out is recorded once; a setup test has no left-out result, as upstream's non-run filter drops setup tests from the results.
+        void AddLeftOut(DiscoveredTest test, string reason)
+        {
+            if (test.Saves is not null)
+            {
+                return;
+            }
+
+            results.Add(
+                leftOut.GetValueOrDefault(test.Key)
+                    ?? new ReportResult
+                    {
+                        Id = Guid.CreateVersion7().ToString(),
+                        File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                            ?? new SourceLocation("unknown", 0, 0),
+                        TestId = test.Key,
+                        TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                        Selected = false,
+                        Status = ResultStatus.Skipped,
+                        Skip = new ReportSkip("filtered", reason),
+                        Attempts = [],
+                    }
+            );
+        }
+
         try
         {
             var selection = await HostTestFilters
                 .ExcludeAsync(config, filters ?? [], changedSince, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
+            excluded = selection.Excluded;
             // Only targets with tests to run start the services they need (upstream's active targets).
             var activeTargets = (selection.Pairs ?? [])
                 .Where(pair => pair.Disposition == Disposition.Run)
@@ -2040,8 +2073,6 @@ internal static partial class Runner
                 .Where(pair => pair.Disposition == Disposition.Run)
                 .GroupBy(pair => selection.Keys![pair.Test.Id], StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First().Target.Name, StringComparer.Ordinal);
-            // The left-out result the selection built for each test, with the filter that left it out; the host reports those as they are.
-            var leftOut = new Dictionary<string, ReportResult>(StringComparer.Ordinal);
             if (selection.Keys is not null)
             {
                 foreach (var left in selection.Results)
@@ -2052,7 +2083,6 @@ internal static partial class Runner
                     }
                 }
             }
-            var finished = new HashSet<string>(StringComparer.Ordinal);
             var testsDone = false;
             // A target whose server exited, or whose service reported a failure, runs no more tests, and the failure is one run error, unless no
             // test depended on it any more (upstream's `appExited`). One reported as the run stops its services is a run error too.
@@ -2124,23 +2154,7 @@ internal static partial class Runner
                         finished.Add(test.Key);
                     }
 
-                    // A test left out is recorded once, with the filter that left it out when one did.
-                    results.Add(
-                        leftOut.GetValueOrDefault(test.Key)
-                            ?? new ReportResult
-                            {
-                                Id = Guid.CreateVersion7().ToString(),
-                                File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
-                                Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
-                                    ?? new SourceLocation("unknown", 0, 0),
-                                TestId = test.Key,
-                                TitlePath = [.. test.TypeName.Split('+'), test.Title],
-                                Selected = false,
-                                Status = ResultStatus.Skipped,
-                                Skip = new ReportSkip("filtered", reason!),
-                                Attempts = [],
-                            }
-                    );
+                    AddLeftOut(test, reason!);
                     continue;
                 }
 
@@ -2263,14 +2277,21 @@ internal static partial class Runner
             )
         );
 
-        // A test the interruption cut before the loop reached it (the services were still starting) ends interrupted too.
+        // A test the interruption cut before the loop reached it (the services were still starting) ends interrupted too; one the filters left out
+        // keeps its non-run result, which upstream records after an interrupt as well (`pendingNonRun`).
         if (Interrupted())
         {
             var recorded = results.Select(result => result.TestId).ToHashSet(StringComparer.Ordinal);
-            results.AddRange(
-                discovered
-                    .Where(test => !recorded.Contains(test.Key))
-                    .Select(test => new ReportResult
+            foreach (var test in discovered.Where(test => !finished.Contains(test.Key) && !recorded.Contains(test.Key)))
+            {
+                if (excluded.TryGetValue(test.Key, out var reason))
+                {
+                    AddLeftOut(test, reason);
+                    continue;
+                }
+
+                results.Add(
+                    new ReportResult
                     {
                         Id = Guid.CreateVersion7().ToString(),
                         File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
@@ -2281,8 +2302,9 @@ internal static partial class Runner
                         Selected = true,
                         Status = ResultStatus.Interrupted,
                         Attempts = [],
-                    })
-            );
+                    }
+                );
+            }
         }
 
         var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
