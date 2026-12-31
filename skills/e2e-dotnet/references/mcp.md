@@ -245,7 +245,7 @@ recording into tests, one behavior each with its checks at the end (topic
 - A point tool prints the line of the listed control under its point:
   `tap_at` and `hover_at` as `TapAsync()` and `HoverAsync()` and `drag_at`
   as `DragToAsync(...)` where the engine cannot take the bare point, and
-  `type_at` as `FillAsync(...)`, `press_at` as `PressAsync(key)`, and
+  `type_at` as `FillAsync(...)` (or `TapAsync()` and `Screen.Keyboard.TypeAsync(...)` with `replace: false`), `press_at` as `PressAsync(key)`, and
   `select_at` as `SelectOptionAsync(...)` whatever the engine's bare-point
   support, since they always act on that control. A bare `tap_at` prints
   `Screen.TapAtAsync(new Point(x, y))` in CSS pixels (even on nothing

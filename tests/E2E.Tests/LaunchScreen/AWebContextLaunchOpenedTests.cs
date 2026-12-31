@@ -344,6 +344,15 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await using var context = await OpenAsync(browser: browser);
         await context.App.OpenAsync();
         await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/empty"));
+        await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/download"));
+    }
+
+    [Fact]
+    public async Task Reports_navigations_without_a_document_as_test_failures()
+    {
+        await using var context = await OpenAsync();
+        await context.App.OpenAsync();
+        await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/empty"));
         var queried = await Assert.ThrowsAsync<TestException>(() =>
             context.Screen.NavigateAsync("/empty?token=PRIVATE")
         );
