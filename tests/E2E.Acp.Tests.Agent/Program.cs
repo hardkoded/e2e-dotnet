@@ -27,6 +27,9 @@ if (args is ["--hold"])
     return 0;
 }
 
+// A tool schema is listed as written, so what carries one reads and writes past System.Text.Json's 64 levels.
+var deep = new JsonDocumentOptions { MaxDepth = 512 };
+var deepWriter = new JsonSerializerOptions { MaxDepth = 512 };
 var script = JsonNode.Parse("[]")!;
 var logFile = Environment.GetEnvironmentVariable("ACP_LOG");
 var logGate = new object();
@@ -39,7 +42,7 @@ void Log(JsonNode entry)
 
     lock (logGate)
     {
-        File.AppendAllText(logFile, entry.ToJsonString() + "\n");
+        File.AppendAllText(logFile, entry.ToJsonString(deepWriter) + "\n");
     }
 }
 
@@ -142,7 +145,7 @@ void Send(JsonObject message)
     message["jsonrpc"] = "2.0";
     lock (writeGate)
     {
-        output.Write(message.ToJsonString() + "\n");
+        output.Write(message.ToJsonString(deepWriter) + "\n");
     }
 }
 
@@ -242,7 +245,7 @@ async Task<JsonNode?> Mcp(string method, JsonNode? parameters, bool notification
 
         lock (relayGate)
         {
-            relay.StandardInput.Write(body.ToJsonString() + "\n");
+            relay.StandardInput.Write(body.ToJsonString(deepWriter) + "\n");
             relay.StandardInput.Flush();
         }
 
@@ -251,12 +254,12 @@ async Task<JsonNode?> Mcp(string method, JsonNode? parameters, bool notification
 
     using var request = new HttpRequestMessage(HttpMethod.Post, mcpUrl)
     {
-        Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+        Content = new StringContent(body.ToJsonString(deepWriter), Encoding.UTF8, "application/json"),
     };
     request.Headers.Accept.ParseAdd("application/json, text/event-stream");
     using var response = await http.SendAsync(request);
     var text = await response.Content.ReadAsStringAsync();
-    return notification || text.Length == 0 ? null : JsonNode.Parse(text)!["result"];
+    return notification || text.Length == 0 ? null : JsonNode.Parse(text, documentOptions: deep)!["result"];
 }
 
 var turn = 0;
@@ -833,7 +836,7 @@ while ((line = await Console.In.ReadLineAsync()) is not null)
         continue;
     }
 
-    var message = JsonNode.Parse(line)!.AsObject();
+    var message = JsonNode.Parse(line, documentOptions: deep)!.AsObject();
     if (message.ContainsKey("method") && message.ContainsKey("id"))
     {
         _ = Task.Run(() => Handle(message));

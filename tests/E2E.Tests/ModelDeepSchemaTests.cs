@@ -9,7 +9,7 @@ using E2E.Internal;
 namespace E2E.Tests;
 
 /// <summary>
-/// .NET-only: a schema the mask walk reads (up to <c>ToolDefinitions.MaxDepth</c> levels, issue #3096) must reach
+/// .NET-only: a schema up to <c>ModelHttp.SchemaDepth</c> levels (issue #3096) must reach
 /// every model adapter and its request serializer, where <c>System.Text.Json</c> would otherwise stop at 64 levels
 /// and fail the step with a <see cref="JsonException"/> before any request. Upstream hands the schema object to the
 /// AI SDK, whose JSON has no such limit, so there is no upstream <c>it</c> to port.
@@ -18,7 +18,7 @@ public sealed class ModelDeepSchemaTests
 {
     private const int Levels = 250;
 
-    // 250 properties levels are 501 JSON levels: past the default 64, inside the walk's 512.
+    // 250 properties levels are 501 JSON levels: past the default 64, inside SchemaDepth (512).
     private static JsonElement DeepSchema()
     {
         JsonNode schema = new JsonObject { ["type"] = "string", ["description"] = "deep leaf" };

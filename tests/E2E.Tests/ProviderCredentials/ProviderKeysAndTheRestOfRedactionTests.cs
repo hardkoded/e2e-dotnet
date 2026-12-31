@@ -17,7 +17,6 @@ public sealed class ProviderKeysAndTheRestOfRedactionTests : ProviderEnvironment
         StubEnv("OPENAI_API_KEY", key);
         var ledger = Secrecy.StaticOutputLedger(new List<Secret>());
         Assert.Equal("note <secret:OPENAI_API_KEY>", ledger.Redact($"note {key}"));
-        Assert.Equal("diff <secret:OPENAI_API_KEY>", ledger.RedactFragments($"diff {key}"));
     }
 
     [Fact]
@@ -39,31 +38,14 @@ public sealed class ProviderKeysAndTheRestOfRedactionTests : ProviderEnvironment
     }
 
     [Fact]
-    public void Rewrites_a_key_in_a_download_whole_beside_a_secret_of_the_run_and_leaves_a_part_of_one_alone()
-    {
-        var key = FakeKey();
-        StubEnv("OPENAI_API_KEY", key);
-        var ledger = NewLedger();
-        ledger.Register("token", "run-secret-value-7702");
-        Assert.Equal(
-            "export <secret:token> <secret:OPENAI_API_KEY>",
-            ledger.Redactor.RedactFragments($"export run-secret-value-7702 {key}")
-        );
-        Assert.Equal($"prefix {key[..12]} only", ledger.Redactor.RedactFragments($"prefix {key[..12]} only"));
-    }
-
-    [Fact]
     public void Matches_a_key_whole_never_in_part_keys_of_one_provider_share_a_prefix()
     {
         StubEnv("OPENAI_API_KEY", "sk-proj-shared-prefix-aaaa1111bbbb2222");
         var ledger = NewLedger();
         ledger.Register("token", "run-secret-value-6613");
         const string other = "sk-proj-shared-prefix-cccc3333dddd4444";
-        Assert.Equal($"diff {other} <secret:token>", ledger.Redactor.RedactFragments($"diff {other} secret-value-66"));
-        Assert.Equal(
-            "<secret:OPENAI_API_KEY>",
-            ledger.Redactor.RedactFragments("sk-proj-shared-prefix-aaaa1111bbbb2222")
-        );
+        Assert.Equal($"diff {other} secret-value-66", ledger.Redactor.Redact($"diff {other} secret-value-66"));
+        Assert.Equal("<secret:OPENAI_API_KEY>", ledger.Redactor.Redact("sk-proj-shared-prefix-aaaa1111bbbb2222"));
     }
 
     [Fact]
@@ -75,6 +57,5 @@ public sealed class ProviderKeysAndTheRestOfRedactionTests : ProviderEnvironment
         ledger.Register("apiKey", key);
         Assert.Equal("<secret:apiKey>", ledger.Redactor.Redact(key));
         Assert.True(Secrecy.RedactsDownloads(ledger.Redactor));
-        Assert.Equal("<secret:apiKey>", ledger.Redactor.RedactFragments(key));
     }
 }

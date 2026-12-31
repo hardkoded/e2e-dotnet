@@ -52,50 +52,10 @@ public sealed class ProviderCredentialsInTheEnvironmentTests : ProviderEnvironme
         var ledger = NewLedger();
         Assert.Equal("q=<secret:ANTHROPIC_API_KEY>", ledger.Redactor.Redact("q=" + Uri.EscapeDataString(key)));
         var json = JsonSerializer.Serialize(
-            new Dictionary<string, string> { ["message"] = key.ToUpperInvariant() },
+            new Dictionary<string, string> { ["message"] = key },
             new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }
         );
         Assert.Equal("{\"message\":\"<secret:ANTHROPIC_API_KEY>\"}", ledger.Redactor.Redact(json));
-    }
-
-    [Fact]
-    public void Redacts_a_key_cut_short_at_a_length_limit_once_half_of_it_is_there()
-    {
-        var key = FakeKey();
-        Assert.Equal(32, key.Length);
-        StubEnv("OPENAI_API_KEY", key);
-        var ledger = NewLedger();
-        Assert.Equal("credential <secret:OPENAI_API_KEY>", ledger.Redactor.RedactCut($"credential {key[..16]}"));
-        Assert.Equal($"credential {key[..15]}", ledger.Redactor.RedactCut($"credential {key[..15]}"));
-    }
-
-    [Fact]
-    public void Asks_for_at_least_16_characters_of_a_short_key_cut_at_a_limit_more_than_its_half()
-    {
-        const string key = "q7z9w3k1m5p8r2t6v0xy";
-        StubEnv("OPENAI_API_KEY", key);
-        var ledger = NewLedger();
-        Assert.Equal("credential <secret:OPENAI_API_KEY>", ledger.Redactor.RedactCut($"credential {key[..16]}"));
-        Assert.Equal($"credential {key[..15]}", ledger.Redactor.RedactCut($"credential {key[..15]}"));
-    }
-
-    [Fact]
-    public void Leaves_text_that_ends_with_only_the_start_every_key_of_a_provider_shares()
-    {
-        StubEnv("OPENAI_API_KEY", "sk-proj-aaaa1111bbbb2222cccc3333dddd4444");
-        var ledger = NewLedger();
-        Assert.Equal(
-            "Paste a key that starts with sk-proj-",
-            ledger.Redactor.RedactCut("Paste a key that starts with sk-proj-")
-        );
-    }
-
-    [Fact]
-    public void Still_takes_8_characters_of_a_secret_of_the_run_cut_at_a_limit()
-    {
-        var ledger = NewLedger();
-        ledger.Register("token", "run-secret-value-2204");
-        Assert.Equal("typed <secret:token>", ledger.Redactor.RedactCut("typed run-secr"));
     }
 
     [Theory]

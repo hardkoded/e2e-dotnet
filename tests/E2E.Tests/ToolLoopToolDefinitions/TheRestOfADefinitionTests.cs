@@ -9,13 +9,36 @@ using static E2E.Tests.ToolLoopToolDefinitions.ToolLoopToolDefinitionsHelpers;
 namespace E2E.Tests.ToolLoopToolDefinitions;
 
 /// <summary>
-/// The "the rest of a definition" describe of <c>tool-loop-tool-definitions.test.ts</c>: what masking must never take away. Not ported: the
+/// The "the rest of a definition" describe of <c>tool-loop-tool-definitions.test.ts</c>: what masking never touches. Not ported: the
 /// input example, the provider option, and the provider-defined tool of the first two tests (a <see cref="ModelTool"/> has none), the Zod
 /// schemas the AI SDK writes (the schema is the JSON the project gave), and the two tests of a getter (a .NET schema is JSON and has none).
 /// </summary>
 public sealed class TheRestOfADefinitionTests
 {
     private static JsonObject Obj(string json) => JsonNode.Parse(json)!.AsObject();
+
+    [Fact]
+    public async Task Goes_out_as_written_100_levels_down_a_nested_schema_and_the_step_runs()
+    {
+        var schema = Obj(
+            """{"type":"string","description":"Like @V"}""".Replace("@V", Value, StringComparison.Ordinal)
+        );
+        for (var level = 0; level < 100; level++)
+        {
+            schema = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["inner"] = schema },
+            };
+        }
+
+        var run = await ActAsync(Value, new Dictionary<string, (string, JsonObject)> { ["inspect"] = ("", schema) });
+
+        Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
+        Assert.Contains($"\"description\":\"Like {Value}\"", run.Sent("inspect"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Marker, run.Sent("inspect"), StringComparison.Ordinal);
+    }
 
     public static TheoryData<string> Definitions => new() { "a field name", "an allowed value", "a default value" };
 
