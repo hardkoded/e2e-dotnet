@@ -197,7 +197,7 @@ That session has no credentials, secrets, or project tools. `engine` excludes `t
 
 - Operator output goes to stderr. Stdout carries only the protocol.
 - What your code writes to `Console.Out` or `Console.Error` (project tools, a test a session runs) goes to stderr with secret values redacted as `<secret:name>`.
-- Output printed while a config loads appears once it has loaded. If the load fails, that output is withheld, since the config's secrets are unknown.
+- Output printed while a config loads appears right away, before the config's own secrets can be redacted from it.
 - A task a session's test leaves faulted fails that test when the runtime collects it during the test's turn. Otherwise, including a fault after the body ended, it is an `UNHANDLED_REJECTION` line in `close_session`'s result. Any other error nobody caught is logged redacted and ends the server with exit code 1.
 
 A child process that inherits the server's stdio writes past this.
