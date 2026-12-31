@@ -462,11 +462,10 @@ public partial class App
     }
 
     /// <summary>
-    /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+    /// Captures an evidence screenshot. The file is an attempt artifact under
     /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>, <c>appLifecycle</c> in <c>run/app.ts</c>).
     /// A screenshot taken while the page navigates captures the document showing.
-    /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots, and <c>POLICY_DENIED</c> on iOS and Android when a
-    /// secure field on screen has no bounds to mask.
+    /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots.
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
@@ -514,7 +513,7 @@ public partial class App
     ) => ScreenshotAsync(null, options, cancellationToken);
 
     /// <summary>
-    /// Captures a redacted evidence screenshot as <see cref="Screen.ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
+    /// Captures an evidence screenshot as <see cref="Screen.ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>

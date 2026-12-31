@@ -14,7 +14,7 @@ namespace E2E.Decision.Tests.ExecutorVision;
 internal static class VisionTestHelpers
 {
     /// <summary>Upstream's <c>PIXELS</c>: bytes no decoder reads, so the screenshot goes through untouched.</summary>
-    public static ExecutorPixels Undecodable { get; } = new([1, 2, 3], "image/png", 800, 600, 1, 0);
+    public static ExecutorPixels Undecodable { get; } = new([1, 2, 3], "image/png", 800, 600, 1);
 
     /// <summary>Builds the decision executor.</summary>
     public static IStepExecutor Build(

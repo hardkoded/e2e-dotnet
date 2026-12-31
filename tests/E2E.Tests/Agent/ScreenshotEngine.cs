@@ -35,11 +35,7 @@ internal sealed class ScreenshotEngine
                     {
                         var png = Capture();
                         var (width, height) = E2E.Pixels.ReadPngSize(png) ?? (0, 0);
-                        return snapshot with
-                        {
-                            Pixels = new ObservationPixels(png, "image/png", width, height, 1),
-                            MaskedRegionCount = _secure,
-                        };
+                        return snapshot with { Pixels = new ObservationPixels(png, "image/png", width, height, 1) };
                     }
 
                     return snapshot;

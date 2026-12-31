@@ -129,21 +129,6 @@ public ScrollTargets? ScrollTargets { get; init; }
 
 **Value:** [ScrollTargets](/api/E2E.Desktop/ScrollTargets/)
 
-<a id="E2E_Desktop_ProjectedScreen_SecureRects_"></a>
-<a id="E2E_Desktop_ProjectedScreen_SecureRects"></a>
-
-### SecureRects
-
-
-```csharp
-public IReadOnlyList<Rect>? SecureRects { get; init; }
-```
-
-
-Rects of the secure fields, in the viewport's points, for masking. Null when a secure field has no bounds to mask.
-
-**Value:** [IReadOnlyList&lt;Rect&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
 <a id="E2E_Desktop_ProjectedScreen_Sheet_"></a>
 <a id="E2E_Desktop_ProjectedScreen_Sheet"></a>
 
@@ -253,19 +238,3 @@ public string? WindowId { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Desktop_ProjectedScreen_WindowRead_"></a>
-<a id="E2E_Desktop_ProjectedScreen_WindowRead"></a>
-
-### WindowRead
-
-
-```csharp
-public ProjectedScreen? WindowRead { get; init; }
-```
-
-
-The window as it was read, before the app's status items joined it: a screenshot is of the window alone, so only its own read says
-whether it can be masked. Upstream's `windowRead`.
-
-**Value:** [ProjectedScreen](./)

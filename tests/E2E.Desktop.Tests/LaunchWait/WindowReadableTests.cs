@@ -398,7 +398,6 @@ public sealed class WindowReadableTests
             Window = new Rect(0, 0, 800, 600),
             ViewportWidth = 800,
             ViewportHeight = 600,
-            SecureRects = [],
             WindowId = "w-mine",
         };
 

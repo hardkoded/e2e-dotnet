@@ -118,7 +118,7 @@ public sealed class ScreenshotCaretTests
     }
 
     /// <summary>Upstream's capture of one screenshot, with <paramref name="record"/> run at the moment the capture is taken.</summary>
-    private static Task<PixelCapture> CapturePixelsAsync(IPage page, Func<Task>? record = null) =>
+    private static Task<EngineScreenshot> CapturePixelsAsync(IPage page, Func<Task>? record = null) =>
         WebObserve.CapturePixelsAsync(
             page,
             new OperationBudget(TimeSpan.FromSeconds(5), "observe", CancellationToken.None),
@@ -147,9 +147,7 @@ public sealed class ScreenshotCaretTests
 
         var capture = await CapturePixelsAsync(page, async () => during = await CaretColorsAsync(page));
 
-        Assert.Equal(Width, BinaryPrimitives.ReadInt32BigEndian(capture.Pixels.Png.AsSpan(16, 4)));
-        Assert.True(capture.MaskedRegionCount > 0);
-        Assert.True(capture.MaskingProven);
+        Assert.Equal(Width, BinaryPrimitives.ReadInt32BigEndian(capture.Png.AsSpan(16, 4)));
         Assert.Equal(AllHidden(), during?.Colors);
         Assert.True((await CaretColorsAsync(page)).SameAs(before));
     }

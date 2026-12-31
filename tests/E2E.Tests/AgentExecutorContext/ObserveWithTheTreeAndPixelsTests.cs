@@ -72,7 +72,7 @@ public sealed class ObserveWithTheTreeAndPixelsTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Returns_masked_pixels_when_the_engine_can_prove_masking()
+    public void Returns_the_pixels_the_engine_captured()
     {
         Assert.Null(_seen!.PixelsWithheld);
         Assert.NotNull(_seen.Pixels);

@@ -104,18 +104,6 @@ public static class EngineSessionFactory
         && EngineHandleBridge.SourceOf(own) is { } source
         && ReferenceEquals(source, engine);
 
-    /// <summary>Counts the secure nodes of a tree, as the redaction counts of an observation do.</summary>
-    internal static int CountSecure(SemanticNode node)
-    {
-        var count = node.States?.Secure == true ? 1 : 0;
-        foreach (var child in node.Children ?? [])
-        {
-            count += CountSecure(child);
-        }
-
-        return count;
-    }
-
     /// <summary>Stamps the adapter's revision onto every ref of a tree, since the engine mints stable ids and the adapter owns revisions.</summary>
     internal static SemanticNode StampRevision(SemanticNode node, string revision) =>
         node with
@@ -782,7 +770,6 @@ public static class EngineSessionFactory
 
             var minted = $"b{_revision + 1}";
             var root = new NodeRef(snapshot.Root.Ref.Id, minted);
-            var redaction = new ObservationRedaction(CountSecure(snapshot.Root), snapshot.MaskedRegionCount ?? 0);
             if (snapshot.TreeUnavailable)
             {
                 if (options?.PixelFallback != true || snapshot.Pixels is null)
@@ -825,7 +812,6 @@ public static class EngineSessionFactory
                     Location = snapshot.Location,
                     Tabs = EngineTabs.IsValid(snapshot.Tabs) ? snapshot.Tabs : null,
                     Viewport = snapshot.Viewport,
-                    Redaction = redaction,
                     Pixels = snapshot.Pixels,
                 };
             }
@@ -833,12 +819,6 @@ public static class EngineSessionFactory
             _revision++;
             m.Root = root;
 
-            // Pixels stay only when their masked regions cover every secure node. Pixels or a count the engine answered a pixels request with,
-            // short of that proof, are marked instead, so no reader of the observation checks it again. An unavailable tree above has no secure
-            // node to count, so its fallback pixels rest on the engine's own proof.
-            var captured =
-                options?.Pixels == true && (snapshot.Pixels is not null || snapshot.MaskedRegionCount is not null);
-            var proven = snapshot.Pixels is not null && Secrecy.PixelsProvenMasked(redaction);
             var observation = new SessionObservation
             {
                 Kind = "semantic",
@@ -848,12 +828,10 @@ public static class EngineSessionFactory
                 Location = snapshot.Location,
                 Tabs = EngineTabs.IsValid(snapshot.Tabs) ? snapshot.Tabs : null,
                 Viewport = snapshot.Viewport,
-                Redaction = redaction,
                 Tree = StampRevision(snapshot.Root, minted),
                 Truncated = snapshot.Truncated,
                 KeyboardVisible = snapshot.KeyboardVisible,
-                Pixels = !proven ? null : snapshot.Pixels,
-                PixelsWithheld = captured && !proven ? PixelsWithheld.MaskingUnproven : null,
+                Pixels = snapshot.Pixels,
             };
             Screens.Push(snapshot);
             return observation;

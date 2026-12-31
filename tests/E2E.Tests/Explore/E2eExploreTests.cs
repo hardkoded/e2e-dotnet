@@ -149,7 +149,7 @@ public sealed class E2eExploreTests
             if (refuseAttach)
             {
                 return Task.FromResult(
-                    new ExecutorObservation("screen") { Pixels = new ExecutorPixels([1], "image/png", 1, 1, 1, 0) }
+                    new ExecutorObservation("screen") { Pixels = new ExecutorPixels([1], "image/png", 1, 1, 1) }
                 );
             }
 

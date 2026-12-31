@@ -68,8 +68,8 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
                         ]
                     ),
                 ],
-                // The open's read, the first observation and the read after its capture show window A; the second observation reads dialog B, whose capture fails.
-                ["snapshot"] = [Button("w-a", 100), Button("w-a", 100), Button("w-a", 100), Button("w-b", 500)],
+                // The open's read and the first observation show window A; the second observation reads dialog B, whose capture fails.
+                ["snapshot"] = [Button("w-a", 100), Button("w-a", 100), Button("w-b", 500)],
                 ["screenshot"] = [Capture(200, 100), Failure("INTERNAL", "not_delivered", "capture failed")],
             },
             Headed
@@ -341,7 +341,7 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
             {
                 ["snapshot"] = [form],
                 ["screenshot"] = [Capture(width, height)],
-                ["listWindows"] = [Pair(0), Pair(0), Pair(0), Pair(1), Pair(0)],
+                ["listWindows"] = [Pair(0), Pair(1), Pair(0)],
             },
             Headed
         );

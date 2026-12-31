@@ -299,7 +299,7 @@ public static class AgentTools
     );
 
     /// <summary>
-    /// The pixel fallback of the grammar (upstream's <c>screenshot</c> tool, offered while pixels may reach the model): a masked viewport
+    /// The pixel fallback of the grammar (upstream's <c>screenshot</c> tool, offered while pixels may reach the model): a viewport
     /// screenshot, and from then on one with every action result.
     /// </summary>
     internal const string ScreenshotName = "screenshot";
@@ -313,11 +313,11 @@ public static class AgentTools
 
     private const string PngPattern = "\\.[pP][nN][gG]$";
 
-    // With saveScreenshot (upstream's grammarTools option), screenshot also takes an optional PNG path and saves the masked screenshot there.
+    // With saveScreenshot (upstream's grammarTools option), screenshot also takes an optional PNG path and saves the screenshot there.
     private static readonly ModelTool ScreenshotWithPath = Tool(
         ScreenshotName,
         Screenshot.Description
-            + " With path, also saves the masked full-resolution screenshot as a PNG file and returns its absolute path.",
+            + " With path, also saves the full-resolution screenshot as a PNG file and returns its absolute path.",
         Parse(
             """
             {

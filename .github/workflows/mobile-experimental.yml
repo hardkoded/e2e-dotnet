@@ -40,6 +40,12 @@ jobs:
             10.0.x
             11.0.x
 
+      # The first `simctl` call of a runner starts CoreSimulator, which can take longer than the minute a `doctor` test gives it.
+      # Only start it here: a booted simulator would load the runner while the timing tests below run.
+      - name: Start CoreSimulator
+        timeout-minutes: 10
+        run: xcrun simctl list devices available >/dev/null
+
       - name: Test on macOS
         run: >-
           dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName!~Core.IosSim"

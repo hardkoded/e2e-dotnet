@@ -43,13 +43,12 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Partial_keeps_unavailable_semantics_separate_from_an_empty_tree_and_requires_permitted_evidence()
     {
-        // The session admits an unavailable tree only as the bare root, so it holds no secure node to mask.
         var unavailable = new Observation
         {
             Route = "/",
             Roots = [],
             TreeUnavailable = true,
-            Pixels = Shot(maskedRegionCount: 0),
+            Pixels = Shot(),
         };
         var prepared = Prepare(unavailable, pixelsAllowed: true);
         Assert.Equal(PreparedKind.Pixels, prepared.Kind);
@@ -165,46 +164,8 @@ public sealed class PrepareObservationTests
     }
 
     [Fact]
-    public void Tells_the_model_how_many_regions_the_engine_masked_in_the_pixels_it_passes_on()
+    public void Answers_that_the_engine_captures_no_pixels_when_an_observation_has_none()
     {
-        var semantic = Prepare(
-            new Observation
-            {
-                Route = "/",
-                Roots = [new SemanticNode(new NodeRef("root", ""))],
-                Pixels = Shot(maskedRegionCount: 2),
-            },
-            pixelsAllowed: true
-        );
-        Assert.Equal(2, global::E2E.AgentObservation.PixelsForModel(semantic).Pixels!.MaskedRegionCount);
-        var unavailable = Prepare(
-            new Observation
-            {
-                Route = "/",
-                Roots = [],
-                TreeUnavailable = true,
-                Pixels = Shot(maskedRegionCount: 3),
-            },
-            pixelsAllowed: true
-        );
-        Assert.Equal(3, global::E2E.AgentObservation.PixelsForModel(unavailable).Pixels!.MaskedRegionCount);
-    }
-
-    [Fact]
-    public void Passes_on_pixels_the_session_withheld_for_masking_and_keeps_the_tree()
-    {
-        var withheld = new Observation
-        {
-            Route = "/",
-            Roots = [new SemanticNode(new NodeRef("root", ""))],
-            PixelsWithheld = PixelsWithheld.MaskingUnproven,
-        };
-        var prepared = Prepare(withheld);
-        Assert.Equal(PreparedKind.Semantic, prepared.Kind);
-        Assert.Null(prepared.Pixels);
-        Assert.Equal(VisionDegradation.MaskingUnproven, prepared.PixelsWithheld);
-        Assert.Equal("#root text", prepared.Text);
-        Assert.Equal(VisionDegradation.MaskingUnproven, global::E2E.AgentObservation.PixelsForModel(prepared).Withheld);
         var untaken = Prepare(new Observation { Route = "/", Roots = [new SemanticNode(new NodeRef("root", ""))] });
         Assert.Equal(
             VisionDegradation.UnsupportedCapability,
@@ -212,8 +173,7 @@ public sealed class PrepareObservationTests
         );
     }
 
-    private static EngineScreenshot Shot(int? maskedRegionCount) =>
-        new(E2E.Tests.Agent.ScreenshotEngine.Png(), 1, maskedRegionCount);
+    private static EngineScreenshot Shot() => new(E2E.Tests.Agent.ScreenshotEngine.Png(), 1);
 
     [Fact]
     public void Serializes_the_tree_with_node_references_and_indentation()

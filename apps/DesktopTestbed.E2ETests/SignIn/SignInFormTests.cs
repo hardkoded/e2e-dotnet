@@ -197,7 +197,7 @@ public sealed class SignInFormTests : TestbedTest
     }
 
     [Test]
-    public async Task Takes_a_screenshot_of_the_window_with_the_password_field_painted_over()
+    public async Task Takes_a_screenshot_of_the_window_without_painting_over_the_password_field()
     {
         var password = Screen.GetByRole("textbox", "Password");
         await Screen.GetByRole("textbox", "Username").FillAsync("ada");
@@ -210,8 +210,8 @@ public sealed class SignInFormTests : TestbedTest
         // The window is 420 points wide: the capture's width over that is its scale.
         using var image = SKBitmap.Decode(file);
         var scale = image.Width / 420.0;
-        // The password field's own box is painted black, and the username field beside it keeps its pixels.
-        Assert.That(BlackShare(image, field!, scale), Is.EqualTo(1));
+        // Neither field is painted over.
+        Assert.That(BlackShare(image, field!, scale), Is.LessThan(0.5));
         Assert.That(BlackShare(image, beside!, scale), Is.LessThan(0.5));
     }
 

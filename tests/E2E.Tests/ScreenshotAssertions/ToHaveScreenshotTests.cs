@@ -265,25 +265,9 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Keeps_no_screenshot_when_a_secure_field_on_screen_went_unmasked_and_keeps_one_after_a_secret_fill()
+    public async Task Stores_a_screenshot_of_a_screen_with_a_secure_field_after_a_secret_fill()
     {
-        var unmasked = new ScreenEngine { WithSecureField = true, MaskedRegions = 0 };
-        using (var project = new ScreenProject(unmasked))
-        {
-            var error = await project.RunAsync("home", "home", Home);
-            Assert.Equal("POLICY_DENIED", error?.Code);
-            Assert.False(Directory.Exists(project.Snapshots("home")));
-        }
-
-        using (
-            var silent = new ScreenProject(new ScreenEngine { WithSecureField = true, ReportsMaskedRegions = false })
-        )
-        {
-            Assert.Equal("POLICY_DENIED", (await silent.RunAsync("home", "home", Home))?.Code);
-            Assert.False(Directory.Exists(silent.Snapshots("home")));
-        }
-
-        var plain = new ScreenEngine();
+        var plain = new ScreenEngine { WithSecureField = true };
         using var filled = new ScreenProject(plain);
         var afterFill = await filled.RunAsync("fill", "after a fill", async screen =>
         {
@@ -297,39 +281,6 @@ public sealed class ToHaveScreenshotTests
             StringComparison.Ordinal
         );
         Assert.True(File.Exists(Path.Combine(filled.Snapshots("fill"), "home" + Suffix + ".png")));
-    }
-
-    [Fact]
-    public async Task Fails_at_once_with_POLICY_DENIED_when_the_engine_withholds_a_screenshot_it_could_not_mask()
-    {
-        var withheld = new ScreenEngine { WithSecureField = true, WithheldMaskedRegions = 0 };
-        using var project = new ScreenProject(withheld);
-        var error = await project.RunAsync("home", "home", Home);
-        Assert.Equal("POLICY_DENIED", error?.Code);
-        Assert.Equal(1, withheld.Captures);
-        Assert.False(Directory.Exists(project.Snapshots("home")));
-    }
-
-    [Fact]
-    public async Task Keeps_no_screenshot_the_engine_withheld_even_with_a_clip_and_mask_regions_over_the_whole_of_it()
-    {
-        var withheld = new ScreenEngine { WithSecureField = true, WithheldMaskedRegions = 0 };
-        using var project = new ScreenProject(withheld);
-        var error = await project.RunAsync("covered", "covered", screen =>
-            Expect
-                .That(screen)
-                .ToHaveScreenshotAsync(
-                    "home",
-                    new ScreenScreenshotOptions
-                    {
-                        Clip = new ScreenshotClip(0, 0, 200, 100),
-                        MaskRegions = [new ScreenshotClip(0, 0, ScreenEngine.Width, ScreenEngine.Height)],
-                    }
-                )
-        );
-        Assert.Equal("POLICY_DENIED", error?.Code);
-        Assert.IsType<ConfigurationException>(error);
-        Assert.False(Directory.Exists(project.Snapshots("covered")));
     }
 
     [Fact]
@@ -701,7 +652,6 @@ public sealed class ToHaveScreenshotTests
         var page = new EngineScreenshot(
             ImageOps.EncodePng(new RgbaImage(ScreenEngine.Width, 1200, data)),
             1,
-            0,
             new Point(0, 300)
         );
         static Task Capture(Screen screen) =>

@@ -39,10 +39,6 @@ internal static class SessionObservationKit
             Location = observation.Location ?? (observation.Route.Length == 0 ? null : observation.Route),
             Tabs = observation.Tabs,
             Viewport = new ViewportSize { Width = width, Height = height },
-            Redaction = new ObservationRedaction(
-                0,
-                observation.Pixels?.MaskedRegionCount ?? observation.MaskedRegionCount ?? 0
-            ),
             Tree = pixelsOnly
                 ? null
                 : new SemanticNode(
@@ -64,7 +60,6 @@ internal static class SessionObservationKit
                     pixels.Scale
                 )
                 : null,
-            PixelsWithheld = observation.PixelsWithheld,
         };
     }
 }

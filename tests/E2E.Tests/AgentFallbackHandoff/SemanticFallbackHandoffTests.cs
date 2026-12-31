@@ -52,7 +52,6 @@ public sealed class SemanticFallbackHandoffTests
             if (pixels)
             {
                 Assert.Equal(FallbackFixtures.Shot(1), observation.Pixels!.Data);
-                Assert.Equal(0, observation.Pixels.MaskedRegionCount);
             }
             else
             {

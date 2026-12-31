@@ -417,7 +417,7 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
             : PixelEvidence.Changed;
     }
 
-    // Masking can be proven again on the next screen; an engine without capture never captures.
+    // An engine without capture never captures.
     private PixelEvidence Attach(ExecutorObservation observation)
     {
         if (observation.PixelsWithheld == VisionDegradation.UnsupportedCapability)
@@ -437,8 +437,8 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
             return new ScreenOutput(text + "\n\n" + ScreenshotNote(pixels), pixels);
         }
 
-        return observation.PixelsWithheld is { } withheld
-            ? new ScreenOutput(text + "\n\nNo screenshot: " + WithheldAdvice(withheld))
+        return observation.PixelsWithheld is not null
+            ? new ScreenOutput(text + "\n\nNo screenshot: " + WithheldAdvice)
             : new ScreenOutput(text);
     }
 
@@ -452,15 +452,9 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
         + (pixels.Scale == 1 ? "" : " (" + pixels.Scale.ToString("R", CultureInfo.InvariantCulture) + " per CSS pixel)")
         + ". Point coordinates (tap_at and the other _at verbs) are pixels of this image: x from the left edge, y from the top edge.";
 
-    /// <summary>Why pixels did not reach the model, and what to do instead (upstream's <c>withheldAdvice</c>).</summary>
-    internal static string WithheldAdvice(VisionDegradation code) =>
-        code switch
-        {
-            VisionDegradation.MaskingUnproven =>
-                "the engine could not prove every secure field on screen masked (MASKING_UNPROVEN). Work from the tree and tap listed nodes by id.",
-            _ =>
-                "this engine captures no pixels (UNSUPPORTED_CAPABILITY). Work from the tree and tap listed nodes by id.",
-        };
+    /// <summary>What to do when the pixels asked for did not come.</summary>
+    internal const string WithheldAdvice =
+        "this engine captures no pixels (UNSUPPORTED_CAPABILITY). Work from the tree and tap listed nodes by id.";
 
     // `2 added, 1 changed, 5 removed`, omitting the kinds that did not happen.
     private static string DescribeCounts(List<string> diff)

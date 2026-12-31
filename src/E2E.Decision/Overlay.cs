@@ -7,7 +7,7 @@ using E2E.Internal;
 
 namespace E2E.Decision;
 
-/// <summary>Pixels as the decision model receives them: the runner's capture without its masking count (upstream's <c>Screenshot</c>, <c>Omit&lt;ExecutorPixels, 'maskedRegionCount'&gt;</c>).</summary>
+/// <summary>Pixels as the decision model receives them: the runner's capture (upstream's <c>Screenshot</c>).</summary>
 /// <param name="Data">The encoded image.</param>
 /// <param name="MediaType">The media type of <paramref name="Data"/>.</param>
 /// <param name="Width">Width in image pixels.</param>

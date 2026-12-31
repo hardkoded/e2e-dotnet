@@ -443,27 +443,16 @@ public sealed class WindowActions : IWindowActions
         await session.SettleAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Captures the main window after an observation, so the secure fields it reported are known, and paints each one over before
-    /// the image leaves the engine. A secure field without a box withholds the image: the mask could not cover it.
-    /// </summary>
+    /// <summary>Captures the main window.</summary>
     public async Task<EngineScreenshot> ScreenshotAsync(WindowSession session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         await session.ObserveAsync(cancellationToken).ConfigureAwait(false);
-        if (session.HasUnmaskableSecureField())
-        {
-            throw WinAppSupport.Failure("screenshot withheld: a secure field on the screen has no box to cover");
-        }
-
-        return await CaptureMaskedAsync(session, cancellationToken).ConfigureAwait(false);
+        return await CaptureAsync(session, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The main window with every secure field the last observation reported painted over. The caller has observed and checked that none
-    /// lacks a box.
-    /// </summary>
-    internal static async Task<EngineScreenshot> CaptureMaskedAsync(
+    /// <summary>The main window as it is. The caller has observed it.</summary>
+    internal static async Task<EngineScreenshot> CaptureAsync(
         WindowSession session,
         CancellationToken cancellationToken
     )
@@ -475,13 +464,9 @@ public sealed class WindowActions : IWindowActions
         var shot = await session
             .CommandAsync("screenshot", (driver, token) => driver.ScreenshotAsync(window, token), cancellationToken)
             .ConfigureAwait(false);
-        var masks = session
-            .SecureRects()
-            .Select(rect => new Rect(rect.X - main.Bounds.X, rect.Y - main.Bounds.Y, rect.Width, rect.Height))
-            .ToList();
-        var (png, masked) = WindowScreenshots.Render(shot, masks);
+        var png = WindowScreenshots.Render(shot);
         var scale = main.Bounds.Width > 0 ? shot.Width / (main.Bounds.Width / session.Scale) : session.Scale;
-        return new EngineScreenshot(png, scale, masked);
+        return new EngineScreenshot(png, scale);
     }
 
     /// <summary>A hover over the middle of a node.</summary>

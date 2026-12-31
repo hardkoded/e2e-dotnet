@@ -20,18 +20,12 @@ public static class Snapshot
     public static EngineSnapshot Of(
         IReadOnlyList<SemanticNode> nodes,
         string? location = null,
-        ObservationPixels? pixels = null,
-        int? maskedRegionCount = null
+        ObservationPixels? pixels = null
     )
     {
         var root =
             nodes.Count == 1 ? nodes[0] : new SemanticNode(new NodeRef("root", ""), Role: "root", Children: nodes);
-        return new EngineSnapshot(root, Viewport)
-        {
-            Location = location,
-            Pixels = pixels,
-            MaskedRegionCount = maskedRegionCount,
-        };
+        return new EngineSnapshot(root, Viewport) { Location = location, Pixels = pixels };
     }
 
     /// <summary>A button node with the given id and accessible name, not yet stamped with a revision.</summary>

@@ -38,7 +38,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : HarnessTes
     }
 
     [Fact]
-    public async Task Masks_secure_fields_in_screenshots_and_refuses_an_unmaskable_one()
+    public async Task Returns_screenshots_as_the_PNG_bytes_the_device_drew_and_refuses_a_full_page_or_a_clip()
     {
         var h = NewHarness();
         var pixels = new byte[130 * 282 * 3];
@@ -48,14 +48,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : HarnessTes
         await h.OpenHandleAsync();
         var shot = await h.Handle.Artifacts!.Screenshot!(new EngineScreenshotOptions(), Harness.Operation());
         Assert.Equal("image/png", shot.Type);
-        var written = PngHelpers.DecodePng(await shot.ToArrayAsync());
-        byte[] At(int x, int y)
-        {
-            var start = ((y * written.Width) + x) * written.Channels;
-            return written.Pixels[start..(start + 3)];
-        }
-        Assert.Equal([0, 0, 0], At(33, 96));
-        Assert.Equal([200, 200, 200], At(33, 80));
+        Assert.Equal(encoded, await shot.ToArrayAsync());
         var captures = h.Fake.Of("screenshot").Count;
         var fullPage = await Assert.ThrowsAsync<EngineException>(() =>
             h.Handle.Artifacts!.Screenshot!(new EngineScreenshotOptions(FullPage: true), Harness.Operation())
@@ -69,14 +62,6 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : HarnessTes
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", clip.Code);
         Assert.Equal(captures, h.Fake.Of("screenshot").Count);
-
-        h.Fake.Respond("snapshot", () =>
-            Snapshot([new("SecureTextField") { Label = "PIN", Rect = new Rect(0, 0, 0, 0) }])
-        );
-        var leak = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            h.Handle.Artifacts!.Screenshot!(new EngineScreenshotOptions(), Harness.Operation())
-        );
-        Assert.Equal("POLICY_DENIED", leak.Code);
     }
 
     [Fact]

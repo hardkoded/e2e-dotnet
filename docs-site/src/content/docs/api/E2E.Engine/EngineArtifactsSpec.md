@@ -40,7 +40,7 @@ public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? Screenshot 
 ```
 
 
-Captures a redacted screenshot and returns it as a PNG [Blob](/api/E2E.Engine/Blob/); the session numbers, names, and writes the file
+Captures a screenshot and returns it as a PNG [Blob](/api/E2E.Engine/Blob/); the session numbers, names, and writes the file
 (upstream's `screenshot(options, call)`).
 
 **Value:** [Func&lt;EngineScreenshotOptions, OperationContext, Task&lt;Blob&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)

@@ -11,7 +11,7 @@ namespace E2E.Tests.CdpPageRegressions;
 
 /// <summary>
 /// Upstream's <c>describe('CdpPage regressions on real Chromium')</c> of <c>packages/web/tests/unit/chromium-page.test.ts</c> is
-/// direct-CDP (<c>chrome</c> in COMPATIBILITY.md), so only the masks-popover regression, which runs the shared
+/// direct-CDP (<c>chrome</c> in COMPATIBILITY.md), so only the popover regression, which runs the shared
 /// <see cref="Masks.PlaceMasks"/> script on the same real Chromium and checks the captured pixels, is ported here. The library-override
 /// case and the other regressions of e2e-inc/e2e#3954 run through the public API in <c>ChromiumPageRegressions</c>.
 /// </summary>
@@ -19,7 +19,7 @@ namespace E2E.Tests.CdpPageRegressions;
 public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
 {
     [Fact]
-    public async Task Leaves_the_pages_popover_rules_out_of_a_capture_with_nothing_to_mask_and_with_a_field_masked()
+    public async Task Leaves_the_pages_popover_rules_out_of_a_capture()
     {
         var page = chromium.Page;
         await page.SetContentAsync(
@@ -29,19 +29,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
             </body>
             """
         );
-        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.PlaceMasks);
         var own = ImageOps.DecodePng(await page.ScreenshotAsync());
         Assert.Equal(new byte[] { 0, 255, 0, 255 }, PixelAt(own, 400, 300));
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
-        // Over a field the masks are in the top layer, where the page's backdrop rule still must not dim it.
-        await page.EvaluateAsync(
-            "() => { document.styleSheets[0].deleteRule(2); document.body.insertAdjacentHTML('beforeend', '<input type=\"password\" value=\"hunter2\" style=\"position:absolute;left:0;top:100px;width:100px;height:40px\">'); }"
-        );
-        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
-        var image = ImageOps.DecodePng(await page.ScreenshotAsync());
-        Assert.Equal(new byte[] { 0, 0, 0, 255 }, PixelAt(image, 50, 120));
-        Assert.Equal(new byte[] { 0, 255, 0, 255 }, PixelAt(image, 400, 300));
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.RemoveMasks);
     }
 
     private const string PageClasses = """
@@ -253,7 +244,6 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
         );
         Assert.NotNull(observation.Pixels);
         Assert.True(observation.Pixels.Png.Length > 0);
-        Assert.True(observation.Pixels.MaskedRegionCount >= 1);
         var save = Flatten(observation.Roots).Single(node => node.Role == "button" && node.Name == "Save");
         await session.PerformAsync(save, new LocatorAction.Tap(), CancellationToken.None);
         var result = await ((IBrowserSession)session).EvaluateAsync(

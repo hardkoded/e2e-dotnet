@@ -1039,7 +1039,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                             mutates: false,
                             async (_, context, cancellationToken) =>
                                 await context.AttachScreenshotAsync(
-                                    new ExecutorPixels([0x89, 0x50, 0x4E, 0x47], "image/png", 1, 1, 1, 0),
+                                    new ExecutorPixels([0x89, 0x50, 0x4E, 0x47], "image/png", 1, 1, 1),
                                     "checkout evidence",
                                     cancellationToken
                                 )

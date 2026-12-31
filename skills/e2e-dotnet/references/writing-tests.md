@@ -330,10 +330,11 @@ Members of `E2ETest` in every framework:
   `context.storage.set` and `context.storage.clear`. `ClearAsync` is
   `UNSUPPORTED_CAPABILITY` with `Connect.ReconnectEndpoint`, an
   attempt-scoped `Browser` provider, an engine with no reset, and on desktop (`macos`, `windows`). `Screen.ScreenshotAsync(label)` returns the
-  absolute path of a redacted screenshot artifact under `screenshots/`; it
-  masks secure fields only, after a `Secret` fill too, so a secret the app
-  shows anywhere else is in the image. `FullPage = true` captures the whole
-  scrollable page (web and Electron; every secure field on the page is masked) and
+  absolute path of a screenshot artifact under `screenshots/`. It
+  shows the screen as drawn: nothing is painted over, after a `Secret` fill too,
+  so a secret the app renders in plain text is in the image, and the report
+  marks a screenshot `redaction: "incomplete"`. `FullPage = true` captures the whole
+  scrollable page (web and Electron) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
   takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. A locator's match is scrolled into view before every capture, and one larger than the viewport is compared whole on the web and Electron. A `Mask` there also covers a hidden match that keeps its box, unless it is inside a frame. `MaskRegions = [new ScreenshotClip(x, y, width, height)]` paints over rectangles no locator reaches, such as part of a canvas, in `MaskColor`; they are measured as `Clip` is, from the viewport's corner or the page's with `FullPage`, never from the clip's or the locator's box. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`, `scale`) sets the tolerance and scale every call starts from; a call's `Threshold` and `Scale` replace them, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `Screen.StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
@@ -542,7 +543,7 @@ normalized strings in any order, compare sorted copies with `ToEqual`, so
 every occurrence counts (see Expect below).
 `ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
 returns the absolute path of the engine's screenshot cut to the part of its box
-inside the viewport (an attempt artifact under `screenshots/`, masked and at the
+inside the viewport (an attempt artifact under `screenshots/`, at the
 same pixel density as `Screen.ScreenshotAsync`). Its box and the viewport must hold
 still across the capture, and a match the page moves out is scrolled back. It
 fails with `LOCATOR_NOT_FOUND` for no visible match in the action timeout,

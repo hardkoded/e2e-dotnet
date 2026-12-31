@@ -476,7 +476,6 @@ internal sealed partial class DesktopSurface
         var now = await CaptureAsync(
                 operation,
                 binding.WindowId,
-                forMask: false,
                 whole: !binding.Interactive,
                 offscreenItems: binding.OffscreenItems
             )
@@ -1733,7 +1732,7 @@ internal sealed partial class DesktopSurface
 
     // --- pixels ---
 
-    /// <summary>Upstream's <c>screenshot</c>: the redacted screenshot, as a PNG <see cref="Blob"/> the session writes.</summary>
+    /// <summary>Upstream's <c>screenshot</c>: the screenshot, as a PNG <see cref="Blob"/> the session writes.</summary>
     public async Task<Blob> ScreenshotAsync(DesktopOperation context, BoundingBox? clip = null, bool fullPage = false)
     {
         RequireApp();
@@ -1752,86 +1751,36 @@ internal sealed partial class DesktopSurface
                     ? InvalidState("the app has no window to capture; open it with app.open()")
                     : NotActionable($"{_appProcess.AppName ?? "the app"} runs but has no window to capture")
             );
-        var (pixels, _) = await PixelsForAsync(screen, operation, clip).ConfigureAwait(false);
+        var pixels = await PixelsForAsync(screen, operation, clip).ConfigureAwait(false);
         return Blob.FromBytes(pixels.Png, "image/png");
     }
 
-    /// <summary>The masked window capture of the screen now, for <c>toHaveScreenshot</c>. Upstream gets it from <c>observe</c> with pixels.</summary>
+    /// <summary>The window capture of the screen now, for <c>toHaveScreenshot</c>. Upstream gets it from <c>observe</c> with pixels.</summary>
     public async Task<EngineScreenshot> CaptureScreenshotAsync(DesktopOperation context)
     {
         var operation = context.WithDeadline();
         var screen = await CaptureAsync(operation).ConfigureAwait(false)
             ?? throw InvalidState("the app has no window to capture; open it with app.open()");
-        return (await PixelsForAsync(screen, operation).ConfigureAwait(false)).Pixels;
+        return await PixelsForAsync(screen, operation).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// The window's pixels with every secure field painted over. The fields come from the snapshot taken just before, and the window is read again
-    /// after the capture: a secure field without bounds, a partial snapshot, or a field that moved in between withholds the image rather than ship
-    /// it unproven. That is a refusal of policy, <c>POLICY_DENIED</c>, as on the mobile engine: the image could hold a credential. A window with no
-    /// secure field that closed, changed size, or was read in part because the read ran out of time is a capture that failed, and the next one may work.
-    /// <paramref name="clip"/>, in the window's points, keeps that part of the masked image.
+    /// The window's pixels, cut to <paramref name="clip"/> (in the window's points) when it names one. Upstream's <c>pixelsFor</c>.
     /// </summary>
-    private async Task<(EngineScreenshot Pixels, int Masked)> PixelsForAsync(
+    private async Task<EngineScreenshot> PixelsForAsync(
         ProjectedScreen observed,
         DesktopOperation operation,
         BoundingBox? clip = null
     )
     {
-        if (observed.WindowId is null)
+        if (observed.WindowId is not { } windowId)
         {
             throw NotActionable(
                 $"{_appProcess.AppName ?? "the app"} has no window to capture: a screenshot is of a window, and its status items are in none"
             );
         }
 
-        ConfigurationException Unmaskable(string reason) =>
-            new("POLICY_DENIED", $"{reason}, so the screenshot is withheld", Unmasked);
-        // The secure fields come from a whole read of the window, never an interactive one, which can leave a secure node out.
-        var screen = Options.InteractiveOnly
-            ? await CaptureAsync(operation, observed.WindowId, forMask: true).ConfigureAwait(false)
-            : observed.WindowRead ?? observed;
-        if (screen?.WindowId is not { } windowId)
-        {
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                "the window closed before it could be captured",
-                retryable: false
-            );
-        }
-
-        // The image goes out beside the observed tree: a window that changed size since that read would pair it with the wrong viewport and boxes.
-        if (screen.ViewportWidth != observed.ViewportWidth || screen.ViewportHeight != observed.ViewportHeight)
-        {
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                "the window changed size between the read and the capture",
-                retryable: false
-            );
-        }
-
-        var secure = screen.SecureRects ?? throw Unmaskable("a secure field on screen has no bounds to mask");
-        // A snapshot cut short can leave out a secure field, which would then go unmasked.
-        if (screen.Truncated)
-        {
-            // One cut short that saw no secure field may read whole next time: a capture that failed, not a refusal.
-            if (screen.CutShort && secure.Count == 0)
-            {
-                throw new EngineException(
-                    "ENGINE_FAILURE",
-                    $"the window was read only in part{(screen.TimedOut ? ", as the read ran out of time" : "")}, so it cannot be shown to hold no secure field",
-                    retryable: false
-                );
-            }
-
-            throw Unmaskable(
-                screen.CutShort
-                    ? "the snapshot did not read the whole window, so a secure field may be missing from it"
-                    : $"the window is deeper than desktop({{ maxDepth }}) reads ({Options.MaxDepth} levels), or holds more than the {MaxSnapshotNodes} elements a snapshot reads, so a secure field may be missing from the read"
-            );
-        }
-
-        // The capture lands unmasked on disk first: in the worker's private directory, removed below.
+        // The capture lands on disk first: in the worker's private directory, removed below.
         var directory = Directory
             .CreateDirectory(
                 Path.Combine(_appProcess.Home ?? Path.GetTempPath(), "shot-" + Guid.NewGuid().ToString("N"))
@@ -1861,88 +1810,38 @@ internal sealed partial class DesktopSurface
                 throw DesktopDriverCalls.Translate(cause, "screenshot", false);
             }
 
-            // The snapshot and the capture are two calls: read the window again, and withhold the image if a secure field moved, came, or went between them.
-            ProjectedScreen? after;
-            try
-            {
-                after = await CaptureAsync(operation, windowId, forMask: true).ConfigureAwait(false);
-            }
-            catch (EngineException cause) when (cause.Code is "OPERATION_TIMEOUT" or "CANCELLED")
-            {
-                throw;
-            }
-            catch (Exception) when (secure.Count > 0)
-            {
-                // The image holds a secure field the read after it could not place: that is masking not proven, not a capture that failed.
-                throw Unmaskable(
-                    "the window could not be read again after the capture, so its secure fields cannot be placed"
-                );
-            }
-
-            if (
-                after is null
-                || after.WindowId != windowId
-                || after.Truncated
-                || !SameRects(after.SecureRects, secure)
-                || after.ViewportWidth != screen.ViewportWidth
-                || after.ViewportHeight != screen.ViewportHeight
-            )
-            {
-                // Only a secure field, seen in either read or possibly below the depth a read stops at, makes this a matter of masking; a read that
-                // ran out of time is tried again.
-                if (
-                    secure.Count > 0
-                    || (after is not null && ((after.Truncated && !after.CutShort) || after.SecureRects?.Count != 0))
-                )
-                {
-                    throw Unmaskable("the window changed while it was captured, so its secure fields cannot be placed");
-                }
-
-                throw new EngineException(
-                    "ENGINE_FAILURE",
-                    "the window closed or changed size while it was captured",
-                    retryable: false
-                );
-            }
-
             var scale = shot.ScaleFactor is > 0 ? shot.ScaleFactor.Value : 1;
             var raw = await File.ReadAllBytesAsync(file, CancellationToken.None).ConfigureAwait(false);
-            var expectedWidth = (int)Math.Round(screen.ViewportWidth * scale, MidpointRounding.AwayFromZero);
-            var expectedHeight = (int)Math.Round(screen.ViewportHeight * scale, MidpointRounding.AwayFromZero);
-            var rects = secure
-                .Select(rect => new Rect(rect.X * scale, rect.Y * scale, rect.Width * scale, rect.Height * scale))
-                .ToList();
+            var expectedWidth = (int)Math.Round(observed.ViewportWidth * scale, MidpointRounding.AwayFromZero);
+            var expectedHeight = (int)Math.Round(observed.ViewportHeight * scale, MidpointRounding.AwayFromZero);
             var scaledClip = clip is null
                 ? (Rect?)null
                 : new Rect(clip.X * scale, clip.Y * scale, clip.Width * scale, clip.Height * scale);
-            var (kind, data) = DesktopPng.WindowPng(raw, expectedWidth, expectedHeight, rects, scaledClip);
+            var (kind, data) = DesktopPng.WindowPng(raw, expectedWidth, expectedHeight, scaledClip);
             if (kind == WindowPngKind.Mismatch)
             {
-                var mismatch =
-                    $"the window capture ({DesktopPng.DescribeCapture(raw)}) does not match the window's {expectedWidth}x{expectedHeight} pixels";
-                if (rects.Count > 0)
-                {
-                    throw Unmaskable($"{mismatch}, so its secure fields cannot be placed");
-                }
-
-                throw new EngineException("ENGINE_FAILURE", mismatch, retryable: false);
+                throw new EngineException(
+                    "ENGINE_FAILURE",
+                    $"the window capture ({DesktopPng.DescribeCapture(raw)}) does not match the window's {expectedWidth}x{expectedHeight} pixels",
+                    retryable: false
+                );
             }
 
             if (kind == WindowPngKind.Outside)
             {
                 throw new TestException(
                     "INVALID_ARGUMENT",
-                    $"the clip ({clip!.Width}x{clip.Height} at {clip.X}, {clip.Y}) is outside the {screen.ViewportWidth}x{screen.ViewportHeight} window"
+                    $"the clip ({clip!.Width}x{clip.Height} at {clip.X}, {clip.Y}) is outside the {observed.ViewportWidth}x{observed.ViewportHeight} window"
                 );
             }
 
-            // Masking runs off the event loop; a capture cancelled meanwhile is not returned.
+            // A capture cancelled meanwhile is not returned.
             if (operation.Signal.IsCancellationRequested)
             {
                 throw DesktopDriverCalls.AbortError(operation.Signal, operation.TimeoutSignal, "screenshot");
             }
 
-            return (new EngineScreenshot(data!, scale, rects.Count), rects.Count);
+            return new EngineScreenshot(data!, scale);
         }
         finally
         {

@@ -1,6 +1,6 @@
 ---
 title: "Screenshot"
-description: "Pixels as the decision model receives them: the runner's capture without its masking count (upstream's Screenshot, Omit<ExecutorPixels, 'maskedRegionCount'>)."
+description: "Pixels as the decision model receives them: the runner's capture (upstream's Screenshot)."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record Screenshot : IEquatable<Screenshot>
 ```
 
 
-Pixels as the decision model receives them: the runner's capture without its masking count (upstream's `Screenshot`, `Omit<ExecutorPixels, 'maskedRegionCount'>`).
+Pixels as the decision model receives them: the runner's capture (upstream's `Screenshot`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public Screenshot(byte[] Data, string MediaType, int Width, int Height, double S
 ```
 
 
-Pixels as the decision model receives them: the runner's capture without its masking count (upstream's `Screenshot`, `Omit<ExecutorPixels, 'maskedRegionCount'>`).
+Pixels as the decision model receives them: the runner's capture (upstream's `Screenshot`).
 
 **Parameters**
 

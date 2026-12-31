@@ -35,7 +35,7 @@ public sealed class ScreenshotOptions
     /// <summary>
     /// Rectangles painted over before comparing, for content no locator reaches, such as a part of a canvas. Measured as <c>Clip</c> is:
     /// in CSS pixels from the viewport's top-left corner, or the page's with <c>FullPage</c>, never from the clip's or the locator's box.
-    /// Painted beside <see cref="Mask"/>'s boxes, after the engine masks secure fields; the part outside the screenshot is left out.
+    /// Painted beside <see cref="Mask"/>'s boxes; the part outside the screenshot is left out.
     /// </summary>
     public IReadOnlyList<ScreenshotClip>? MaskRegions { get; init; }
 

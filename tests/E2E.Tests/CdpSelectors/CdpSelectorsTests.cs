@@ -23,7 +23,7 @@ public sealed class CdpSelectorsTests
             E2E.Engine.CdpSelectors.RegisterCdpSelectorsAsync(context, Budget, CancellationToken.None)
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
-        Assert.Matches("locators and secure-field masks", failure.Message);
+        Assert.Matches("locators need them", failure.Message);
     }
 
     /// <summary>Upstream "tolerates only the exact owned-name duplicates from a version that already seeded the context".</summary>

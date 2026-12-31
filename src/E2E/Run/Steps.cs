@@ -13,7 +13,7 @@ namespace E2E;
 /// </summary>
 public enum VisionDegradation
 {
-    /// <summary>The engine masked fewer regions than the tree has secure nodes, so the image cannot be proven redacted.</summary>
+    /// <summary>Only on results an earlier version wrote: its engine could not prove the screenshot masked.</summary>
     MaskingUnproven,
 
     /// <summary>The engine captures no pixels.</summary>

@@ -22,9 +22,6 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
     private static async Task<string> Location(MobileSurface session) =>
         (await session.ObserveAsync(CancellationToken.None)).Route;
 
-    private static JsonObject PinOnly() =>
-        FakeDeviceClient.NodesOnly([N("e1", type: "SecureTextField", label: "PIN", value: "1234")]);
-
     /// <summary>Answers the screenshot with a file of these bytes and remembers where the engine asked for it.</summary>
     private static void Writes(Harness h, byte[] png, List<string> files) =>
         h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
@@ -75,38 +72,44 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
     }
 
     [Fact]
-    public async Task Masks_secure_fields_in_screenshots_and_refuses_an_unmaskable_one()
+    public async Task Returns_screenshots_as_the_PNG_bytes_the_device_drew_and_refuses_a_full_page_or_a_clip()
     {
         var h = Harness.Create();
-
-        // A third of the 390x844 viewport: the mask scales the Password field's bounds (y=270, 44 tall) to the image.
         var files = new List<string>();
-        Writes(h, PngCodec.Encode(PngCodec.Solid(130, 282, 3, 200)), files);
+        var png = PngCodec.Encode(PngCodec.Solid(130, 282, 3, 200));
+        Writes(h, png, files);
         MobileSurface? session = null;
         MobileSurface? next = null;
         try
         {
             session = await OpenAttempt(h, _artifactsDir);
             Assert.NotEqual(0, (await ShotAsync(session)).Size);
-            var written = PngCodec.Decode(BytesOf(await ShotAsync(session)));
-            byte[] At(int x, int y)
+            Assert.Equal(png, BytesOf((await ShotAsync(session))!));
+
+            var state = await StateHarness.BootAsync(MobilePlatform.Ios);
+            var call = new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
+            var captures = files.Count;
+            foreach (
+                var options in new[]
+                {
+                    new EngineScreenshotOptions(FullPage: true),
+                    new EngineScreenshotOptions(Clip: new BoundingBox(0, 0, 10, 10)),
+                }
+            )
             {
-                var start = ((y * written.Width) + x) * written.Channels;
-                return written.Pixels[start..(start + 3)];
+                var refused = await Assert.ThrowsAsync<EngineException>(() =>
+                    state.Handle.Artifacts!.Screenshot!(options, call)
+                );
+                Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
             }
 
-            Assert.Equal([0, 0, 0], At(33, 96));
-            Assert.Equal([200, 200, 200], At(33, 80));
+            Assert.Equal(captures, files.Count);
 
             // The next attempt is a new session.
             await session.DisposeAsync();
             next = await OpenAttempt(h, _artifactsDir);
             Assert.NotEqual(0, (await ShotAsync(next)).Size);
 
-            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => PinOnly());
-            var leak = await Assert.ThrowsAsync<ConfigurationException>(() => ShotAsync(next));
-            Assert.Equal("POLICY_DENIED", leak.Code);
-            Assert.False(Directory.Exists(Path.Combine(_artifactsDir, "screenshots")));
             Assert.Equal(files.Count, files.Distinct().Count());
             foreach (var file in files)
             {

@@ -6,12 +6,7 @@ using E2E.Engine;
 
 namespace E2E.Tests.AgentObservation;
 
-/// <summary>
-/// <c>isTransitionalObservation</c>: whether a capture is a screen in transition rather than a screen. Upstream also
-/// checks that an empty root whose unproven screenshot was withheld is still in transition; the port's observation keeps the
-/// pixels it carries (the model gets them only after the proof, in the feed), so that check is a canvas whose pixels
-/// are there and is not in transition.
-/// </summary>
+/// <summary><c>isTransitionalObservation</c>: whether a capture is a screen in transition rather than a screen.</summary>
 public sealed class IsTransitionalObservationTests
 {
     [Theory]
@@ -39,7 +34,7 @@ public sealed class IsTransitionalObservationTests
         {
             Route = "/",
             Roots = [empty],
-            Pixels = new EngineScreenshot([1], 1, 0),
+            Pixels = new EngineScreenshot([1], 1),
         };
         Assert.False(global::E2E.AgentObservation.IsTransitional(canvas.ToSession()));
         Assert.False(

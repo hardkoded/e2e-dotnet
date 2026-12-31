@@ -1134,7 +1134,7 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
-    public async Task Masks_password_fields_in_light_and_closed_shadow_DOM_before_and_after_reconnect()
+    public async Task Reads_password_fields_in_light_and_closed_shadow_DOM_and_captures_the_page_before_and_after_reconnect()
     {
         using var app = await FixtureApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
@@ -1152,7 +1152,7 @@ public sealed class CdpSessionRecoveryTests
                   const field = document.createElement('input');
                   field.type = 'password';
                   field.value = 'private';
-                  field.style.cssText = 'position:fixed;left:20px;top:20px;width:180px;height:40px';
+                  field.style.cssText = 'position:fixed;left:20px;top:20px;width:180px;height:40px;border:0;background:red;color:red';
                   document.body.append(field);
                   const shadowHost = document.createElement('div');
                   document.body.append(shadowHost);
@@ -1170,11 +1170,12 @@ public sealed class CdpSessionRecoveryTests
                 await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
             }
 
+            var observation = await session.ObserveAsync(None);
+            Assert.Equal(2, WebSemanticsTests.Flatten(observation.Roots).Count(node => node.States?.Secure == true));
             var snapshot = await session.ScreenshotAsync(None);
-            Assert.Equal(2, snapshot.MaskedRegionCount);
             var image = ImageOps.DecodePng(snapshot.Png);
-            Assert.Equal([0, 0, 0, 255], PixelAt(image, 40, 40));
-            Assert.Equal([0, 0, 0, 255], PixelAt(image, 40, 100));
+            Assert.Equal([255, 0, 0, 255], PixelAt(image, 150, 40));
+            Assert.Equal([255, 0, 0, 255], PixelAt(image, 150, 100));
             Assert.Equal([0, 0, 255, 255], PixelAt(image, 300, 160));
         }
     }

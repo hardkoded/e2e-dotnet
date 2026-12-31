@@ -10,13 +10,13 @@ using Microsoft.Playwright;
 namespace E2E.Tests.DomSemanticsCdp;
 
 /// <summary>
-/// Upstream's <c>describe('DOM semantics in-page reader and mask guards under direct Chromium')</c> of
+/// Upstream's <c>describe('DOM semantics in-page reader under direct Chromium')</c> of
 /// <c>packages/web/tests/unit/dom-semantics-cdp.test.ts</c>, read through the shared in-page reader and the shared masks script on a
 /// real Chromium: the port drives Chromium through Playwright, so the read goes through the engine's locate and the capture through
 /// the page's screenshot.
 /// </summary>
 [Collection(BrowserCollection.Name)]
-public sealed class DomSemanticsInPageReaderAndMaskGuardsUnderDirectChromiumTests : IAsyncLifetime
+public sealed class DomSemanticsInPageReaderUnderDirectChromiumTests : IAsyncLifetime
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
@@ -201,12 +201,10 @@ public sealed class DomSemanticsInPageReaderAndMaskGuardsUnderDirectChromiumTest
     }
 
     [Fact]
-    public async Task Reads_semantics_and_masks_screenshots_on_forms_whose_named_inputs_shadow_DOM_properties()
+    public async Task Reads_semantics_on_forms_whose_named_inputs_shadow_DOM_properties()
     {
-        const string box =
-            "position:fixed;left:20px;width:160px;height:40px;border:0;padding:0;background:#f00;color:#f00";
         await SetBodyAsync(
-            $"<form id=\"sf\" aria-label=\"Shadowed\" style=\"zoom:2;border:10px solid blue\"><input name=\"getAttribute\"><input name=\"hasAttribute\"><input name=\"getBoundingClientRect\"><input name=\"getClientRects\"><input name=\"currentCSSZoom\"><input name=\"parentElement\"><input name=\"shadowRoot\"><input name=\"assignedSlot\"><input name=\"textContent\"><input name=\"ownerDocument\"><input name=\"getAnimations\"><input name=\"nextElementSibling\"><input name=\"firstElementChild\"><input name=\"firstElementChild\"><input name=\"firstChild\"><input name=\"firstChild\"><input name=\"childNodes\"><input name=\"closest\"><input name=\"attributes\"><input type=\"password\" value=\"secret\" style=\"{box};top:20px\"><input type=\"text\" value=\"plain\" style=\"{box};top:100px\"><button type=\"button\" id=\"go\" data-testid=\"go\">Go</button></form><form id=\"sf2\"><input name=\"childNodes\"><input name=\"closest\">Loose text</form><form id=\"sf3\" style=\"display:contents\" aria-label=\"Contents form\"><input name=\"getClientRects\"><span>Inside</span></form><div aria-labelledby=\"sf2\" data-testid=\"ref\"></div><button id=\"after\" data-testid=\"after\">After form</button>"
+            "<form id=\"sf\" aria-label=\"Shadowed\" style=\"zoom:2;border:10px solid blue\"><input name=\"getAttribute\"><input name=\"hasAttribute\"><input name=\"getBoundingClientRect\"><input name=\"getClientRects\"><input name=\"currentCSSZoom\"><input name=\"parentElement\"><input name=\"shadowRoot\"><input name=\"assignedSlot\"><input name=\"textContent\"><input name=\"ownerDocument\"><input name=\"getAnimations\"><input name=\"nextElementSibling\"><input name=\"firstElementChild\"><input name=\"firstElementChild\"><input name=\"firstChild\"><input name=\"firstChild\"><input name=\"childNodes\"><input name=\"closest\"><input name=\"attributes\"><input type=\"password\" value=\"secret\"><input type=\"text\" value=\"plain\"><button type=\"button\" id=\"go\" data-testid=\"go\">Go</button></form><form id=\"sf2\"><input name=\"childNodes\"><input name=\"closest\">Loose text</form><form id=\"sf3\" style=\"display:contents\" aria-label=\"Contents form\"><input name=\"getClientRects\"><span>Inside</span></form><div aria-labelledby=\"sf2\" data-testid=\"ref\"></div><button id=\"after\" data-testid=\"after\">After form</button>"
         );
         // The port's web role queries go through Playwright's role selector, which reads the form's shadowed getAttribute
         // (COMPATIBILITY.md, "Chromium raw selector and role-query parity"), so the reader's all-mode read is checked here.
@@ -247,17 +245,6 @@ public sealed class DomSemanticsInPageReaderAndMaskGuardsUnderDirectChromiumTest
         Assert.Equal("After form", after.Text);
         var reference = Assert.Single(nodes, node => node.TestId == "ref");
         Assert.Equal("Loose text", reference.Name);
-        await _page.EvaluateAsync<MaskState>(Masks.PlaceMasks, E2E.Engine.ReadNode.SecureFieldSelector);
-        var shot = ImageOps.DecodePng(await _page.ScreenshotAsync());
-        Assert.Equal(new byte[] { 0, 0, 0 }, PixelAt(shot, 120, 60).Take(3).ToArray());
-        Assert.Equal(new byte[] { 255, 0, 0 }, PixelAt(shot, 120, 220).Take(3).ToArray());
-        await _page.EvaluateAsync<MaskState>(Masks.RemoveMasks, E2E.Engine.ReadNode.SecureFieldSelector);
-    }
-
-    private static byte[] PixelAt(RgbaImage image, int x, int y)
-    {
-        var at = ((y * image.Width) + x) * 4;
-        return image.Data[at..(at + 4)];
     }
 
     [Fact]

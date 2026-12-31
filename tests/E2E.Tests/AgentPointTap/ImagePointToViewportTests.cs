@@ -10,7 +10,7 @@ namespace E2E.Tests.AgentPointTap;
 public sealed class ImagePointToViewportTests
 {
     private static ExecutorPixels Image(int width, int height, double scale) =>
-        new([], "image/png", width, height, scale, 0);
+        new([], "image/png", width, height, scale);
 
     [Fact]
     public void Divides_by_the_image_scale_and_rounds_a_3x_device_screenshot_maps_to_logical_points()

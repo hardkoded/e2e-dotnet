@@ -602,13 +602,7 @@ internal sealed partial class ElectronSurface
                 var snapshot = Locate.SnapshotOf(raw, ReadContext());
                 return options?.Pixels == true
                     ? await Capture
-                        .WithPixelsAsync(
-                            _devtools,
-                            raw,
-                            snapshot,
-                            options.FullPage,
-                            options.Scale ?? ScreenshotScale.Css
-                        )
+                        .WithPixelsAsync(raw, snapshot, options.FullPage, options.Scale ?? ScreenshotScale.Css)
                         .ConfigureAwait(false)
                     : snapshot;
             })
@@ -1481,7 +1475,7 @@ internal sealed partial class ElectronSurface
         var window = RequireWindow(operation);
         _ = _attempt ?? throw ElectronErrors.InvalidState("a screenshot is taken inside a test");
         var png = await Budgets
-            .WithBudgetAsync(operation, "screenshot", _ => Capture.ScreenshotBytesAsync(_devtools, window, options))
+            .WithBudgetAsync(operation, "screenshot", _ => Capture.ScreenshotBytesAsync(window, options))
             .ConfigureAwait(false);
         return Blob.FromBytes(png, "image/png");
     }

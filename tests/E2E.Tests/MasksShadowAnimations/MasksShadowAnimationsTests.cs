@@ -38,11 +38,9 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
             }
             """
         );
-        var state = await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
-        Assert.Equal(1, state.Count);
+        await page.EvaluateAsync(Masks.PlaceMasks);
         Assert.Equal("none", await page.EvaluateAsync<string>(InputTransform));
-        var after = await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
-        Assert.Equal(state.Boxes, after.Boxes);
+        await page.EvaluateAsync(Masks.RemoveMasks);
         Assert.Equal("running", await page.EvaluateAsync<string>(PlayState));
     }
 
@@ -56,16 +54,16 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
               .dot { display: inline-block; animation: blink 1.2s infinite both }
               #second { animation-delay: -0.3s }
               @keyframes blink { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
-            </style><span class="dot" id="first">LIVE</span><span class="dot" id="second">.</span><input type="password">
+            </style><span class="dot" id="first">LIVE</span><span class="dot" id="second">.</span>
             """
         );
         Task<string[]> OpacitiesAsync() =>
             page.EvaluateAsync<string[]>(
                 "() => ['first', 'second'].map((id) => getComputedStyle(document.getElementById(id)).opacity)"
             );
-        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.PlaceMasks);
         Assert.Equal(["1", "1"], await OpacitiesAsync());
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.RemoveMasks);
         Assert.Equal(
             ["both running", "both running"],
             await page.EvaluateAsync<string[]>(
@@ -85,14 +83,13 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
               @keyframes scroll { from { transform: translateX(100px) } to { transform: translateX(-100px) } }
             </style>
             <div id="ticker"><span id="marquee">news</span></div>
-            <input type="password">
             """
         );
         await chromium.Page.EvaluateAsync(
             "() => { document.getElementById('marquee').getAnimations()[0].currentTime = 50000; }"
         );
-        await chromium.Page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
-        await chromium.Page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await chromium.Page.EvaluateAsync(Masks.PlaceMasks);
+        await chromium.Page.EvaluateAsync(Masks.RemoveMasks);
         var time = await chromium.Page.EvaluateAsync<double>(MarqueeTime);
         Assert.True(time >= 50000, $"time {time}");
         Assert.Equal("running", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
@@ -111,7 +108,7 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
               body { margin: 0 }
               #bar { position: fixed; top: 0; left: 0; width: 100%; height: 8px; transform-origin: 0 50%; animation: grow linear both; animation-timeline: scroll(root block); }
               @keyframes grow { from { transform: scaleX(0) } to { transform: scaleX(1) } }
-            </style><div id="bar"></div><input type="password" style="position: absolute; top: 20px"><div style="height: 2300px"></div>
+            </style><div id="bar"></div><div style="height: 2300px"></div>
             """
         );
         await page.EvaluateAsync("() => scrollTo(0, 1000)");
@@ -129,10 +126,9 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
             throw new TimeoutException($"transform never became {expected}");
         }
         await WaitForTransformAsync("matrix(0.5, 0, 0, 1, 0, 0)");
-        var state = await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
-        Assert.Equal(1, state.Count);
+        await page.EvaluateAsync(Masks.PlaceMasks);
         Assert.Equal("matrix(0.5, 0, 0, 1, 0, 0)", await transform());
-        await page.EvaluateAsync(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.RemoveMasks);
         await page.EvaluateAsync("() => scrollTo(0, 0)");
         await WaitForTransformAsync("matrix(0, 0, 0, 1, 0, 0)");
     }
@@ -147,16 +143,16 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
               #marquee { display: inline-block; animation: scroll 100s linear infinite }
               #ticker.paused #marquee { animation-play-state: paused }
               @keyframes scroll { from { transform: translateX(100px) } to { transform: translateX(-100px) } }
-            </style><div id="ticker"><span id="marquee">news</span></div><input type="password">
+            </style><div id="ticker"><span id="marquee">news</span></div>
             """
         );
         await page.WaitForFunctionAsync(
             "() => document.getElementById('marquee').getAnimations()[0].pending === false"
         );
         await page.EvaluateAsync(
-            $"() => {{ document.getElementById('ticker').classList.add('paused'); ({Masks.PlaceMasks})('input[type=password i]'); }}"
+            $"() => {{ document.getElementById('ticker').classList.add('paused'); ({Masks.PlaceMasks})(); }}"
         );
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.RemoveMasks);
         await page.EvaluateAsync("() => new Promise(requestAnimationFrame)");
         Assert.Equal("paused", await page.EvaluateAsync<string>(MarqueePlayState));
     }
@@ -199,12 +195,12 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
                 """
             );
         Assert.Equal(["rgb(255, 0, 0)", "rgb(255, 0, 0)", "rgb(255, 0, 0)"], await CaretsAsync());
-        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.PlaceMasks);
         Assert.Equal(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"], await CaretsAsync());
         await page.EvaluateAsync(
             "() => document.getElementById('notes').style.setProperty('caret-color', 'transparent')"
         );
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.RemoveMasks);
         Assert.Equal(["rgba(0, 0, 0, 0)", "rgb(255, 0, 0)", "rgb(255, 0, 0)"], await CaretsAsync());
         Assert.Equal(new string?[] { style, style }, (await StylesAsync()).Skip(1));
     }
@@ -226,9 +222,9 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
             );
             Task<string> CaretAsync() =>
                 page.EvaluateAsync<string>("() => getComputedStyle(document.getElementById('notes')).caretColor");
-            await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+            await page.EvaluateAsync(Masks.PlaceMasks);
             Assert.Equal("rgba(0, 0, 0, 0)", await CaretAsync());
-            await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+            await page.EvaluateAsync(Masks.RemoveMasks);
             Assert.Equal("rgb(255, 0, 0)", await CaretAsync());
         }
         finally
@@ -246,14 +242,14 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
             <style>
               #card { animation: reveal 1s both; animation-play-state: paused }
               @keyframes reveal { from { opacity: 0 } to { opacity: 1 } }
-            </style><div id="card">plan</div><input type="password">
+            </style><div id="card">plan</div>
             """
         );
         Task<string> OpacityAsync() =>
             page.EvaluateAsync<string>("() => getComputedStyle(document.getElementById('card')).opacity");
         Assert.Equal("0", await OpacityAsync());
-        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.PlaceMasks);
         Assert.Equal("1", await OpacityAsync());
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync(Masks.RemoveMasks);
     }
 }

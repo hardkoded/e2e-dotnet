@@ -27,7 +27,6 @@ public sealed class GrammarTypeToolReplaceContractTests
             Revision = _revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
             CapturedAt = "2026-01-01T00:00:00.000Z",
             Viewport = new ViewportSize { Width = 800, Height = 600 },
-            Redaction = new ObservationRedaction(0, 0),
             Pixels = new ObservationPixels([1, 2, 3], "image/png", 800, 600, 1),
             Tree = new SemanticNode(
                 new NodeRef("root", "1"),

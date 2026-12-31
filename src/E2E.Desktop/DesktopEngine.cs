@@ -461,7 +461,6 @@ public static partial class DesktopEngine
                     pixels.Scroll
                 )
                 : null,
-            MaskedRegionCount = observation.Pixels?.MaskedRegionCount ?? observation.MaskedRegionCount,
         };
 
     /// <summary>One big-endian dimension of a PNG's header: width at offset 16, height at 20. 0 for bytes too short to hold one.</summary>

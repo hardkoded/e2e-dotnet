@@ -41,8 +41,7 @@ public sealed partial class WindowSession
 
     /// <summary>
     /// <see cref="ObserveAsync(CancellationToken)"/> with <paramref name="options"/>: with <see cref="ObserveOptions.Pixels"/> the main window's
-    /// screenshot is taken with the tree, every secure field painted over. A secure field with no box cannot be covered, so the observation
-    /// carries no image and reports no region masked (<see cref="Observation.MaskedRegionCount"/>), and the session withholds it.
+    /// screenshot is taken with the tree.
     /// </summary>
     public Task<Observation> ObserveAsync(
         ObserveOptions? options,
@@ -160,25 +159,15 @@ public sealed partial class WindowSession
 
         Remember(bindings);
         Route = WinAppSupport.ScreenLocation(app.Name, main.Title) ?? "";
-        EngineScreenshot? pixels = null;
-        int? maskedRegionCount = null;
-        if (options?.Pixels == true)
-        {
-            if (HasUnmaskableSecureField())
-            {
-                maskedRegionCount = 0;
-            }
-            else
-            {
-                pixels = await WindowActions.CaptureMaskedAsync(this, cancellationToken).ConfigureAwait(false);
-            }
-        }
+        var pixels =
+            options?.Pixels == true
+                ? await WindowActions.CaptureAsync(this, cancellationToken).ConfigureAwait(false)
+                : null;
 
         return new Observation
         {
             Route = Route,
             Pixels = pixels,
-            MaskedRegionCount = maskedRegionCount,
             Roots = [UiaProjection.ScreenRoot(roots, viewport)],
             Viewport =
                 viewport.Width >= 0.5 && viewport.Height >= 0.5
@@ -188,20 +177,4 @@ public sealed partial class WindowSession
             KeyboardVisible = null,
         };
     }
-
-    /// <summary>The newest binding of a secure field, by role and state, for the screenshot mask. Every binding of the last observation is read.</summary>
-    internal IReadOnlyList<Rect> SecureRects()
-    {
-        var latest = Latest;
-        return
-        [
-            .. latest
-                .Where(entry => entry.Node.States?.Secure is true && entry.Raw.Bounds is not null)
-                .Select(entry => entry.Raw.Bounds!.Value),
-        ];
-    }
-
-    /// <summary>True when a secure field of the last observation has no box: the mask cannot cover it, so the screenshot is withheld.</summary>
-    internal bool HasUnmaskableSecureField() =>
-        Latest.Any(entry => entry.Node.States?.Secure is true && entry.Raw.Bounds is null);
 }

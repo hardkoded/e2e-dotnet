@@ -59,9 +59,6 @@ internal sealed class ScreenEngine
     /// <summary>Every look that asked for pixels, as it asked (upstream's <c>asked</c>).</summary>
     public List<ObserveOptions> Asked { get; } = [];
 
-    /// <summary>Answers a pixels request with the regions it masked and no image, as an engine does that withheld a screenshot it could not mask.</summary>
-    public int? WithheldMaskedRegions { get; set; }
-
     /// <summary>Runs before every capture; a wait that ignores cancellation, or a throw.</summary>
     public Func<Task>? BeforeCapture { get; set; }
 
@@ -78,12 +75,6 @@ internal sealed class ScreenEngine
 
     /// <summary>Captures the whole page; without it a <c>fullPage</c> observation is <c>UNSUPPORTED_CAPABILITY</c>, as an engine that captures the viewport only throws.</summary>
     public bool FullPage { get; init; }
-
-    /// <summary>How many regions the engine reports it masked; null reports as many as the screen has secure fields.</summary>
-    public int? MaskedRegions { get; set; }
-
-    /// <summary>False for an engine that cannot say how many regions it masked.</summary>
-    public bool ReportsMaskedRegions { get; init; } = true;
 
     public int Captures { get; private set; }
 
@@ -115,7 +106,7 @@ internal sealed class ScreenEngine
             }
         }
 
-        return new EngineScreenshot(ImageOps.EncodePng(new RgbaImage(width, height, data)), scale, 0);
+        return new EngineScreenshot(ImageOps.EncodePng(new RgbaImage(width, height, data)), scale);
     }
 
     /// <summary>A white page <paramref name="height"/> CSS pixels tall and as wide as the viewport, at one image pixel per CSS pixel, scrolled down by <paramref name="scrollY"/>.</summary>
@@ -130,7 +121,6 @@ internal sealed class ScreenEngine
         return new EngineScreenshot(
             ImageOps.EncodePng(new RgbaImage(width, height * scale, data)),
             scale,
-            0,
             new Point(0, scrollY)
         );
     }
@@ -171,7 +161,6 @@ internal sealed class ScreenEngine
         }
 
         EngineScreenshot? pixels = null;
-        int? maskedRegionCount = null;
         if (options?.Pixels == true)
         {
             Asked.Add(options);
@@ -181,19 +170,7 @@ internal sealed class ScreenEngine
                 await before().ConfigureAwait(false);
             }
 
-            if (WithheldMaskedRegions is { } withheld)
-            {
-                maskedRegionCount = withheld;
-            }
-            else
-            {
-                pixels = Current() is { } shot
-                    ? shot with
-                    {
-                        MaskedRegionCount = ReportsMaskedRegions ? MaskedRegions ?? (WithSecureField ? 1 : 0) : null,
-                    }
-                    : null;
-            }
+            pixels = Current();
         }
 
         return new Observation
@@ -201,7 +178,6 @@ internal sealed class ScreenEngine
             Route = "/",
             Viewport = new TraceViewport(Width, Height),
             Pixels = pixels,
-            MaskedRegionCount = maskedRegionCount,
             Roots = [new SemanticNode(new NodeRef("root", ""), Role: "document", Children: children)],
         };
     }

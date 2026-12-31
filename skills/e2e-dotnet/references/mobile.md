@@ -199,7 +199,6 @@ On Android, element boxes (`BoundingBoxAsync`), `Screen.Members<MobileScreenMemb
 - `Px` keeps the same surfaces in physical pixels: Revyl Android, older daemons, or a suite written in physical pixels.
 - Under `Dp`, a device that reports no display density fails every screen read, locate, screenshot, and point action with `UNSUPPORTED_CAPABILITY` naming `Coordinates = MobileCoordinates.Px`.
 - `Screen.Members<MobileScreenMembers>().ViewportAsync()` is exact points on iOS and whole dp on Android. An Android box is whole physical pixels over the density, so it can differ from the layout's dp value by a fraction (100.19 for 100 dp at density 2.625): compare with a tolerance.
-- A secure field on an Android screenshot is masked at agent-device's density. A screenshot that does not match the screen its bounds describe (a window beside a side navigation bar, a density that changed since the capture) is withheld; the error names `Coordinates = MobileCoordinates.Px`, which masks at physical pixels.
 - A `DeviceLease.Client` may not set `coordinateUnit` or `coordinateDensity`.
 - Adopting `Dp` on a suite: divide hard-coded Android points and `Clip` rectangles by the density (2.625 at 420 dpi), regenerate Android `ToHaveScreenshot` baselines (`Scale = ScreenshotScale.Device` keeps native size), and re-record Android agent steps that tap or swipe at a point.
 

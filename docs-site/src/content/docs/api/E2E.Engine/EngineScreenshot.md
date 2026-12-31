@@ -30,13 +30,13 @@ A captured viewport: PNG bytes, and how many image pixels one viewport (CSS) pix
 ## Constructors
 
 <a id="E2E_Engine_EngineScreenshot__ctor_"></a>
-<a id="E2E_Engine_EngineScreenshot__ctor_System_Byte___System_Double_System_Nullable_System_Int32__System_Nullable_E2E_Engine_Point__"></a>
+<a id="E2E_Engine_EngineScreenshot__ctor_System_Byte___System_Double_System_Nullable_E2E_Engine_Point__"></a>
 
-### EngineScreenshot(byte[], double, int?, Point?)
+### EngineScreenshot(byte[], double, Point?)
 
 
 ```csharp
-public EngineScreenshot(byte[] Png, double Scale, int? MaskedRegionCount = null, Point? Scroll = null)
+public EngineScreenshot(byte[] Png, double Scale, Point? Scroll = null)
 ```
 
 
@@ -46,27 +46,11 @@ A captured viewport: PNG bytes, and how many image pixels one viewport (CSS) pix
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Png` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) | The image, with every secure field covered. |
+| `Png` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) | The image. |
 | `Scale` | [double](https://learn.microsoft.com/dotnet/api/system.double) | Image pixels per viewport (CSS) pixel. |
-| `MaskedRegionCount` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) | How many regions the engine covered, so a caller can prove the image is at least as redacted as the tree. Null when the engine cannot say. |
 | `Scroll` | `Point?` | How far the page is scrolled, in CSS pixels, on a capture of the whole page ([FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage)): where the viewport's top-left corner, and so every node rect, sits in the image. Null means the image starts at the viewport's corner. |
 
 ## Properties
-
-<a id="E2E_Engine_EngineScreenshot_MaskedRegionCount_"></a>
-<a id="E2E_Engine_EngineScreenshot_MaskedRegionCount"></a>
-
-### MaskedRegionCount
-
-
-```csharp
-public int? MaskedRegionCount { get; init; }
-```
-
-
-How many regions the engine covered, so a caller can prove the image is at least as redacted as the tree. Null when the engine cannot say.
-
-**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 
 <a id="E2E_Engine_EngineScreenshot_Png_"></a>
 <a id="E2E_Engine_EngineScreenshot_Png"></a>
@@ -79,7 +63,7 @@ public byte[] Png { get; init; }
 ```
 
 
-The image, with every secure field covered.
+The image.
 
 **Value:** [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte)
 

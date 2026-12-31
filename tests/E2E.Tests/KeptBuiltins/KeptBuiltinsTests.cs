@@ -57,8 +57,8 @@ public sealed class KeptBuiltinsTests
         Assert.Contains("checkbox \"Agree\"", tree, StringComparison.Ordinal);
     }
 
-    // A light-DOM and a closed-root password field, each a solid red box where nothing masks it, on a page that also replaced
-    // querySelectorAll: the mask's selector engines run in Playwright's utility world (#4669).
+    // A light-DOM and a closed-root password field, each a solid red box as drawn, on a page that also replaced
+    // querySelectorAll (#4669).
     private const string SecurePage = """
         <!doctype html><title>Sign in</title>
         <style>body { margin: 0 } input { position: absolute; left: 0; width: 200px; height: 50px; border: 0; background: red; color: red }</style>
@@ -76,7 +76,7 @@ public sealed class KeptBuiltinsTests
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
-    public async Task Masks_secure_fields_in_a_screenshot_of_a_page_that_replaced_built_ins(BrowserName browser)
+    public async Task Screenshots_secure_fields_as_drawn_on_a_page_that_replaced_built_ins(BrowserName browser)
     {
         if (!await InstalledAsync(browser))
         {
@@ -92,7 +92,7 @@ public sealed class KeptBuiltinsTests
         foreach (var y in new[] { 25, 125 })
         {
             var pixel = image.Data.AsSpan(((y * image.Width) + 100) * 4, 4).ToArray();
-            Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, pixel);
         }
     }
 
@@ -115,7 +115,7 @@ public sealed class KeptBuiltinsTests
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
-    public async Task Masks_a_closed_root_field_on_a_page_that_listens_for_the_bridge(BrowserName browser)
+    public async Task Reads_a_closed_root_field_on_a_page_that_listens_for_the_bridge(BrowserName browser)
     {
         if (!await InstalledAsync(browser))
         {
@@ -126,10 +126,7 @@ public sealed class KeptBuiltinsTests
         await using var client = await LaunchAsync(browser, site.Url);
         await Assert.IsType<WebContext>(client).GotoAsync("/");
 
-        var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await client.Screen.ScreenshotAsync()));
-
-        var pixel = image.Data.AsSpan(((25 * image.Width) + 100) * 4, 4).ToArray();
-        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+        Assert.Contains("textbox", await client.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -259,7 +256,7 @@ public sealed class KeptBuiltinsTests
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
-    public async Task Masks_secure_fields_in_a_screenshot_of_a_page_that_replaced_Array(BrowserName browser)
+    public async Task Screenshots_a_secure_field_as_drawn_on_a_page_that_replaced_Array(BrowserName browser)
     {
         if (!await InstalledAsync(browser))
         {
@@ -272,7 +269,7 @@ public sealed class KeptBuiltinsTests
 
         var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await client.Screen.ScreenshotAsync()));
         var pixel = image.Data.AsSpan(((25 * image.Width) + 100) * 4, 4).ToArray();
-        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, pixel);
     }
 
     [Theory]

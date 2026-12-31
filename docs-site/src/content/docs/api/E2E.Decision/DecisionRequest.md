@@ -51,7 +51,7 @@ public Screenshot? Screenshot { get; init; }
 ```
 
 
-Masked viewport pixels the model sees beside the state, when vision is on and pixels were granted. A text-only provider rejects it before the request.
+Viewport pixels the model sees beside the state, when vision is on and pixels were granted. A text-only provider rejects it before the request.
 
 **Value:** [Screenshot](/api/E2E.Decision/Screenshot/)
 

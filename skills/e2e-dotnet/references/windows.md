@@ -110,7 +110,7 @@ Known limit, as upstream: if the app has never activated its window (a fresh lau
 | `FocusAsync` | A control that is a window of its own takes focus in place; any other through UI Automation's focus. |
 | `ScrollIntoViewAsync` | The scroll-item pattern. |
 | `SwipeAsync` on a node | With `PhysicalInput`, up and down turn the mouse wheel over the control, a few notches at a time. Left and right use its scroll pattern, as does any swipe without `PhysicalInput` or when the desktop cannot take input; the pattern steps by a share of the whole extent. On the screen, the largest scrollable control is swiped the same way, else, with `PhysicalInput`, the mouse wheel turns over the window for up and down. A swipe of the screen with no scrollable control is `NOT_ACTIONABLE`, except up or down with `PhysicalInput`. |
-| `ToHaveScreenshotAsync` | A capture of the main window with every secure field painted black. |
+| `ToHaveScreenshotAsync` | A capture of the main window. |
 
 The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `SecondaryTapAsync` (a right click), and `TypeTextAsync` on `WindowSession`, which `Window.Session` returns (`WinAppTest.Session` is the same session).
 
@@ -178,7 +178,7 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 - `Context.Storage.ClearAsync` is `UNSUPPORTED_CAPABILITY`: the engine does not know where the app keeps its data.
 - No video: `video` on a `windows` target fails the attempt with `UNSUPPORTED_CAPABILITY`.
 - No tap modifiers: a pattern invoke holds no keys.
-- A screenshot is the main window only. A flyout, menu, or combo box list that WinUI opens in its own popup window is in the observation, not in the image. Secure fields in the main window are covered; a secure field without a box withholds the image.
+- A screenshot is the main window only. A flyout, menu, or combo box list that WinUI opens in its own popup window is in the observation, not in the image. Nothing in it is painted over.
 - `Selected` is read for radio buttons, tabs, list items, data items, and tree items (their selection item pattern) and for nothing else; a radio button that is selected is also checked.
 - The agent's `open_app` opens apps, not URLs. There is no deep-link tool.
 - The app's console output reaches the attempt's app log; a WinUI app writes little there.

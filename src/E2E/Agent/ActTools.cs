@@ -880,7 +880,7 @@ internal sealed partial class ActTools(
     // The done and attempt leads of a node tool, upstream's wording; `reference` stands where upstream's `#id` does.
     private static ActionLabel SecretLabel(string secret, string reference) =>
         new(
-            "Filled secret \"" + secret + "\" into " + reference + "; its value is masked in every observation.",
+            "Filled secret \"" + secret + "\" into " + reference + "; its value is masked in text observations.",
             "type_secret \"" + secret + "\" into " + reference,
             false
         );
@@ -1453,8 +1453,8 @@ internal sealed partial class ActTools(
         return new ScreenText(output.Text, output.Pixels);
     }
 
-    // A session's `screenshot`: the masked viewport attached as an image, noted on the screen so a point tool reads its coordinates against it.
-    // Upstream's `look` of the `screenshot` tool (`agent/primitives.ts`): one `observe({ pixels: true })` of the session, whose masked pixels go out as taken.
+    // A session's `screenshot`: the viewport attached as an image, noted on the screen so a point tool reads its coordinates against it.
+    // Upstream's `look` of the `screenshot` tool (`agent/primitives.ts`): one `observe({ pixels: true })` of the session, whose pixels go out as taken.
     private async Task<ToolOutcome> SessionScreenshotAsync(CancellationToken token)
     {
         var observation = await _scope
@@ -1472,7 +1472,7 @@ internal sealed partial class ActTools(
                     System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(shot.Png.AsSpan(16)),
                     System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(shot.Png.AsSpan(20))
                 );
-        var pixels = new ExecutorPixels(shot.Png, "image/png", width, height, shot.Scale, shot.MaskedRegionCount ?? 0);
+        var pixels = new ExecutorPixels(shot.Png, "image/png", width, height, shot.Scale);
         _screen.Attach(pixels, observation.TraceViewport());
         return new ToolOutcome
         {

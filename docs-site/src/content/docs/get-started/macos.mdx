@@ -138,7 +138,7 @@ An app with no Dock icon opens on its status items alone, with no window. See [S
 | Scrolling | Edge scrolling isn't supported and fails with `UNSUPPORTED_CAPABILITY`. Use `ScrollUntilVisibleAsync` instead. |
 | State | `Context.Storage.ClearAsync()` and `Screen.BackAsync()` aren't supported yet. A `video` mode set on the target or a test fails the attempt with `UNSUPPORTED_CAPABILITY`, since the engine records none. |
 | Not supported | `GetByPlaceholder`, `ToBeInViewportAsync`, `ToBeEmptyAsync`, `BlurAsync`, `LongPressAsync`, `DragToAsync`, `SetInputFilesAsync`, tap modifiers, and `SelectOptionAsync` by index fail with a message that says so. |
-| Secrets | Password fields never expose their value and are painted black in screenshots. If a screenshot can't cover a password field, or the window is deeper than `MaxDepth` or larger than a read takes, it fails instead of saving. |
+| Secrets | Password fields never expose their value. A screenshot shows the window as drawn: nothing is painted over. |
 
 Temporary state is cleaned up when the attempt ends, and if an app or worker gets killed mid-run, the next desktop run cleans up the leftover app process automatically. A window that can't be read never reads as empty, so `ToBeHiddenAsync` can't pass on it. Choosing a missing option in a pop-up button closes its menu again; if the menu stays open, the error says so.
 

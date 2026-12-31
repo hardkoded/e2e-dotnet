@@ -1026,8 +1026,8 @@ Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellati
 ```
 
 
-Captures a redacted screenshot into the attempt's artifact directory and returns its artifact-relative path, `screenshots/NNN-label.png`.
-Every secure field is covered before the file is written. Upstream's `session.artifacts.screenshot`; an engine that keeps none
+Captures a screenshot into the attempt's artifact directory and returns its artifact-relative path, `screenshots/NNN-label.png`.
+Upstream's `session.artifacts.screenshot`; an engine that keeps none
 fails with `UNSUPPORTED_CAPABILITY`, as upstream's guard does.
 
 **Parameters**
@@ -1186,7 +1186,7 @@ Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationConte
 ```
 
 
-The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+The screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
 .NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
 they write instead.
 

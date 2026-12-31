@@ -7,7 +7,7 @@ using E2E.Internal;
 namespace E2E.Desktop;
 
 /// <summary>
-/// Screenshot masking: a window capture decoded, cropped to the window, its secure regions painted black, encoded again. .NET-only holder name
+/// A window capture decoded, cropped to the window, and encoded again. .NET-only holder name
 /// (C# has no free functions): upstream's <c>windowImage</c>, <c>describeCapture</c> and <c>encodePng</c> in <c>png.ts</c>. Decoding and encoding
 /// are <see cref="ImageOps"/> (upstream's <c>@napi-rs/image</c> calls).
 /// </summary>
@@ -19,79 +19,57 @@ internal static class DesktopPng
     /// <summary>The widest outline macOS draws around a window in a capture, in image pixels on each side.</summary>
     private const int MaxOutline = 4;
 
-    /// <summary>How far each mask reaches past its field, in image pixels, so a field off by the tolerance is still covered.</summary>
-    private const int MaskMargin = 2;
-
     /// <summary>
-    /// The window's own pixels out of a window capture, every rectangle (in the window's image pixels) painted opaque black. macOS draws the
-    /// window's shadow into the capture, unevenly on each side, so the window is found as the box of fully opaque pixels, which the shadow never
-    /// is, and cropped to. A capture within a pixel of <paramref name="expectedWidth"/> by <paramref name="expectedHeight"/> (the window's size in
-    /// image pixels) is the window already; any other is cropped to its opaque box, which must then be within a pixel of it, or hold the window
-    /// inside an outline of even width on either axis. An outline's width is not seen side by side, so its crop may sit off by up to half the
-    /// extra on each axis: every mask then reaches that much further. Null otherwise: the rectangles would land somewhere else, and an image whose
-    /// masking cannot be proven must not leave the engine. Upstream's <c>windowImage</c>.
+    /// The window's own pixels out of a window capture. macOS draws the window's shadow into the capture, unevenly on each side, so the window is
+    /// found as the box of fully opaque pixels, which the shadow never is, and cropped to. A capture within a pixel of
+    /// <paramref name="expectedWidth"/> by <paramref name="expectedHeight"/> (the window's size in image pixels) is the window already; any other is
+    /// cropped to its opaque box, which must then be within a pixel of it, or hold the window inside an outline of even width on either axis. Null
+    /// otherwise. Upstream's <c>windowImage</c>.
     /// </summary>
-    public static RgbaImage? WindowImage(byte[] bytes, int expectedWidth, int expectedHeight, IReadOnlyList<Rect> rects)
+    public static RgbaImage? WindowImage(byte[] bytes, int expectedWidth, int expectedHeight)
     {
         var image = ImageOps.DecodePng(bytes);
-        bool Fits(int width, int height) =>
-            Math.Abs(width - expectedWidth) <= SizeTolerance && Math.Abs(height - expectedHeight) <= SizeTolerance;
-        var window = image;
-        var reachX = MaskMargin;
-        var reachY = MaskMargin;
-        if (!Fits(image.Width, image.Height))
+        if (Fits(image.Width, image.Height, expectedWidth, expectedHeight))
         {
-            if (OpaqueBox(image) is not { } box)
-            {
-                return null;
-            }
-
-            var inner = Fits(box.Width, box.Height) ? box : InsideOutline(box, expectedWidth, expectedHeight);
-            if (inner is not { } crop)
-            {
-                return null;
-            }
-
-            reachX += crop.X - box.X;
-            reachY += crop.Y - box.Y;
-            window = ImageOps.CropImage(image, crop);
+            return image;
         }
 
-        foreach (var rect in rects)
+        if (OpaqueBox(image) is not { } box)
         {
-            var x0 = (int)Math.Max(0, Math.Floor(rect.X) - reachX);
-            var y0 = (int)Math.Max(0, Math.Floor(rect.Y) - reachY);
-            var x1 = (int)Math.Min(window.Width, Math.Ceiling(rect.X + rect.Width) + reachX);
-            var y1 = (int)Math.Min(window.Height, Math.Ceiling(rect.Y + rect.Height) + reachY);
-            for (var y = y0; y < y1; y++)
-            {
-                for (var x = x0; x < x1; x++)
-                {
-                    var at = ((y * window.Width) + x) * 4;
-                    window.Data[at] = 0;
-                    window.Data[at + 1] = 0;
-                    window.Data[at + 2] = 0;
-                    window.Data[at + 3] = 255;
-                }
-            }
+            return null;
         }
 
-        return window;
+        var inner = Fits(box.Width, box.Height, expectedWidth, expectedHeight)
+            ? box
+            : InsideOutline(box, expectedWidth, expectedHeight);
+        return inner is { } crop ? ImageOps.CropImage(image, crop) : null;
     }
 
     /// <summary>
-    /// The window's masked PNG bytes, cut to <paramref name="clip"/> (in image pixels) when it names one: <c>Ok</c> with the bytes, <c>Mismatch</c>
-    /// when the capture does not fit the window, or <c>Outside</c> when none of the clip is on the window. Upstream's <c>windowPng</c>.
+    /// The window's PNG bytes, cut to <paramref name="clip"/> (in image pixels) when it names one: <c>Ok</c> with the bytes, <c>Mismatch</c> when
+    /// the capture does not fit the window, or <c>Outside</c> when none of the clip is on the window. A capture that is the window already, with no
+    /// clip, goes out as taken. Upstream's <c>windowPng</c>.
     /// </summary>
     public static (WindowPngKind Kind, byte[]? Data) WindowPng(
         byte[] bytes,
         int expectedWidth,
         int expectedHeight,
-        IReadOnlyList<Rect> rects,
         Rect? clip = null
     )
     {
-        var image = WindowImage(bytes, expectedWidth, expectedHeight, rects);
+        if (E2E.Pixels.ReadPngSize(bytes) is { } size && Fits(size.Width, size.Height, expectedWidth, expectedHeight))
+        {
+            if (clip is null)
+            {
+                return (WindowPngKind.Ok, bytes);
+            }
+
+            return ClipRect(size.Width, size.Height, clip.Value) is { } part
+                ? (WindowPngKind.Ok, EncodePng(ImageOps.CropImage(ImageOps.DecodePng(bytes), part)))
+                : (WindowPngKind.Outside, null);
+        }
+
+        var image = WindowImage(bytes, expectedWidth, expectedHeight);
         if (image is null)
         {
             return (WindowPngKind.Mismatch, null);
@@ -106,6 +84,9 @@ internal static class DesktopPng
             ? (WindowPngKind.Ok, EncodePng(ImageOps.CropImage(image, kept)))
             : (WindowPngKind.Outside, null);
     }
+
+    private static bool Fits(int width, int height, int expectedWidth, int expectedHeight) =>
+        Math.Abs(width - expectedWidth) <= SizeTolerance && Math.Abs(height - expectedHeight) <= SizeTolerance;
 
     /// <summary>The part of an image inside <paramref name="box"/>, widened to whole pixels; null when none of the box is on the image. Upstream's <c>clipRect</c>.</summary>
     private static ImageBox? ClipRect(int width, int height, Rect box)

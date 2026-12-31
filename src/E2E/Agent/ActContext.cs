@@ -41,7 +41,7 @@ internal sealed class StepSpec
     /// </summary>
     public VisionMode? Vision { get; init; }
 
-    /// <summary>Assert only: whether the runtime keeps a redacted screenshot after the verdict. <c>false</c> opts out.</summary>
+    /// <summary>Assert only: whether the runtime keeps a screenshot after the verdict. <c>false</c> opts out.</summary>
     public bool? Screenshot { get; init; }
 }
 

@@ -3482,8 +3482,9 @@ public sealed record StoredArtifact
     public required string Path { get; init; }
 
     /// <summary>
-    /// How much of the file the runner masked, as the report records it. A <see cref="ArtifactKind.Download"/> is
-    /// <see cref="ArtifactRedaction.Incomplete"/> unless the runner ran it as text through the session's secret values; a store that exports
+    /// How much of the file the runner rewrote, as the report records it. A <see cref="ArtifactKind.Screenshot"/> and a
+    /// <see cref="ArtifactKind.Video"/> are <see cref="ArtifactRedaction.Incomplete"/>: they show whatever the screen showed. A
+    /// <see cref="ArtifactKind.Download"/> is <see cref="ArtifactRedaction.Incomplete"/> unless the runner ran it as text through the session's secret values; a store that exports
     /// only what the runner vouches for reads this rather than the kind.
     /// </summary>
     public required ArtifactRedaction Redaction { get; init; }

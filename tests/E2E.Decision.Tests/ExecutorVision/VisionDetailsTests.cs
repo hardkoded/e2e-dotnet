@@ -224,7 +224,7 @@ public sealed class VisionDetailsTests
     [Fact]
     public async Task Reuses_a_landed_point_but_relocates_after_a_refusal_or_a_miss()
     {
-        ExecutorPixels FramePixels(bool dot) => new(Frame(dot), "image/png", 800, 600, 1, 0);
+        ExecutorPixels FramePixels(bool dot) => new(Frame(dot), "image/png", 800, 600, 1);
         var look = 0;
         var (model, _) = ScriptedDecision(
             (id, keys, _) =>
@@ -274,7 +274,7 @@ public sealed class VisionDetailsTests
             data[i] = 0;
         }
 
-        var shifted = new ExecutorPixels(PngHelpers.PngOf(width, height, data), "image/png", 800, 600, 1, 0);
+        var shifted = new ExecutorPixels(PngHelpers.PngOf(width, height, data), "image/png", 800, 600, 1);
         fixture.ObserveWith = _ =>
         {
             look++;
@@ -314,11 +314,7 @@ public sealed class VisionDetailsTests
             looks++;
             var rgba = Enumerable.Repeat((byte)255, 800 * 600 * 4).ToArray();
             rgba[looks] = 0;
-            return Look(
-                looks,
-                Buttons,
-                new ExecutorPixels(PngHelpers.PngOf(800, 600, rgba), "image/png", 800, 600, 1, 0)
-            );
+            return Look(looks, Buttons, new ExecutorPixels(PngHelpers.PngOf(800, 600, rgba), "image/png", 800, 600, 1));
         };
         fixture.ObserveWith = observe;
 
