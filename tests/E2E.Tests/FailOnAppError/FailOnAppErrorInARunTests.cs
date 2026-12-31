@@ -44,11 +44,6 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
         },
         new("marked to fail", session => session.Screen.NavigateAsync("/boom")) { ExpectedFailure = "planted bug" },
         new("redacts a secret", session => session.Screen.NavigateAsync("/boom-secret")),
-        new("redacts a key set after the error", async session =>
-        {
-            await session.Screen.NavigateAsync("/boom-late");
-            Environment.SetEnvironmentVariable("OPENAI_API_KEY", LateKey);
-        }),
         new("counts every error", session => session.Screen.NavigateAsync("/boom-many")),
         new("counts an error in afterEach", session => session.Screen.NavigateAsync("/quiet"))
         {
@@ -273,7 +268,7 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
     }
 
     [Fact]
-    public async Task Redacts_a_configured_secret_and_a_provider_key_set_after_the_error_arrived()
+    public async Task Redacts_a_configured_secret()
     {
         var project = RunProject.CreateProject();
         try
@@ -301,15 +296,6 @@ public sealed class FailOnAppErrorInARunTests : IDisposable
                 ErrorOf(outcome, "redacts a secret")?.Message ?? "",
                 StringComparison.Ordinal
             );
-            var late = ErrorOf(outcome, "redacts a key set after the error");
-            Assert.NotNull(late);
-            Assert.Equal("APP_ERROR", late!.Code);
-            Assert.StartsWith(
-                "the app threw an error nothing caught, and failOnAppError is on: \"TypeError: leaked ",
-                late.Message,
-                StringComparison.Ordinal
-            );
-            Assert.DoesNotContain(LateKey, late.Message, StringComparison.Ordinal);
         }
         finally
         {

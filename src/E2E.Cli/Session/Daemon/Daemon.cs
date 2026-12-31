@@ -140,7 +140,7 @@ internal static class SessionDaemon
             }
 
             _stream = new FileStream(logPath, options);
-            Output = new SessionOutput(WriteLog, ledger, "e2e session");
+            Output = new SessionOutput(WriteLog, ledger);
             _stdout = Console.Out;
             _stderr = Console.Error;
             Console.SetOut(new SessionOutputWriter(Output, OutputStream.Stdout));

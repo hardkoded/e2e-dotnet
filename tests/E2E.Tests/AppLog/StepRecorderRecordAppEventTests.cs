@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Internal;
 using E2E.Tests.StepRecorderKit;
 
 namespace E2E.Tests.AppLog;
@@ -289,112 +288,6 @@ public sealed class StepRecorderRecordAppEventTests
     }
 
     [Fact]
-    public async Task Masks_a_secret_registered_after_a_network_event_in_both_the_app_log_and_the_recorded_step_event_its_cut_head_too()
-    {
-        var (steps, register) = LedgerRecorder();
-        await steps.RunAsync(StepKind.App, "app.open", "/", () =>
-        {
-            steps.RecordAppEvent(
-                Net(
-                    new AppNetworkEvent(
-                        "GET",
-                        "https://app.test/api/late-token-1234",
-                        500,
-                        ResponseBody: "{\"token\":\"late-token-1234\"} " + new string('a', 984) + "late-token-1234"
-                    )
-                )
-            );
-            return Task.CompletedTask;
-        });
-        register("late", "late-token-1234");
-
-        var stepEvent = steps.All()[0].Events[0];
-        Assert.Equal("GET https://app.test/api/<secret:late> 500", steps.AppLog()[0].Text);
-        Assert.Equal("GET https://app.test/api/<secret:late> 500", stepEvent.Detail);
-        Assert.Equal("https://app.test/api/<secret:late>", stepEvent.Network!.Url);
-        Assert.StartsWith("{\"token\":\"<secret:late>\"}", stepEvent.Network.ResponseBody, StringComparison.Ordinal);
-        Assert.EndsWith("<secret:late>…", stepEvent.Network.ResponseBody, StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            "late-token",
-            System.Text.Json.JsonSerializer.Serialize(steps.All(), Unescaped),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public async Task Masks_the_cut_head_of_a_later_secret_whatever_length_the_cut_field_has_now()
-    {
-        var (steps, register) = LedgerRecorder();
-        await steps.RunAsync(StepKind.App, "app.open", "/", () =>
-        {
-            steps.RecordAppEvent(
-                Net(
-                    new AppNetworkEvent(
-                        "GET",
-                        "https://app.test/a",
-                        500,
-                        ResponseBody: new string('a', 1011) + "late-token-😀1234 tail"
-                    )
-                )
-            );
-            steps.RecordAppEvent(
-                Net(
-                    new AppNetworkEvent(
-                        "GET",
-                        "https://app.test/b",
-                        500,
-                        ResponseBody: "first-secret-value-xyz " + new string('b', 989) + "second-token-5678"
-                    )
-                )
-            );
-            steps.RecordAppEvent(
-                Net(
-                    new AppNetworkEvent(
-                        "GET",
-                        "https://app.test/c",
-                        500,
-                        ResponseBody: new string('c', 999) + "😀s12345678901234567890123456789"
-                    )
-                )
-            );
-            return Task.CompletedTask;
-        });
-        register("late", "late-token-😀1234");
-        register("first", "first-secret-value-xyz");
-        Assert.StartsWith("<secret:first> ", steps.All()[0].Events[1].Network!.ResponseBody, StringComparison.Ordinal);
-        register("second", "second-token-5678");
-        register("long-late-name", "s12345678901234567890123456789");
-
-        var bodies = steps.All()[0].Events.Select(item => item.Network!.ResponseBody!).ToArray();
-        Assert.EndsWith("<secret:late>…", bodies[0], StringComparison.Ordinal);
-        Assert.EndsWith("<secret:second>…", bodies[1], StringComparison.Ordinal);
-        Assert.Equal(new string('c', 999) + "<secret:long-late-name>…", bodies[2]);
-        Assert.DoesNotMatch(
-            "late-tok|second-tok|s1234567",
-            System.Text.Json.JsonSerializer.Serialize(steps.All(), Unescaped)
-        );
-    }
-
-    [Fact]
-    public async Task Masks_the_path_of_a_URL_whose_whole_value_query_included_is_registered_after_the_request()
-    {
-        var (steps, register, redact) = Ledger();
-        var session = SessionRoute.Open(redact: redact, traced: true);
-        session.Route.Route((appEvent, at) => steps.RecordAppEvent(appEvent, at));
-        await steps.RunAsync(StepKind.App, "app.open", "/", () =>
-        {
-            session.Emit(new EngineEvent.Network("POST", "https://hooks.example.com/private/abc123def?sig=xyz", 500));
-            return Task.CompletedTask;
-        });
-        register("hook", "https://hooks.example.com/private/abc123def?sig=xyz");
-
-        var stepEvent = steps.All()[0].Events[0];
-        Assert.Equal("<secret:hook>", stepEvent.Network!.Url);
-        Assert.Equal("POST <secret:hook> 500", stepEvent.Detail);
-        Assert.Equal(["POST <secret:hook> 500"], steps.AppLog().Select(entry => entry.Text));
-    }
-
-    [Fact]
     public async Task Caps_per_step_network_events_while_allowing_errors_to_evict_2xx_entries_and_enforces_the_error_body_budget()
     {
         var steps = new StepRecorder("attempt");
@@ -505,28 +398,5 @@ public sealed class StepRecorderRecordAppEventTests
         Assert.All(steps.All()[2].Events, item => Assert.Equal(StepEventKind.Engine, item.Kind));
     }
 
-    private static readonly System.Text.Json.JsonSerializerOptions Unescaped = new()
-    {
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     private static AppEvent Net(AppNetworkEvent network) => new AppEvent.Network(network);
-
-    // Upstream's `new SecretLedger()`: a recorder redacting with the values registered so far.
-    private static (StepRecorder Steps, Action<string, string> Register, Func<string, string> Redact) Ledger()
-    {
-        var secrets = new List<(string Name, string Value)>();
-        Func<string, string> redact = text => Redactor.For(secrets).Redact(text);
-        var steps = new StepRecorder(
-            "attempt",
-            new StepRecorderOptions { Redact = redact, RedactCut = text => Redactor.For(secrets).RedactCut(text) }
-        );
-        return (steps, (name, value) => secrets.Add((name, value)), redact);
-    }
-
-    private static (StepRecorder Steps, Action<string, string> Register) LedgerRecorder()
-    {
-        var (steps, register, _) = Ledger();
-        return (steps, register);
-    }
 }

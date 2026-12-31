@@ -11,7 +11,6 @@ namespace E2E.Tests.FailOnAppError;
 internal static class FailOnAppErrorKit
 {
     public const string SecretToken = "tok-secret-4242";
-    public const string LateKey = "sk-late-provider-key-0123456789";
     public const string Hint =
         ". Read them with app.errors of the context that threw them, or set failOnAppError: false on a test that expects them";
 
@@ -25,7 +24,6 @@ internal static class FailOnAppErrorKit
         private readonly Dictionary<string, string> _errorsByPath = new(StringComparer.Ordinal)
         {
             ["/boom-secret"] = $"leaked {SecretToken}",
-            ["/boom-late"] = $"leaked {LateKey}",
         };
 
         public ThrowingEngine(bool errors = true, IReadOnlyList<SemanticNode>? scene = null, bool counter = false)

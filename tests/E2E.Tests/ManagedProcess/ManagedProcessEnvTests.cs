@@ -100,7 +100,7 @@ public sealed class ManagedProcessEnvTests : IDisposable
     [Fact]
     public void Partial_Matches_and_replaces_names_case_insensitively_on_Windows()
     {
-        var (env, _) = ManagedProcessUnderTest.ChildEnv(
+        var env = ManagedProcessUnderTest.ChildEnv(
             new CommandConfig
             {
                 Executable = "x",

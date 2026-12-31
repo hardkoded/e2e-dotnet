@@ -15027,7 +15027,7 @@ internal static partial class WebErrors
         if (action is LocatorAction.Fill fill && sensitive && fill.Value.Length > 0)
         {
             // The message can quote the value in any spelling or cut short.
-            text = Redactor.ForValue(fill.Value).RedactFragments(text);
+            text = Redactor.ForValue(fill.Value).Redact(text);
         }
 
         var cause = sensitive ? null : rawCause;

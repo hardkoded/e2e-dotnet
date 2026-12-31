@@ -79,23 +79,15 @@ internal static partial class Capture
     /// <summary>
     /// <c>app.screenshot()</c>: the PNG of the window's viewport, or the whole page the region asks for, with its masks painted over; the
     /// session names and writes the file. Refused with <c>POLICY_DENIED</c> when the capture is
-    /// withheld, when <paramref name="refused"/> says why the window is not one to capture, or when the window loaded another document while
-    /// the capture waited its turn: the pixels are of the document <paramref name="refused"/> approved, or none are kept. Upstream's
+    /// withheld, or when the window loaded another document while the capture waited its turn. Upstream's
     /// <c>screenshotBytes</c>.
     /// </summary>
     public static async Task<byte[]> ScreenshotBytesAsync(
         DevTools devtools,
         AppWindow window,
-        Func<string?> refused,
         EngineScreenshotOptions? region = null
     )
     {
-        var before = refused();
-        if (before is not null)
-        {
-            throw new ConfigurationException("POLICY_DENIED", before);
-        }
-
         var generation = window.Page.Generation;
         var capture = await MaskedCaptureAsync(
                 devtools,
@@ -116,12 +108,6 @@ internal static partial class Capture
                 "POLICY_DENIED",
                 "the window loaded another document while the screenshot was taken, so the screenshot is withheld"
             );
-        }
-
-        var after = refused();
-        if (after is not null)
-        {
-            throw new ConfigurationException("POLICY_DENIED", after);
         }
 
         return capture.Shot!.Image;

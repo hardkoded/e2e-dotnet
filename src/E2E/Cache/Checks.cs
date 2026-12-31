@@ -601,8 +601,7 @@ internal static partial class Checks
         IReadOnlyList<ReplayCheck> checks,
         IReadOnlyDictionary<string, RowTap> taps,
         string? path,
-        IReadOnlyList<SemanticNode> after,
-        Func<SemanticNode, SemanticNode>? redactRow = null
+        IReadOnlyList<SemanticNode> after
     )
     {
         var bound = new List<ReplayCheck>(checks.Count);
@@ -617,7 +616,7 @@ internal static partial class Checks
                 && check.WithinLabel is not null
             )
             {
-                var row = redactRow is null ? tap.Row : redactRow(tap.Row);
+                var row = tap.Row;
                 var next = after.FirstOrDefault(node => node.TestId == withinTestId && node.States?.Hidden != true);
                 var result = Candidates(check, after)?.FirstOrDefault();
                 if (next is not null && result is not null && Candidates(check, [row]) is null)

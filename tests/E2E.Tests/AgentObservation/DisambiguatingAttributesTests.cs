@@ -162,6 +162,35 @@ public sealed class DisambiguatingAttributesTests
         Assert.DoesNotContain("tok-", line, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Redacts_a_multi_line_secret_shown_with_its_whitespace_collapsed_and_drops_a_selection_inside_a_field_that_holds_one()
+    {
+        var redactor = Redactor.For([
+            Secret.Create("phrase", "correct horse battery"),
+            Secret.Create("token", "token-Kq7ZrT2mWx"),
+        ]);
+        var tree = new SemanticNode(
+            new NodeRef("n1", ""),
+            Children:
+            [
+                new SemanticNode(new NodeRef("n2", ""), Role: "heading", Name: "say correct  horse   battery now"),
+                Field("n3", name: "Token", value: "token-Kq7ZrT2mWx", selection: "ZrT2"),
+                Field("n4", name: "Rich", text: "key token-Kq7ZrT2mWx", selection: "ZrT2"),
+                Field("n5", name: "Note", value: "release approved", selection: "approved"),
+            ]
+        );
+
+        var prepared = global::E2E.AgentObservation.PrepareObservation(
+            new Observation { Route = "/", Roots = [tree] }.ToSession(),
+            new PrepareObservationOptions { Redactor = redactor, MaxBytes = 4_096 }
+        );
+
+        Assert.Equal("say <secret:phrase> now", prepared.Nodes["n2"].Name);
+        Assert.Equal("<secret:token>", prepared.Nodes["n3"].Value);
+        Assert.Equal("approved", prepared.Nodes["n5"].Selection);
+        Assert.DoesNotContain("ZrT2", prepared.Text, StringComparison.Ordinal);
+    }
+
     private static SemanticNode Field(
         string refId,
         string? name = null,
@@ -207,74 +236,5 @@ public sealed class DisambiguatingAttributesTests
         var lines = Lines([Field("n2", value: "x", selection: "a\"b\\c\u001f😀\ud83d", focused: true)]);
 
         Assert.Equal(" #n2 textbox value=\"x\" selection=\"a\\\"b\\\\c\\u001f😀\\ud83d\" [focused]", lines[1]);
-    }
-
-    [Fact]
-    public void Withholds_the_selection_of_a_plain_field_that_holds_a_registered_secret_everywhere_the_tree_goes()
-    {
-        const string secret = "plain-secret-Kq7ZrT2mWx9pLd4sNv8bHc3jFg6yQa1eUo5iRk0tYw2zXn7u";
-        var fragment = secret[5..45];
-        var redactor = Redactor.For([Secret.Create("member", secret)]);
-
-        var lines = Lines(
-            [
-                Field("n2", name: "Token", value: secret, selection: fragment, focused: true),
-                Field("n3", name: "Note", value: "release approved", selection: "approved"),
-                Field("n4", name: "Rich", text: $"key {secret}", selection: fragment),
-            ],
-            redactor: redactor
-        );
-
-        Assert.Equal(
-            [
-                " #n2 textbox \"Token\" value=\"<secret:member>\" [focused]",
-                " #n3 textbox \"Note\" value=\"release approved\" selection=\"approved\"",
-                " #n4 textbox \"Rich\" text=\"key <secret:member>\"",
-            ],
-            lines.Skip(1)
-        );
-        Assert.DoesNotContain(lines, line => line.Contains(fragment, StringComparison.Ordinal));
-        Assert.DoesNotContain(
-            fragment,
-            System.Text.Json.JsonSerializer.Serialize(
-                Tree(
-                    [
-                        Field("n2", name: "Token", value: secret, selection: fragment, focused: true),
-                        Field("n3", name: "Note", value: "release approved", selection: "approved"),
-                        Field("n4", name: "Rich", text: $"key {secret}", selection: fragment),
-                    ],
-                    redactor: redactor
-                )
-            ),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public void Withholds_the_selection_of_a_field_cut_at_its_limit_that_may_hold_a_secret_the_cut_hides()
-    {
-        const string secret = "plain-secret-Kq7ZrT2mWx9pLd4sNv8bHc3jFg6yQa1eUo5iRk0tYw2zXn7u";
-        var filler = string.Concat(Enumerable.Repeat("lorem ipsum. ", 50));
-        string Cut(string tail) => filler[..(ObservationLimits.Text - tail.Length)] + tail;
-        var redactor = Redactor.For([Secret.Create("member", secret)]);
-
-        var text = string.Join(
-            '\n',
-            Lines(
-                [
-                    Field("n2", value: Cut(secret[..30]), selection: secret[5..25]),
-                    Field("n3", value: Cut(""), selection: secret[5..45]),
-                    Field("n4", value: Cut(""), selection: "ipsum"),
-                ],
-                redactor: redactor
-            )
-        );
-
-        // The value ends in the start of the secret, cut short there.
-        Assert.DoesNotContain("selection=\"" + secret[5..25], text, StringComparison.Ordinal);
-        Assert.Equal(1, text.Split("selection=").Length - 1);
-        // Nothing shown holds a secret, but the selection is not in what is shown: it came from the cut-off rest.
-        Assert.Contains("selection=\"ipsum\"", text, StringComparison.Ordinal);
-        Assert.DoesNotContain(secret[13..25], text, StringComparison.Ordinal);
     }
 }

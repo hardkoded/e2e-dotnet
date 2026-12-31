@@ -41,7 +41,7 @@ internal static class McpCommand
         var stdin = Console.OpenStandardInput();
         var stderr = Console.Error;
         var ledger = new SecretLedger();
-        var output = new SessionOutput(text => stderr.Write(text), ledger, "e2e mcp");
+        var output = new SessionOutput(text => stderr.Write(text), ledger);
         Console.SetOut(new SessionOutputWriter(output, OutputStream.Stdout));
         Console.SetError(new SessionOutputWriter(output, OutputStream.Stderr));
 

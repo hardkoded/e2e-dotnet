@@ -165,32 +165,6 @@ public sealed class PrepareObservationTests
     }
 
     [Fact]
-    public void Redacts_an_earlier_capture_again_with_a_secret_resolved_since_keeping_which_nodes_are_leaves()
-    {
-        var tree = new SemanticNode(
-            new NodeRef("n1", ""),
-            Role: "list",
-            Children:
-            [
-                new SemanticNode(
-                    new NodeRef("n2", ""),
-                    Role: "listitem",
-                    Name: "tok_9f8e7d6c5b4a3210",
-                    Children: [new SemanticNode(new NodeRef("n3", ""), Text: "tok_9f8e7d6c5b4a3210")]
-                ),
-            ]
-        );
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] });
-        var after = Redactor.For([Secret.Create("token", "tok_9f8e7d6c5b4a3210")]);
-        var again = global::E2E.AgentObservation.RedactNodesAgain(prepared.Nodes, after);
-        Assert.DoesNotContain("tok_9f8e7d6c5b4a3210", Json(again.Values), StringComparison.Ordinal);
-        Assert.Equal("<secret:token>", again["n2"].Name);
-        Assert.Equal("<secret:token>", again["n2"].Children!.Single().Text);
-        Assert.Same(again["n3"], again["n2"].Children!.Single());
-        Assert.Empty(again["n3"].Children ?? []);
-    }
-
-    [Fact]
     public void Tells_the_model_how_many_regions_the_engine_masked_in_the_pixels_it_passes_on()
     {
         var semantic = Prepare(
@@ -396,29 +370,6 @@ public sealed class PrepareObservationTests
         Assert.StartsWith("/reset?token=", located.Path, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Collapses_a_field_whose_collapsed_form_shows_a_secret_its_written_form_hides_so_no_later_reader_brings_it_back()
-    {
-        var tree = new SemanticNode(
-            new NodeRef("n1", ""),
-            Children:
-            [
-                new SemanticNode(
-                    new NodeRef("n2", ""),
-                    Role: "heading",
-                    Name: "say correct\n\n  horse battery   staple now",
-                    TestId: "correct\t\thorse battery staple"
-                ),
-            ]
-        );
-        var redactor = Redactor.For([Secret.Create("phrase", "correct horse battery staple")]);
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor);
-        Assert.Equal("say <secret:phrase> now", prepared.Nodes["n2"].Name);
-        Assert.Equal("<secret:phrase>", prepared.Nodes["n2"].TestId);
-        // The prepared nodes hold the redacted text, as upstream's prepared.nodes.values() do.
-        Assert.DoesNotContain("horse", Json(prepared.Nodes.Values), StringComparison.Ordinal);
-    }
-
     // upstream's toEqual(tree.children[..]) of a node nothing redacted: every field the node carries reads as it was.
     private static void AssertUntouched(SemanticNode expected, SemanticNode actual)
     {
@@ -442,77 +393,6 @@ public sealed class PrepareObservationTests
         Assert.Equal(wanted?.Readonly, states?.Readonly);
         Assert.Equal(expected.Selector, actual.Selector);
         Assert.Equal(expected.FramePath, actual.FramePath);
-    }
-
-    [Fact]
-    public void Redacts_the_leading_part_of_a_secret_a_field_cut_at_its_limit_ends_with_and_leaves_a_cut_plain_value_and_a_whole_field_alone()
-    {
-        const string Token = "cut-secret-Kq7ZrT2mWx9pLd4sNv8bHc3jFg6yQa1eUo5iRk0tYw2zXn7uM";
-        var redactor = Redactor.For([Secret.Create("apiKey", Token)]);
-        static string CutText(string tail) => new string('0', ObservationLimits.Text - tail.Length) + tail;
-        var kept = Token[..59];
-        var tree = new SemanticNode(
-            new NodeRef("n1", ""),
-            Children:
-            [
-                new SemanticNode(new NodeRef("n2", ""), Role: "paragraph", Text: CutText(kept)),
-                new SemanticNode(
-                    new NodeRef("n3", ""),
-                    Role: "button",
-                    Name: new string('0', ObservationLimits.Name - 40) + Token[..40]
-                ),
-                new SemanticNode(
-                    new NodeRef("n4", ""),
-                    Role: "textbox",
-                    Value: CutText(Token[..20]),
-                    Selection: CutText(Token[..12])
-                ),
-                new SemanticNode(new NodeRef("n5", ""), Role: "paragraph", Text: CutText("plain-control-plain")),
-                new SemanticNode(new NodeRef("n6", ""), Role: "paragraph", Text: "whole " + Token[..20]),
-                new SemanticNode(new NodeRef("n7", ""), Role: "textbox", Value: "0" + CutText(Token[..20])),
-            ]
-        );
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor, 16_384);
-        var text = prepared.Text;
-        var projected = global::E2E.AgentObservation.ProjectTree(prepared.Tree, redactor, null).Single().Children;
-
-        var cutLines = text.Split('\n')
-            .Where(line =>
-                line.StartsWith(" #n2 ", StringComparison.Ordinal)
-                || line.StartsWith(" #n3 ", StringComparison.Ordinal)
-                || line.StartsWith(" #n4 ", StringComparison.Ordinal)
-            )
-            .ToList();
-        Assert.Equal(3, cutLines.Count);
-        foreach (var line in cutLines)
-        {
-            Assert.DoesNotContain(Token[..12], line, StringComparison.Ordinal);
-        }
-
-        // The textbox's value holds the secret, so its selection is withheld rather than redacted.
-        Assert.Equal(
-            3,
-            System.Text.RegularExpressions.Regex.Matches(string.Join('\n', cutLines), "<secret:apiKey>").Count
-        );
-        Assert.Null(prepared.Nodes["n4"].Selection);
-        Assert.Null(projected[2].Selection);
-        Assert.Equal(
-            new string('0', ObservationLimits.Text - kept.Length) + "<secret:apiKey>",
-            prepared.Nodes["n2"].Text
-        );
-        Assert.DoesNotContain(
-            Token[..12],
-            Json(new[] { "n2", "n3", "n4" }.Select(id => prepared.Nodes[id])),
-            StringComparison.Ordinal
-        );
-        Assert.DoesNotContain(Token[..12], Json(projected.Take(3)), StringComparison.Ordinal);
-        Assert.Same(prepared.Tree[0].Children![0], prepared.Nodes["n2"]);
-        Assert.Equal(CutText("plain-control-plain"), prepared.Nodes["n5"].Text);
-        // A field under its limit was not cut, so a fragment inside it is only app text.
-        Assert.Equal("whole " + Token[..20], prepared.Nodes["n6"].Text);
-        AssertUntouched(tree.Children![4], prepared.Nodes["n6"]);
-        // A value longer than the limit is a native control's, which no engine cuts.
-        AssertUntouched(tree.Children[5], prepared.Nodes["n7"]);
     }
 
     /// <summary>
@@ -582,12 +462,6 @@ public sealed class PrepareObservationTests
         Assert.Equal("[data-testid=\"<secret:probe>\"]", prepared.Nodes["n2"].Selector);
         Assert.Equal("<secret:probe>", prepared.Nodes["n3"].Role);
         AssertUntouched(tree.Children![3], prepared.Nodes["n6"]);
-        var again = global::E2E.AgentObservation.RedactNodesAgain(
-            new Dictionary<string, SemanticNode> { ["n5"] = tree.Children![2].Children![0], ["n2"] = tree.Children[0] },
-            redactor
-        );
-        Assert.Equal(["iframe[name=\"<secret:probe>\"]"], again["n5"].FramePath);
-        Assert.Equal("[data-testid=\"<secret:probe>\"]", again["n2"].Selector);
         Assert.Equal(
             new Dictionary<string, string>
             {

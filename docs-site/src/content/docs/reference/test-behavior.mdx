@@ -7,7 +7,7 @@ Details moved out of the agent skill. [Assertions](/features/assertions/) and [D
 
 ## Downloads
 
-Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`; only a scan with an app secret labels a download `complete`, and a provider-key-only scan covers files up to 16 MiB and stays `incomplete`. `WebContext.WaitForDownloadAsync` returns one file; `WebContext.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact.
+Text downloads of up to 16 MiB are redacted only when they are UTF-8; other files stay as served and `incomplete`; only a scan with an app secret labels a download `complete`, and a provider-key-only scan stays `incomplete`. `WebContext.WaitForDownloadAsync` returns one file; `WebContext.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact.
 
 ## Locators, waits, and callbacks
 
@@ -685,8 +685,8 @@ another machine fails with `ENGINE_FAILURE`. The copy of a text download
 (`.css`, `.csv`, `.htm`, `.html`, `.ics`, `.js`, `.json`, `.jsonl`, `.log`,
 `.md`, `.ndjson`, `.rtf`, `.svg`, `.tsv`, `.txt`, `.vcf`, `.xml`, `.yaml`, or
 `.yml`) is rewritten in place when the session holds a secret value
-(every form of it becomes `<secret:name>`); a binary file, a file that is not
-UTF-8 or contains NUL bytes, or a session with no secret leaves it as served and
-`incomplete`. A scan with an app secret (its own, or one from a session beside it) labels the download `complete`; with provider keys alone (a key that reaches the app through `inheritEnv`) it rewrites a key whole, scans files up to 16 MiB only, and keeps `incomplete`. `WaitForDownloadsAsync(trigger, count, timeout?)` calls the
+(the whole value, as written, JSON-escaped, or URL-encoded, becomes `<secret:name>`);
+a binary file, a file that is not UTF-8 or is over 16 MiB, or a session with no secret leaves it as served and
+`incomplete`. A scan with an app secret (its own, or one from a session beside it) labels the download `complete`; with provider keys alone (a key that reaches the app through `inheritEnv`) it rewrites a key whole and keeps `incomplete`. `WaitForDownloadsAsync(trigger, count, timeout?)` calls the
 trigger once and returns `count` files in start order, each its own artifact; a
 `count` below one is `INVALID_ARGUMENT`.

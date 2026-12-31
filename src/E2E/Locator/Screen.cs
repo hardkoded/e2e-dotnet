@@ -1744,11 +1744,13 @@ public sealed class Locator
             );
     }
 
-    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: <c>GetAttributeAsync("tabIndex")</c> reads <c>tabindex</c>. A name the document keeps in mixed case, such as an SVG <c>viewBox</c>, has to be written that way. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
+    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: <c>GetAttributeAsync("tabIndex")</c> reads <c>tabindex</c>. A name the document keeps in mixed case, such as an SVG <c>viewBox</c>, has to be written that way. Reading <c>value</c> fails with <c>POLICY_DENIED</c> on a secure field.</summary>
     public async Task<string?> GetAttributeAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var node = await ResolveReadableAsync(cancellationToken).ConfigureAwait(false);
+        var node = LocatorEngine.ReadsFieldValue(name)
+            ? await ResolveReadableAsync(cancellationToken).ConfigureAwait(false)
+            : await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
         return LocatorEngine.AttributeOf(node, name);
     }
 
@@ -2193,7 +2195,7 @@ public sealed class Locator
     internal Task PerformUntilAsync(LocatorAction action, Deadline deadline, CancellationToken token) =>
         _screen.Engine.PerformUntilAsync(Query, action, deadline, token);
 
-    /// <summary>A secure field's text, value, and attributes are withheld, so reading them is denied rather than read as empty.</summary>
+    /// <summary>A secure field's text and value are withheld, so reading them is denied rather than read as empty.</summary>
     internal void DenySecureRead(IReadOnlyList<SemanticNode> nodes) =>
         LocatorEngine.DenySecureRead(nodes, Query.Describe());
 

@@ -32,7 +32,7 @@ internal sealed class ScriptedAgent(IStepExecutor executor, string logFile)
                     .Split('\n')
                     .SkipLast(1)
                     .Where(line => line.Length > 0)
-                    .Select(line => JsonNode.Parse(line)!.AsObject()),
+                    .Select(line => JsonNode.Parse(line, documentOptions: new() { MaxDepth = 512 })!.AsObject()),
             ];
         }
         catch (IOException)

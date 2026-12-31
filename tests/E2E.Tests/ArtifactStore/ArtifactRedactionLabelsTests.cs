@@ -18,14 +18,12 @@ public sealed class ArtifactRedactionLabelsTests : ArtifactStoreHarness
     )
     {
         var store = Capturing();
-        var ledger = Redactor.For(new (string Name, string Value)[] { ("api-key", "missing-download-secret-9921") });
         var artifacts = ArtifactPaths.CreateAttemptArtifacts(
             new AttemptArtifactsOptions
             {
                 ArtifactsRoot = Root(),
                 Segments = ["web", "test-1", "attempt-0"],
                 AttemptId = "att-1",
-                Ledger = () => ledger,
                 Store = withStore ? store : null,
             }
         );

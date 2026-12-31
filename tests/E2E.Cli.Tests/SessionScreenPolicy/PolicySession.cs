@@ -19,10 +19,9 @@ internal sealed class PolicySession : IAsyncDisposable
     private readonly SessionHost _host;
     private string _id = "";
 
-    private PolicySession(FakeEngine engine, bool fileApp)
+    private PolicySession(FakeEngine engine)
     {
-        var url = fileApp ? new Uri(Path.Combine(_dir, "site", "index.html")).AbsoluteUri : "http://127.0.0.1:4599";
-        var config = $$"""{ "targets": [{ "platform": "web", "app": { "url": "{{url}}" } }] }""";
+        var config = """{ "targets": [{ "platform": "web", "app": { "url": "http://127.0.0.1:4599" } }] }""";
         _host = new SessionHost(
             new SessionHostOptions
             {
@@ -34,9 +33,9 @@ internal sealed class PolicySession : IAsyncDisposable
         );
     }
 
-    public static async Task<PolicySession> OpenAsync(FakeEngine engine, bool fileApp)
+    public static async Task<PolicySession> OpenAsync(FakeEngine engine)
     {
-        var session = new PolicySession(engine, fileApp);
+        var session = new PolicySession(engine);
         string text = await session._host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         session._id = text.Split("Session ")[1].Split(' ')[0];
         return session;

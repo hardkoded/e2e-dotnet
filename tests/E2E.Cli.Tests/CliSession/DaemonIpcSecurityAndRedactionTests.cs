@@ -337,26 +337,12 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
     }
 
     [Fact]
-    public void Redacts_tool_contracts_numeric_PINs_in_schema_data_custom_schema_extensions_and_preserves_structural_type_tokens()
+    public void Redacts_the_name_signature_and_description_of_a_tool_contract_and_passes_its_developer_written_schema_through()
     {
-        static string Redact(string text) =>
-            text.Replace("hunter2", "<secret:key>", StringComparison.Ordinal)
-                .Replace("424242", "<secret:pin>", StringComparison.Ordinal)
-                .Replace("string", "<secret:str>", StringComparison.Ordinal)
-                .Replace("object", "<secret:obj>", StringComparison.Ordinal);
+        static string Redact(string text) => text.Replace("hunter2", "<secret:key>", StringComparison.Ordinal);
 
         using var schemaDocument = JsonDocument.Parse(
-            """
-            {
-              "type": "object",
-              "properties": {
-                "hunter2": { "type": "string", "description": "the hunter2 value" },
-                "pin": { "type": "number", "minimum": 424242, "maximum": 999999, "default": 424242 },
-                "code": { "type": "number", "const": 424242 }
-              },
-              "required": ["hunter2", "code"]
-            }
-            """
+            """{"type":"object","properties":{"hunter2":{"type":"string"},"pin":{"type":"number"}},"required":["hunter2"]}"""
         );
         var tool = new CatalogTool
         {
@@ -364,29 +350,14 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
             InputSchema = schemaDocument.RootElement.Clone(),
         };
         var contract = Tools.ToolContract("unlock_hunter2", tool, true, true, Redact);
-        Assert.Equal("unlock_<secret:key>", contract.Name);
-        Assert.Equal("unlock_<secret:key> {<secret:key>, pin?, code}", contract.Signature);
-        Assert.Equal(
-            "string",
-            contract.InputSchema.GetProperty("properties").GetProperty("<secret:key>").GetProperty("type").GetString()
-        );
-        var pin = contract.InputSchema.GetProperty("properties").GetProperty("pin");
-        Assert.Equal(999999, pin.GetProperty("maximum").GetInt32());
-        Assert.Equal("<secret:pin>", pin.GetProperty("default").GetString());
-        Assert.False(pin.TryGetProperty("minimum", out _));
-        Assert.Equal(
-            "<secret:pin>",
-            contract.InputSchema.GetProperty("properties").GetProperty("code").GetProperty("const").GetString()
-        );
-        var serialized = JsonSerializer.Serialize(contract);
-        Assert.DoesNotContain("hunter2", serialized, StringComparison.Ordinal);
-        Assert.DoesNotContain("424242", serialized, StringComparison.Ordinal);
 
-        var schemaNode = JsonNode.Parse("""{"type":"object","x-hunter2":"val","example":{"hunter2":"ex"}}""");
-        var redactedSchema = Assert.IsType<JsonObject>(Tools.RedactSchema(schemaNode, Redact));
-        Assert.Equal("object", redactedSchema["type"]!.GetValue<string>());
-        Assert.Equal("val", redactedSchema["x-<secret:key>"]!.GetValue<string>());
-        Assert.Equal("ex", redactedSchema["example"]!["<secret:key>"]!.GetValue<string>());
+        Assert.Equal("unlock_<secret:key>", contract.Name);
+        Assert.Equal("unlock_<secret:key> {<secret:key>, pin?}", contract.Signature);
+        Assert.Equal("Looks up <secret:key>.", contract.Description);
+        Assert.True(
+            JsonElement.DeepEquals(schemaDocument.RootElement, contract.InputSchema),
+            contract.InputSchema.GetRawText()
+        );
     }
 
     private sealed class NumericActionsHost(SessionHostOptions options) : SessionHost(options)
@@ -445,24 +416,6 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
         var images = redacted.Content.OfType<ImageContentBlock>().ToList();
         Assert.Equal(["image/png", "image/svg+xml", "image/avif"], images.Select(image => image.MimeType));
         Assert.Equal(["abc", "def", "ghi"], images.Select(image => Encoding.UTF8.GetString(image.Data.Span)));
-    }
-
-    [Fact]
-    public async Task Masks_a_split_secret_across_a_duringCall_flushCut_boundary()
-    {
-        const string secret = "split-secret-token-99";
-        var ledger = new E2E.Internal.SecretLedger();
-        ledger.Add([Secret.Create("tok", secret)]);
-        var chunks = new List<string>();
-        var output = new E2E.Cli.Session.SessionOutput(text => chunks.Add(text), ledger);
-        await output.DuringCallAsync(() =>
-        {
-            output.Write(E2E.Cli.Session.OutputStream.Stdout, secret[..10]);
-            return Task.FromResult(0);
-        });
-        output.Write(E2E.Cli.Session.OutputStream.Stdout, secret[10..]);
-        output.End();
-        Assert.DoesNotContain(secret, string.Join("", chunks), StringComparison.Ordinal);
     }
 
     [Fact]

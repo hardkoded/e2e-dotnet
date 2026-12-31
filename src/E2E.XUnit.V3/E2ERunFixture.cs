@@ -127,7 +127,8 @@ public class E2ERunFixture : IAsyncLifetime
                 discovered,
                 excluded,
                 config.ProjectRoot,
-                selection
+                selection,
+                config.AllSecrets
             );
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -141,6 +141,8 @@ public IReadOnlyList<string> Tags { get; init; }
 ```
 
 
+Declared tags with registered secrets masked.
+
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Reports_CollectedTestInfo_Target_"></a>

@@ -163,41 +163,6 @@ public sealed class VideoTests : IDisposable
         return frames;
     }
 
-    /// <summary>An app with one window of its own and one that shows a file outside the app, the second listed as a screen.</summary>
-    private async Task<(PublicApp App, WindowScreen Outside)> OutsideWindowAsync()
-    {
-        var outside = Path.Combine(TempFolder(), "outside.html");
-        await File.WriteAllTextAsync(
-            outside,
-            "<title>Outside</title><body style=\"margin:0;background:rgb(0,0,255)\">"
-        );
-        var context = await PublicApp.LaunchAsync(
-            $$"""
-            app.whenReady().then(async () => {
-              await new BrowserWindow({ show: {{s_shown}}, width: 300, height: 200 }).loadURL({{Page(
-                "One",
-                "rgb(255,0,0)"
-            )}});
-              await new BrowserWindow({ show: {{s_shown}}, width: 300, height: 200 }).loadFile({{PublicApp.Literal(
-                outside
-            )}});
-            });
-            """
-        );
-        try
-        {
-            await context.App.OpenAsync();
-            await LaunchTestHelpers.PollAsync(async () => (await context.Context.ScreensAsync()).Count, 2);
-            var screens = await context.Context.ScreensAsync();
-            return (context, screens[1]);
-        }
-        catch
-        {
-            await context.DisposeAsync();
-            throw;
-        }
-    }
-
     private static void Fire(Task task) => _ = task.ContinueWith(failed => failed.Exception, TaskScheduler.Default);
 
     private static async Task AssertNothingShownAsync(PublicApp context)
@@ -310,27 +275,6 @@ public sealed class VideoTests : IDisposable
         Assert.False(File.Exists(RecordedOutput(stuck.PathFile)));
     }
 
-    [FactSkipOnWindows]
-    [UnsupportedOSPlatform("windows")]
-    public async Task Fails_a_recording_and_keeps_no_file_when_only_a_window_outside_the_app_was_shown()
-    {
-        var idle = Encoder("exec cat > /dev/null");
-        StubEnvironment("E2E_FFMPEG_PATH", idle.Script);
-
-        var (app, outsideScreen) = await OutsideWindowAsync();
-        await using var context = app;
-
-        await outsideScreen.ActivateAsync();
-        await context.Screen.StartRecordingAsync();
-        await LaunchTestHelpers.PollAsync(
-            () => Task.FromResult(File.Exists(idle.PathFile) && File.Exists(File.ReadAllText(idle.PathFile))),
-            true
-        );
-
-        await AssertNothingShownAsync(context);
-        Assert.False(File.Exists(RecordedOutput(idle.PathFile)));
-    }
-
     [Fact]
     public async Task Ends_a_recording_with_no_video_when_the_windows_page_never_yields()
     {
@@ -393,34 +337,5 @@ public sealed class VideoTests : IDisposable
         Assert.Equal("busy", await File.ReadAllTextAsync(marker));
         Assert.EndsWith(".webm", file, StringComparison.Ordinal);
         Assert.NotEmpty(await FrameColoursAsync(await FfmpegAsync(), file));
-    }
-
-    [Fact]
-    public async Task Records_nothing_from_a_window_that_shows_a_file_outside_the_app()
-    {
-        var (app, outsideScreen) = await OutsideWindowAsync();
-        await using var context = app;
-
-        await outsideScreen.ActivateAsync();
-        await context.Screen.StartRecordingAsync();
-        await RecordAsync(300);
-
-        await AssertNothingShownAsync(context);
-
-        await context.Screen.ActivateAsync();
-        await context.Screen.StartRecordingAsync();
-        await RecordAsync(300);
-        await outsideScreen.ActivateAsync();
-        await RecordAsync(300);
-        var file = FileOf(await context.Screen.StopRecordingAsync());
-        var frames = await FrameColoursAsync(await FfmpegAsync(), file);
-
-        Assert.NotEmpty(frames);
-
-        foreach (var frame in frames)
-        {
-            Assert.True(frame.Red > 180);
-            Assert.True(frame.Blue < 80);
-        }
     }
 }

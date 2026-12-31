@@ -49,7 +49,7 @@ One test a filter may leave out: what names it, never its body (upstream's `Test
 | `Id` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Stable test id (`<file>::<titles>`), the report's `testId`, and the key `Exclude` takes. |
 | `File` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Project-relative POSIX path of the test file. |
 | `TitlePath` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The describe titles, then the test title. |
-| `Tags` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The describe chain's tags, outermost first, then the test's own. |
+| `Tags` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The describe chain's tags, outermost first, then the test's own, with registered secrets masked. |
 | `SetupFile` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Project-relative POSIX path of the setup test file that saves the test's session; null when the test uses none. |
 | `SetupFiles` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Project-relative POSIX paths of the setup test files that save the sessions the test starts contexts from: the one of its session first, then those of its `sessions`. Null when the test uses none. |
 
@@ -126,7 +126,7 @@ public IReadOnlyList<string> Tags { get; init; }
 ```
 
 
-The describe chain's tags, outermost first, then the test's own.
+The describe chain's tags, outermost first, then the test's own, with registered secrets masked.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

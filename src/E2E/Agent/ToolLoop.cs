@@ -1247,9 +1247,15 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IToolL
                         System = redactor.Redact(system),
                         Messages = RedactAssistantText(messages, redactor),
                         // The tools go out with every request, like the instructions, and their descriptions are read through the same redactor.
-                        Tools = ToolDefinitions.MaskToolDescriptions(tools, text =>
-                            ProviderKeys.RedactStepText(context, text)
-                        ),
+                        Tools =
+                        [
+                            .. tools.Select(tool => new ModelTool
+                            {
+                                Name = tool.Name,
+                                Description = ProviderKeys.RedactStepText(context, tool.Description),
+                                Parameters = tool.Parameters,
+                            }),
+                        ],
                         ToolChoice = toolChoice,
                         ProviderOptions = options.ProviderOptions ?? context.ProviderOptions,
                         MarkLatest = true,

@@ -76,7 +76,7 @@ public sealed class ExploreRunEventsTests
         var state = new E2E.ExploreState(
             "Explore",
             new ExploreBudgets(4, TimeSpan.FromMinutes(5)),
-            redactor: E2E.Internal.Redactor.For([Secret.Create("probe", value)])
+            redact: E2E.Internal.Redactor.For([Secret.Create("probe", value)]).Redact
         );
         state.Subscribe(moments.Add);
 

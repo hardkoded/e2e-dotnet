@@ -32,7 +32,7 @@ public sealed record FinishedRun(
     public string OutputDir { get; init; } = "";
 
     /// <summary>
-    /// Replaces every fixed-value secret and credential password in a text, and any run of 8 or more consecutive characters of one. The report is
+    /// Replaces every fixed-value secret and credential password in a text. The report is
     /// redacted already; this is for text a reporter adds from elsewhere. Upstream's <c>redact</c>.
     /// </summary>
     public Func<string, string> Redact { get; init; } = static text => text;

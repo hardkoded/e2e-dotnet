@@ -556,7 +556,7 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Redacts_a_secret_in_a_project_tool_name_and_schema_strings_from_tools_json()
+    public async Task Redacts_a_secret_in_a_project_tool_name_from_tools_json_and_passes_its_schema_as_written()
     {
         var sessionDir = MakeSessionDir();
         var env = BaseEnv(sessionDir);
@@ -567,16 +567,15 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
         {
             var listed = await RunSessionAsync(_project.Directory, env, ["tools", .. config, "--json"]);
             Assert.True(listed.Status == 0, listed.Stderr);
-            Assert.DoesNotContain(ToolSecret, listed.Stdout, StringComparison.Ordinal);
             var tools = ParseJson(listed).GetProperty("tools").EnumerateArray().ToList();
             var lookup = tools.Single(tool => tool.GetProperty("project").GetBoolean());
             Assert.Equal("lookup_<secret:toolKey>", lookup.GetProperty("name").GetString());
             var property = lookup
                 .GetProperty("inputSchema")
                 .GetProperty("properties")
-                .GetProperty("query_<secret:toolKey>");
+                .GetProperty($"query_{ToolSecret}");
             Assert.Equal("string", property.GetProperty("type").GetString());
-            Assert.Equal("the <secret:toolKey> value", property.GetProperty("description").GetString());
+            Assert.Equal($"the {ToolSecret} value", property.GetProperty("description").GetString());
 
             var detail = await RunSessionAsync(
                 _project.Directory,
@@ -584,19 +583,10 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
                 ["tools", $"lookup_{ToolSecret}", .. config, "--json"]
             );
             Assert.True(detail.Status == 0, detail.Stderr);
-            Assert.DoesNotContain(ToolSecret, detail.Stdout, StringComparison.Ordinal);
             var contract = ParseJson(detail).GetProperty("tool");
             Assert.Equal("lookup_<secret:toolKey>", contract.GetProperty("name").GetString());
             var schema = contract.GetProperty("inputSchema");
-            Assert.Equal("query_<secret:toolKey>", schema.GetProperty("required")[0].GetString());
-            Assert.Equal(
-                "the <secret:toolKey> value",
-                schema
-                    .GetProperty("properties")
-                    .GetProperty("query_<secret:toolKey>")
-                    .GetProperty("description")
-                    .GetString()
-            );
+            Assert.Equal($"query_{ToolSecret}", schema.GetProperty("required")[0].GetString());
 
             var called = await RunSessionAsync(
                 _project.Directory,

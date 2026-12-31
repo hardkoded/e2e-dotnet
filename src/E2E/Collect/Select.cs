@@ -280,7 +280,7 @@ internal static class Selector
         {
             throw new ConfigurationException(
                 "NO_TESTS",
-                $"{DescribeNoTests(collection, filters, withSessions)}; {noTestsHint ?? "pass --pass-with-no-tests to allow this"}"
+                $"{DescribeNoTests(collection, config, filters, withSessions)}; {noTestsHint ?? "pass --pass-with-no-tests to allow this"}"
             );
         }
 
@@ -332,14 +332,14 @@ internal static class Selector
     }
 
     /// <summary>Whether a test's declared tags satisfy the filter: any of the filter's tags, or every one under <c>All</c>.</summary>
-    private static bool MatchesTags(IReadOnlyList<string> declared, IReadOnlyList<string>? tags, TagMode tagMode)
+    private static bool MatchesTags(Func<string, bool> has, IReadOnlyList<string>? tags, TagMode tagMode)
     {
         if (tags is null || tags.Count == 0)
         {
             return true;
         }
 
-        return tagMode == TagMode.All ? tags.All(declared.Contains) : tags.Any(declared.Contains);
+        return tagMode == TagMode.All ? tags.All(has) : tags.Any(has);
     }
 
     /// <summary>The text <c>--grep</c> and <c>--grep-invert</c> match: the describe titles and the test title joined by one space. The file is not part of it, nor are tags.</summary>
@@ -372,6 +372,7 @@ internal static class Selector
     /// </summary>
     private static string DescribeNoTests(
         Collection collection,
+        ResolvedConfig config,
         SelectionFilters filters,
         IReadOnlyList<TestTargetPair> pairs
     )
@@ -396,10 +397,28 @@ internal static class Selector
 
         // Told once for the run, against every tag the suite declares, and applied only to the pairs the tag filter itself left out:
         // a test a positional or a `.only` excluded is not a tag mismatch.
-        var declaredTags = pairs.SelectMany(pair => pair.Test.Tags).Distinct(StringComparer.Ordinal).ToList();
+        var redactor = Redactor.For(config.AllSecrets);
+        var declaredTags = pairs
+            .SelectMany(pair => pair.Test.Tags.Where(tag => pair.Test.MatchesOriginalTag?.Invoke(tag) ?? true))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        string NameTag(string tag)
+        {
+            var label = Registry.RedactTag(tag, redactor);
+            if (declaredTags.Contains(tag) || pairs.Any(pair => pair.Test.MatchesOriginalTag?.Invoke(tag) == true))
+            {
+                return label;
+            }
+
+            // A masked filter gets no suggestion: the nearest declared tag would hint at the value.
+            var suggestion = label == tag ? Suggestions.SuggestionNote(tag, declaredTags) : "";
+            return label + (suggestion.Length == 0 ? " (no test declares it)" : suggestion);
+        }
+
+        string NameTags(IReadOnlyList<string> tags) => string.Join(", ", tags.Select(NameTag));
         var tagFilter = filters.Tags is not { Count: > 0 }
             ? null
-            : DescribeTagFilter(filters.Tags, filters.TagMode ?? TagMode.Any, declaredTags);
+            : DescribeTagFilter(NameTags(filters.Tags), filters.TagMode ?? TagMode.Any);
         var (grep, grepInvert) = PatternFilters(filters);
         var filterNames = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -407,7 +426,7 @@ internal static class Selector
             [FilteredReason.Tags] = tagFilter,
             [FilteredReason.ExcludedTag] = filters.ExcludeTags is null
                 ? null
-                : $"carry one of the excluded tags {NameTags(filters.ExcludeTags, declaredTags)}",
+                : $"carry one of the excluded tags {NameTags(filters.ExcludeTags)}",
             [FilteredReason.Grep] = grep is null ? null : $"have titles matching none of {string.Join(", ", grep)}",
             [FilteredReason.GrepInvert] = grepInvert is null
                 ? null
@@ -489,28 +508,9 @@ internal static class Selector
         return missed.Count == 0 ? null : $"{FilteredReason.Line}: {string.Join("; ", missed)}";
     }
 
-    /// <summary>The tag filter that left nothing runnable, told against the tags the suite declares.</summary>
-    private static string DescribeTagFilter(IReadOnlyList<string> tags, TagMode tagMode, IReadOnlyList<string> declared)
-    {
-        var named = NameTags(tags, declared);
-        return tagMode == TagMode.All ? $"do not carry all of the tags {named}" : $"carry none of the tags {named}";
-    }
-
-    /// <summary>Filter tags as a list, each one no test declares marked, with the nearest declared tag when one is close.</summary>
-    private static string NameTags(IReadOnlyList<string> tags, IReadOnlyList<string> declared) =>
-        string.Join(
-            ", ",
-            tags.Select(tag =>
-            {
-                if (declared.Contains(tag))
-                {
-                    return tag;
-                }
-
-                var note = Suggestions.SuggestionNote(tag, declared);
-                return tag + (note.Length == 0 ? " (no test declares it)" : note);
-            })
-        );
+    /// <summary>The tag filter that left nothing runnable, its tags already named against the tags the suite declares.</summary>
+    private static string DescribeTagFilter(string named, TagMode tagMode) =>
+        tagMode == TagMode.All ? $"do not carry all of the tags {named}" : $"carry none of the tags {named}";
 
     /// <summary>Maps each session name to its unique producer setup test (upstream's <c>collectSessionProducers</c>).</summary>
     private static Dictionary<string, CollectedTest> CollectSessionProducers(IReadOnlyList<CollectedTest> tests)
@@ -630,12 +630,13 @@ internal static class Selector
                 return Filtered(FilteredReason.Focus);
             }
 
-            if (!MatchesTags(test.Tags, filters.Tags, tagMode))
+            var has = test.MatchesOriginalTag ?? (tag => test.Tags.Contains(tag, StringComparer.Ordinal));
+            if (!MatchesTags(has, filters.Tags, tagMode))
             {
                 return Filtered(FilteredReason.Tags);
             }
 
-            if (filters.ExcludeTags?.Any(test.Tags.Contains) == true)
+            if (filters.ExcludeTags?.Any(has) == true)
             {
                 return Filtered(FilteredReason.ExcludedTag);
             }

@@ -474,7 +474,7 @@ internal sealed class StepTraceSession
             return ReplayCheckDecision.Reject("Invalid verify list");
         }
 
-        var nodes = RedactAgain(screen);
+        var nodes = screen.Nodes;
         var problems = new List<string>();
         void Rejected(int index, string reason) =>
             problems.Add(string.Create(CultureInfo.InvariantCulture, $"[{index}] {reason}"));
@@ -612,7 +612,7 @@ internal sealed class StepTraceSession
             return CheckedOrFailed.Fail("a heading alone does not establish this result");
         }
 
-        var bound = Checks.BindRowChecks(verify, _rowTaps, path, after, RedactedRow);
+        var bound = Checks.BindRowChecks(verify, _rowTaps, path, after);
         var checks = bound is null ? null : Checks.ReadChecks(bound, new ReadChecksOptions(Exempt: Exempt));
         if (checks is null)
         {
@@ -621,7 +621,7 @@ internal sealed class StepTraceSession
 
         if (_start is not null)
         {
-            var opening = RedactedNodes(_start.Nodes);
+            List<SemanticNode> opening = [.. _start.Nodes.Values];
             if (Checks.UnexpectedAlert(checks, opening, after))
             {
                 return CheckedOrFailed.Fail("unexpected-alert");
@@ -637,7 +637,7 @@ internal sealed class StepTraceSession
                 .Concat(_earlierScreens)
                 .Any(screen =>
                 {
-                    var shown = RedactedNodes(screen.Nodes);
+                    List<SemanticNode> shown = [.. screen.Nodes.Values];
                     return DestinationMatches(destination, ScreenPath(screen), shown)
                         && Checks.ChecksHold(checks, shown);
                 });
@@ -655,31 +655,14 @@ internal sealed class StepTraceSession
         return new CheckedOrFailed(checks, null);
     }
 
-    // Redacts a row tapped earlier again, under the secrets known now: a secret registered after the tap must not reach a check's label.
-    private SemanticNode RedactedRow(SemanticNode row)
-    {
-        var nodes = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
-        void Collect(SemanticNode node)
-        {
-            nodes[node.Ref.Id] = node;
-            foreach (var child in node.Children ?? [])
-            {
-                Collect(child);
-            }
-        }
-
-        Collect(row);
-        return AgentObservation.RedactNodesAgain(nodes, _host.Redact)[row.Ref.Id];
-    }
-
     private IReadOnlyDictionary<string, SemanticNode> Baseline(string? path)
     {
         var start = _beforeAction is { } before && ScreenPath(before) == path ? before.Nodes : null;
-        return RedactAgain(start ?? _start!.Nodes);
+        return start ?? _start!.Nodes;
     }
 
     private IReadOnlyList<SemanticNode> BeforeActionNodes(IReadOnlyDictionary<string, SemanticNode> fallback) =>
-        RedactedNodes(_beforeAction?.Nodes ?? fallback);
+        [.. (_beforeAction?.Nodes ?? fallback).Values];
 
     /// <summary>
     /// Opens the step: reads the cache entry, captures the start screen when this step may write or has a hit to replay, then attempts a zero-turn replay of a hit. Returns
@@ -962,8 +945,8 @@ internal sealed class StepTraceSession
             StaysOnStart(entry.Route, entry.EndRoute, navigates) ? _startPath : null
         );
         bool AlreadyShowing(PreparedObservation screen) =>
-            DestinationMatches(destination, ScreenPath(screen), RedactedNodes(screen.Nodes))
-            && Checks.ChecksHold(verify, RedactedNodes(screen.Nodes));
+            DestinationMatches(destination, ScreenPath(screen), [.. screen.Nodes.Values])
+            && Checks.ChecksHold(verify, [.. screen.Nodes.Values]);
         if (start is { Kind: PreparedKind.Semantic } && AlreadyShowing(start))
         {
             _info = Missed(
@@ -982,7 +965,7 @@ internal sealed class StepTraceSession
             var unexplained = Checks.UnexpectedAlert(
                 verify,
                 explained,
-                RedactedNodes(start.Nodes),
+                [.. start.Nodes.Values],
                 TargetedAlert(start, TraceRecorder.TargetOf(firstAction))
             );
             if (unexplained && alerts != firstAction.AlertDigest)
@@ -999,11 +982,11 @@ internal sealed class StepTraceSession
         _beforeAction = start is { Kind: PreparedKind.Semantic } ? start : null;
         bool NewAlert(PreparedObservation screen, SemanticNode? targeted = null)
         {
-            var after = RedactedNodes(screen.Nodes);
+            List<SemanticNode> after = [.. screen.Nodes.Values];
             return new[] { start, _beforeAction }
                 .OfType<PreparedObservation>()
                 .Where(prior => prior.Kind == PreparedKind.Semantic)
-                .Any(prior => Checks.UnexpectedAlert(verify, RedactedNodes(prior.Nodes), after, targeted));
+                .Any(prior => Checks.UnexpectedAlert(verify, [.. prior.Nodes.Values], after, targeted));
         }
 
         string? recordedAlerts = null;
@@ -1156,10 +1139,10 @@ internal sealed class StepTraceSession
             return new EndStateCheck(false);
         }
 
-        var prior = RedactedNodes(last.Nodes);
-        var opening = RedactedNodes(start.Nodes);
+        List<SemanticNode> prior = [.. last.Nodes.Values];
+        List<SemanticNode> opening = [.. start.Nodes.Values];
         var shown = TakeShownToHook();
-        if (shown is not null && Checks.UnexpectedAlert(trace.Verify, prior, RedactedNodes(shown.Nodes)))
+        if (shown is not null && Checks.UnexpectedAlert(trace.Verify, prior, [.. shown.Nodes.Values]))
         {
             return new EndStateCheck(false, "unexpected-alert");
         }
@@ -1167,7 +1150,7 @@ internal sealed class StepTraceSession
         string? mismatch = null;
         ScreenHold Holds(PreparedObservation screen)
         {
-            var after = RedactedNodes(screen.Nodes);
+            List<SemanticNode> after = [.. screen.Nodes.Values];
             if (Checks.UnexpectedAlert(trace.Verify, opening, after))
             {
                 // An alert the last action answered may still be fading: wait for it to go.
@@ -1183,7 +1166,7 @@ internal sealed class StepTraceSession
 
             var before = ScreenPath(last) == ScreenPath(screen) ? prior : opening;
             var path = ScreenPath(screen);
-            var checks = Checks.BindRowChecks(trace.Verify, _rowTaps, path, after, RedactedRow);
+            var checks = Checks.BindRowChecks(trace.Verify, _rowTaps, path, after);
             mismatch = checks is null ? "ambiguous-baseline" : Checks.CheckFailure(checks, before, after, prior);
             if (checks is null || mismatch == "unexpected-alert")
             {
@@ -1311,8 +1294,9 @@ internal sealed class StepTraceSession
                 settled is { Kind: PreparedKind.Semantic }
                     ?
                     [
-                        .. RedactedNodes(settled.Nodes)
-                            .Where(node => node.States?.Hidden != true && node.Role is "alert" or "alertdialog"),
+                        .. settled.Nodes.Values.Where(node =>
+                            node.States?.Hidden != true && node.Role is "alert" or "alertdialog"
+                        ),
                     ]
                     : null
             );
@@ -1424,11 +1408,11 @@ internal sealed class StepTraceSession
             return new StageResult(StageStatus.Skipped, null);
         }
 
-        var endNodes = RedactedNodes(observation.Nodes);
+        List<SemanticNode> endNodes = [.. observation.Nodes.Values];
         var endPath = ScreenPath(observation);
         if (
             latest is { Kind: PreparedKind.Semantic }
-            && Checks.UnexpectedAlert(verify, BeforeActionNodes(_start.Nodes), RedactedNodes(latest.Nodes))
+            && Checks.UnexpectedAlert(verify, BeforeActionNodes(_start.Nodes), [.. latest.Nodes.Values])
         )
         {
             return NoChange("unexpected-alert on the last observation before settlement");
@@ -1459,7 +1443,7 @@ internal sealed class StepTraceSession
             return new StageResult(StageStatus.Skipped, null);
         }
 
-        var (templated, detail) = CacheKeys.TemplateTrace(trace, _options.Inputs, RedactAgain(_start));
+        var (templated, detail) = CacheKeys.TemplateTrace(trace, _options.Inputs, _start.Nodes);
         if (templated is null)
         {
             SkipBinding(detail!);
@@ -1570,17 +1554,6 @@ internal sealed class StepTraceSession
     // Upstream's ObservedScreen.path: where the screen is, as the cache compares it (CacheRoute.AppLocation).
     private string ScreenPath(PreparedObservation observation) =>
         CacheRoute.AppLocation(observation.Location ?? observation.Route, _options.AppOrigin);
-
-    // An earlier capture's nodes redacted again through the redactor as it is now (upstream's redactNodesAgain): a capture may predate a
-    // secret the replay resolved, and an unchanged node is no change.
-    private IReadOnlyDictionary<string, SemanticNode> RedactAgain(PreparedObservation observation) =>
-        AgentObservation.RedactNodesAgain(observation.Nodes, _host.Redact);
-
-    private IReadOnlyDictionary<string, SemanticNode> RedactAgain(IReadOnlyDictionary<string, SemanticNode> nodes) =>
-        AgentObservation.RedactNodesAgain(nodes, _host.Redact);
-
-    private IReadOnlyList<SemanticNode> RedactedNodes(IReadOnlyDictionary<string, SemanticNode> nodes) =>
-        [.. RedactAgain(nodes).Values];
 
     private static bool StaysOnStart(string? startPath, string? endPath, bool navigates) =>
         !string.IsNullOrEmpty(startPath) && string.Equals(startPath, endPath, StringComparison.Ordinal) && !navigates;

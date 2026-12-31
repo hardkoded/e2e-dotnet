@@ -158,6 +158,23 @@ public sealed class TheExplorationBodyTests
     }
 
     [Fact]
+    public async Task Runs_a_planned_charter_whole_when_redaction_markers_push_its_record_past_the_ceiling()
+    {
+        var state = new State("goal", Budgets, redact: text =>
+            text.Replace("hunter2", "<secret:password>", StringComparison.Ordinal)
+        );
+        var charter = "Type hunter2. " + new string('y', 1_970) + " Sign out last.";
+        var agent = new ScriptedExploreAgent(
+            [PlanScript.Step("Sign in", charter), PlanScript.Finish("Sign in works.")],
+            [ActOutcome.Passed("Signed out")]
+        );
+        await RunAsync(Options(state), agent);
+        Assert.Equal(1_999, charter.Length);
+        Assert.Equal([charter], agent.ActCalls.Select(call => call.Instruction));
+        Assert.Equal("Type <secret:password>. " + new string('y', 1_970) + " Sign…", state.Steps[0].Instruction);
+    }
+
+    [Fact]
     public async Task Keeps_exploring_after_a_failed_step_and_fails_the_run_only_for_issues()
     {
         var state = new State("goal", Budgets);

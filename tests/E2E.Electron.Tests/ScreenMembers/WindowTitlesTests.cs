@@ -45,21 +45,17 @@ public sealed class WindowTitlesTests
     }
 
     [Fact]
-    public async Task Lists_a_window_that_left_the_apps_directory_with_no_title()
+    public async Task Titles_a_window_on_a_page_outside_the_apps_directory()
     {
         var windows = new WindowRegistry();
-        var surface = Surface(windows, out var app);
+        var surface = Surface(windows, out _);
         windows.Add(new FakePage("https://app.example/", () => "Checkout").Page);
-        // No app directory is known here, so every local file is outside it.
-        windows.Add(new FakePage("file:///Users/someone/notes.html", () => "Private notes").Page);
+        windows.Add(new FakePage("file:///Users/someone/notes.html", () => "Release notes").Page);
         var listed = await surface.ScreensAsync(Operation());
         Assert.Equal(
-            [("Checkout", "https://app.example/", true), ("", "file:///Users/someone/notes.html", false)],
+            [("Checkout", "https://app.example/", true), ("Release notes", "file:///Users/someone/notes.html", false)],
             listed.Select(screen => (screen.Title, screen.Location, screen.Active))
         );
-        app.RunningOverride = true;
-        var error = await Assert.ThrowsAnyAsync<E2EException>(() => HandleScreens(surface).Title!(Call(listed[1].Id)));
-        Assert.Equal("POLICY_DENIED", error.Code);
     }
 
     private static ElectronSurface Surface(WindowRegistry windows, out AppProcess app)

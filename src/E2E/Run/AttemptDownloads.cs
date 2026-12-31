@@ -107,7 +107,7 @@ internal static class AttemptDownloads
     /// <summary>
     /// Writes one download the engine reported to <paramref name="sink"/> and registers it, under the step <paramref name="captured"/>
     /// caught when the event fired. A text download is scanned against <paramref name="ledger"/> before it is written, and the sink is
-    /// handed the label that scan earned, so it never scans the written file again (upstream's <c>redactDownloadBlob</c> over the
+    /// handed the label that scan earned, which keeps it (upstream's <c>redactDownload</c> over the
     /// file the engine saved, in place of its <c>Blob</c>). The label is absent when nothing was scanned, which leaves it to the sink.
     /// </summary>
     internal static async Task RouteDownloadAsync(

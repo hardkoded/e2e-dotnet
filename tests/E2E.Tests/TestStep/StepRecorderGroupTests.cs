@@ -142,33 +142,6 @@ public sealed class StepRecorderGroupTests
     }
 
     [Fact]
-    public async Task Redacts_a_provider_key_its_body_set_and_then_quoted_in_the_error_it_threw()
-    {
-        const string key = "sk-step-body-4c1e9a7f2b6d8035e1";
-        var steps = new StepRecorder("a", new StepRecorderOptions { Redact = Secrecy.Redact });
-        var before = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-        try
-        {
-            _ = await Fails(() => steps.GroupAsync("Call the provider", () =>
-                {
-                    Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
-                    throw new InvalidOperationException($"request failed with key {key}");
-                }));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("OPENAI_API_KEY", before);
-
-            // The step registered the key for the process: upstream's file has a worker to itself, a test here must not leave it to the others.
-            global::E2E.Tests.SessionSecrecy.SecretsSharedBySessionsInOneProcessTests.ClearProviderKeys();
-        }
-
-        var error = steps.All()[0].Error!;
-        Assert.DoesNotContain(key, System.Text.Json.JsonSerializer.Serialize(error));
-        Assert.Contains("request failed with key", error.Message);
-    }
-
-    [Fact]
     public async Task Tells_reporters_which_test_step_a_step_runs_inside()
     {
         var progress = new List<Progress>();

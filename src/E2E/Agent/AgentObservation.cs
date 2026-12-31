@@ -297,26 +297,22 @@ internal static partial class AgentObservation
 
     /// <summary>
     /// One observed string with every secret taken out, as upstream's <c>redactText</c> (agent/observation.ts) does,
-    /// in the form it is written and in the one-line form a line, a descriptor, or an anchor shows it. A field exactly
-    /// as long as <paramref name="limit"/>, and so possibly cut there, passes through <see cref="Redactor.RedactCut"/>:
-    /// a secret the cut stopped partway through leaves a leading part at the end that no whole value matches. Any
-    /// other field is whole, and passes through <see cref="Redactor.Redact"/>. A field whose collapsed form still
-    /// holds a secret (the whitespace inside a value widened) is kept collapsed and redacted, so no later collapse
-    /// brings the value back. Unlike upstream, which redacts every field of the tree once when it builds the
-    /// observation, the port redacts where a field is shown or recorded: the engine reads a node's name, role, and
-    /// test id as the page wrote them (to tell twins apart), so the agent keeps the raw nodes.
+    /// in the form it is written and in the one-line form a line, a descriptor, or an anchor shows it. A field whose
+    /// collapsed form still holds a secret (the whitespace inside a value widened) is kept collapsed and redacted, so
+    /// no later collapse brings the value back. Unlike upstream, which redacts every field of the tree once when it
+    /// builds the observation, the port redacts where a field is shown or recorded: the engine reads a node's name,
+    /// role, and test id as the page wrote them (to tell twins apart), so the agent keeps the raw nodes.
     /// </summary>
-    public static string RedactText(string text, Redactor redactor, int? limit = null)
+    public static string RedactText(string text, Redactor redactor)
     {
-        string Pass(string value) => text.Length == limit ? redactor.RedactCut(value) : redactor.Redact(value);
-        var redacted = Pass(text);
+        var redacted = redactor.Redact(text);
         var collapsed = TextRules.Collapse(redacted);
         if (string.Equals(collapsed, redacted, StringComparison.Ordinal))
         {
             return redacted;
         }
 
-        var read = Pass(collapsed);
+        var read = redactor.Redact(collapsed);
         return string.Equals(read, collapsed, StringComparison.Ordinal) ? redacted : read;
     }
 
@@ -521,7 +517,7 @@ internal static partial class AgentObservation
     // engine's own and pass as they are.
     private static SemanticNode RedactFields(SemanticNode node, Redactor redactor, IReadOnlyList<SemanticNode> children)
     {
-        string? Text(string? value, int? limit = null) => value is null ? null : RedactText(value, redactor, limit);
+        string? Text(string? value) => value is null ? null : RedactText(value, redactor);
         var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in node.Attributes ?? new Dictionary<string, string>())
         {
@@ -531,11 +527,11 @@ internal static partial class AgentObservation
         return new SemanticNode(
             node.Ref,
             Text(node.Role),
-            Text(node.Name, ObservationLimits.Name),
+            Text(node.Name),
             children,
             node.States,
-            Text(node.Text, ObservationLimits.Text),
-            node.States?.Secure == true ? null : Text(node.Value, ObservationLimits.Text),
+            Text(node.Text),
+            node.States?.Secure == true ? null : Text(node.Value),
             SnapshotText.Selection(node, redactor),
             Text(node.TestId),
             node.InputPurpose,
@@ -547,42 +543,6 @@ internal static partial class AgentObservation
             node.FramePath?.Select(selector => RedactText(selector, redactor)).ToList(),
             node.ChildrenOutOfView
         );
-    }
-
-    /// <summary>
-    /// An earlier capture's nodes redacted again through the redactor as it is now, each on its own fields, then linked to its
-    /// redacted-again children, so the tree keeps its shape (which nodes are leaves) without a subtree redacted once per ancestor. A
-    /// secret a provider resolved after the capture masks text the capture still shows, so the two captures read alike wherever the
-    /// screen did not change (upstream's <c>redactNodesAgain</c>).
-    /// </summary>
-    public static IReadOnlyDictionary<string, SemanticNode> RedactNodesAgain(
-        IReadOnlyDictionary<string, SemanticNode> nodes,
-        Redactor redactor
-    )
-    {
-        ArgumentNullException.ThrowIfNull(nodes);
-        var again = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
-        SemanticNode Redo(string reference)
-        {
-            if (again.TryGetValue(reference, out var done))
-            {
-                return done;
-            }
-
-            var node = nodes[reference];
-            var children = (node.Children ?? [])
-                .Where(child => nodes.ContainsKey(child.Ref.Id))
-                .Select(child => Redo(child.Ref.Id))
-                .ToList();
-            return again[reference] = RedactFields(node, redactor, children);
-        }
-
-        foreach (var reference in nodes.Keys)
-        {
-            Redo(reference);
-        }
-
-        return again;
     }
 
     /// <summary>
@@ -612,12 +572,9 @@ internal static partial class AgentObservation
                 {
                     Id = node.Ref.Id,
                     Role = node.Role is null ? null : RedactText(node.Role, redactor),
-                    Name = node.Name is null ? null : RedactText(node.Name, redactor, ObservationLimits.Name),
-                    Text = node.Text is null ? null : RedactText(node.Text, redactor, ObservationLimits.Text),
-                    Value =
-                        node.Value is null || node.States?.Secure == true
-                            ? null
-                            : RedactText(node.Value, redactor, ObservationLimits.Text),
+                    Name = node.Name is null ? null : RedactText(node.Name, redactor),
+                    Text = node.Text is null ? null : RedactText(node.Text, redactor),
+                    Value = node.Value is null || node.States?.Secure == true ? null : RedactText(node.Value, redactor),
                     Selection = node.States?.Secure == true ? null : SnapshotText.Selection(node, redactor),
                     InputPurpose = node.InputPurpose,
                     States = NodeStates.Of(node.States),

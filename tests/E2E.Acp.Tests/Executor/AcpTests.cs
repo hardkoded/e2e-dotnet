@@ -1905,39 +1905,6 @@ public sealed class AcpTests : IDisposable
         Assert.Contains("scalar", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Masks_a_registered_value_in_the_descriptions_of_an_agent_act_tools_schema_it_lists_and_leaves_its_data_as_written()
-    {
-        // Made for this run, so no variable of the shell that runs the test can already hold it.
-        var key = $"sk-schema-{Guid.NewGuid()}";
-        Secrecy.RegisterProviderKey("extension.schema-key", key);
-        var schema = new JsonObject
-        {
-            ["type"] = "object",
-            ["properties"] = new JsonObject
-            {
-                ["sku"] = new JsonObject
-                {
-                    ["type"] = "string",
-                    ["description"] = $"Like {key}",
-                    ["title"] = $"SKU {key}",
-                    ["examples"] = new JsonArray(key),
-                },
-            },
-        };
-        var seed = new AgentTool("Seeds", schema, mutates: false, (_, _) => Task.FromResult("seeded"));
-        var agent = Scripted(_directory, Turns([Call("seed", new { sku = "HAT" }), Pass]));
-        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
-
-        await session.Agent.ActAsync("add a todo", WithTools(("seed", seed)));
-
-        var sku = Assert.Single(agent.Sessions())["session"]!["schemas"]!["seed"]!["properties"]!["sku"]!;
-        Assert.Matches("^Like <secret:[^>]+>$", sku["description"]!.GetValue<string>());
-        Assert.Matches("^SKU <secret:[^>]+>$", sku["title"]!.GetValue<string>());
-        Assert.Equal(key, sku["examples"]![0]!.GetValue<string>());
-        Assert.Contains("seeded", agent.TextOf("seed"), StringComparison.Ordinal);
-    }
-
     private static ActOptions WithTools(params (string Name, AgentTool Tool)[] tools) =>
         new() { Tools = tools.ToDictionary(pair => pair.Name, pair => (AgentTool?)pair.Tool) };
 

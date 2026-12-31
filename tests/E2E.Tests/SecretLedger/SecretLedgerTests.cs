@@ -13,4 +13,31 @@ public sealed class SecretLedgerTests
         var ledger = Ledger.Of(("short", "abc"), ("long", "abcdef"));
         Assert.Equal("<secret:long> <secret:short>", ledger.Redact("abcdef abc"));
     }
+
+    [Fact]
+    public void Leaves_part_of_a_value_alone_so_ordinary_words_are_not_rewritten()
+    {
+        var ledger = Ledger.Of(("account", "customer-83910"));
+        Assert.Equal("the customer opened <secret:account>", ledger.Redact("the customer opened customer-83910"));
+    }
+
+    [Fact]
+    public void Redacts_the_value_JSON_escaped_and_URL_encoded()
+    {
+        const string value = "p@ss \"w\\rd\" & <x>";
+        var ledger = Ledger.Of(("member", value));
+
+        // Upstream's JSON.stringify({ value }), encodeURIComponent, URLSearchParams and encodeURI of the value.
+        Assert.Equal("{\"value\":\"<secret:member>\"}", ledger.Redact("{\"value\":\"p@ss \\\"w\\\\rd\\\" & <x>\"}"));
+        Assert.Equal("/login?pw=<secret:member>", ledger.Redact("/login?pw=p%40ss%20%22w%5Crd%22%20%26%20%3Cx%3E"));
+        Assert.Equal("pw=<secret:member>", ledger.Redact("pw=p%40ss+%22w%5Crd%22+%26+%3Cx%3E"));
+        Assert.Equal("/reset/<secret:member>/done", ledger.Redact("/reset/p@ss%20%22w%5Crd%22%20&%20%3Cx%3E/done"));
+    }
+
+    [Fact]
+    public void Redacts_a_value_no_regular_expression_could_hold()
+    {
+        var value = new string('-', 100_000) + "end";
+        Assert.Equal("a <secret:long> b", Ledger.Of(("long", value)).Redact($"a {value} b"));
+    }
 }

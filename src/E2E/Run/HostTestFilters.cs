@@ -762,6 +762,7 @@ internal static class HostTestFilters
     )
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var redactor = Redactor.For(secrets);
         var tests = new List<CollectedTest>();
         // A test placed on several targets comes once for each (upstream pairs one collected test with each of its targets).
         var placements = discovered.GroupBy(test => test.Key, StringComparer.Ordinal).ToList();
@@ -807,6 +808,8 @@ internal static class HostTestFilters
                 [test.Title]
             );
             keys[id] = test.Key;
+            var declared = test.Tags;
+            var tags = declared.Select(tag => Registry.RedactTag(tag, redactor)).ToList();
             tests.Add(
                 new CollectedTest
                 {
@@ -819,7 +822,10 @@ internal static class HostTestFilters
                     Title = test.Title,
                     TitlePath = [test.TypeName, test.Title],
                     DeclarationIndex = tests.Count,
-                    Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
+                    Tags = [.. tags.Distinct(StringComparer.Ordinal)],
+                    MatchesOriginalTag = tags.SequenceEqual(declared, StringComparer.Ordinal)
+                        ? null
+                        : tag => declared.Contains(tag, StringComparer.Ordinal),
                     File = file,
                     Source = test.Source,
                     Id = id,
