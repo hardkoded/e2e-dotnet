@@ -57,7 +57,7 @@ public sealed class ArtifactRedactionLabelsTests : ArtifactStoreHarness
         var presentShot = artifacts.Records[3];
         var presentLog = artifacts.Records[4];
         Assert.Equal("web/test-1/attempt-0/present.png", presentShot.Path);
-        Assert.Equal(ArtifactRedaction.Complete, presentShot.Redaction);
+        Assert.Equal(ArtifactRedaction.Incomplete, presentShot.Redaction);
         Assert.Equal(1, presentShot.Size);
         Assert.Equal("web/test-1/attempt-0/present.txt", presentLog.Path);
         Assert.Equal(ArtifactRedaction.Complete, presentLog.Redaction);
@@ -129,7 +129,7 @@ public sealed class ArtifactRedactionLabelsTests : ArtifactStoreHarness
         await artifacts.SettleAsync();
 
         Assert.Equal(
-            [ArtifactRedaction.Complete, ArtifactRedaction.Incomplete, ArtifactRedaction.Complete],
+            [ArtifactRedaction.Incomplete, ArtifactRedaction.Incomplete, ArtifactRedaction.Complete],
             artifacts.Records.Select(record => record.Redaction)
         );
 
@@ -159,7 +159,7 @@ public sealed class ArtifactRedactionLabelsTests : ArtifactStoreHarness
 
         // Puts land as each file's read finishes, in no fixed order.
         Assert.Equal(
-            ArtifactRedaction.Complete,
+            ArtifactRedaction.Incomplete,
             store.Puts.First(put => put.Kind == ArtifactKind.Screenshot).Redaction
         );
         Assert.Equal(ArtifactRedaction.Incomplete, store.Puts.First(put => put.Kind == ArtifactKind.Video).Redaction);

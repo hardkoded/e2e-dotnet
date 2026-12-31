@@ -138,7 +138,7 @@ public sealed record EngineStateSpec
 public sealed record EngineArtifactsSpec
 {
     /// <summary>
-    /// Captures a redacted screenshot and returns it as a PNG <see cref="Blob"/>; the session numbers, names, and writes the file
+    /// Captures a screenshot and returns it as a PNG <see cref="Blob"/>; the session numbers, names, and writes the file
     /// (upstream's <c>screenshot(options, call)</c>).
     /// </summary>
     public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? Screenshot { get; init; }

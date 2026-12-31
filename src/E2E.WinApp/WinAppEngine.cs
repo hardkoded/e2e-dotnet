@@ -315,6 +315,5 @@ public static class WinAppEngine
                         pixels.Scroll
                     )
                     : null,
-            MaskedRegionCount = observation.Pixels?.MaskedRegionCount ?? observation.MaskedRegionCount,
         };
 }

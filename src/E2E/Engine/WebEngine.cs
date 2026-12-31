@@ -671,7 +671,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// <inheritdoc />
     bool IEngine.OpensScreens => true;
 
-    // Playwright captures the whole page, and masks secure fields outside the viewport too.
+    // Playwright captures the whole page.
 
     /// <summary>
     /// A file app is read by the browser, off the disk of the machine it runs on, and the harness checks every file navigation against its
@@ -2810,12 +2810,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         // The least a locate's read is given, so the last poll of a wait at its deadline still reads the page and the wait fails on what it saw.
         private static readonly TimeSpan MinLocateRead = TimeSpan.FromMilliseconds(500);
 
-        // Leave time for a fresh masked screenshot after semantic capture expires (upstream's PIXEL_FALLBACK_RESERVE_MS).
+        // Leave time for a fresh screenshot after semantic capture expires (upstream's PIXEL_FALLBACK_RESERVE_MS).
         private static readonly TimeSpan PixelFallbackReserve = TimeSpan.FromSeconds(2);
 
         /// <summary>
         /// One atomic semantic observation (upstream's <c>observe</c> in <c>surface.ts</c>), within <paramref name="timeout"/>, the operation
-        /// budget. With <see cref="ObserveOptions.Pixels"/>, masked viewport pixels are captured alongside the tree rather than after it, so
+        /// budget. With <see cref="ObserveOptions.Pixels"/>, viewport pixels are captured alongside the tree rather than after it, so
         /// the image and the node geometry describe the page as closely in time as two engine calls can.
         /// </summary>
         public Task<Observation> ObserveAsync(
@@ -2899,9 +2899,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// One observation transaction: semantic capture, masked pixels, and staged refs (upstream's <c>captureObservation</c> in
+        /// One observation transaction: semantic capture, pixels, and staged refs (upstream's <c>captureObservation</c> in
         /// <c>observation-capture.ts</c>, published as <c>captureInTurn</c> in <c>surface.ts</c> does). A screen whose semantic read timed
-        /// out is answered with fresh masked pixels alone when <see cref="ObserveOptions.PixelFallback"/> allows it. Callers hold their turn
+        /// out is answered with fresh pixels alone when <see cref="ObserveOptions.PixelFallback"/> allows it. Callers hold their turn
         /// (<see cref="TabTarget.ObserveInTurnAsync{T}"/>).
         /// </summary>
         private async Task<(Observation Observation, FrameWalk Walk)> CaptureObservationAsync(
@@ -2925,7 +2925,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var pixelCapture =
                     options?.Pixels == true
                         ? InitialPixelsAsync(page, semantic, options.FullPage, options?.Scale)
-                        : Task.FromResult<PixelCapture?>(null);
+                        : Task.FromResult<EngineScreenshot?>(null);
                 // A cancel that ends the image after the read failed has nobody awaiting it.
                 _ = pixelCapture.ContinueWith(
                     static abandoned => _ = abandoned.Exception,
@@ -2949,7 +2949,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         Roots = roots.Select(node => ToNode(node, _testIdAttribute, located: false)).ToList(),
                         Truncated = walk.Truncated,
                         Viewport = walk.Viewport,
-                        Pixels = pixels?.Pixels,
+                        Pixels = pixels,
                     };
                 }
                 catch (EngineException cause) when (fallback && cause.Code == EngineErrorCodes.OperationTimeout)
@@ -2968,11 +2968,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             _captureDeviceScaleFactor
                         )
                         .ConfigureAwait(false);
-                    if (!pixels.MaskingProven)
-                    {
-                        throw;
-                    }
-
                     var url = page.Url;
                     observation = new Observation
                     {
@@ -2983,7 +2978,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         Truncated = true,
                         TreeUnavailable = true,
                         Viewport = new TraceViewport(viewport.Width, viewport.Height),
-                        Pixels = pixels.Pixels,
+                        Pixels = pixels,
                     };
                 }
 
@@ -3004,7 +2999,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         // The pixels taken with the semantic read, best effort: a screenshot that cannot be taken costs the observation its image, not the
         // step (upstream's `.catch(() => undefined)`). A cancel is not swallowed: it surfaces when the capture awaits them.
-        private async Task<PixelCapture?> InitialPixelsAsync(
+        private async Task<EngineScreenshot?> InitialPixelsAsync(
             IPage page,
             OperationBudget budget,
             bool fullPage,
@@ -8890,38 +8885,42 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     var page = Page;
                     ThrowIfCrashed(page);
-                    if (WebObserve.UsesPageMasks(page))
+                    var pageHold = WebObserve.UsesPageHold(page);
+                    var held = pageHold ? await WebObserve.HoldStillAsync(page, budget).ConfigureAwait(false) : [];
+                    byte[] png;
+                    try
                     {
-                        return await ScreenshotWithPageMasksAsync(page, budget, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-
-                    var masks = await budget.WithinAsync(WebObserve.SecureFieldMasksAsync(page)).ConfigureAwait(false);
-                    var masked = await CountMasksAsync(masks, budget).ConfigureAwait(false);
-
-                    // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
-                    var png = await ScreenshotCaret
-                        .WithHiddenCaretAsync(page, () => budget.WithinAsync(
+                        // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
+                        Task<byte[]> Shoot() =>
+                            budget.WithinAsync(
                                 CaptureScreenshotWithFallbackAsync(
                                     page,
                                     new PageScreenshotOptions
                                     {
                                         Type = ScreenshotType.Png,
-                                        Animations = ScreenshotAnimations.Disabled,
+                                        Animations = pageHold
+                                            ? ScreenshotAnimations.Allow
+                                            : ScreenshotAnimations.Disabled,
                                         Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
-                                        Mask = masks,
-                                        MaskColor = "#000000",
                                         Timeout = budget.PlaywrightTimeout,
                                     },
                                     budget,
                                     cancellationToken,
                                     static (candidate, options) => candidate.ScreenshotAsync(options)
                                 )
-                            ))
-                        .ConfigureAwait(false);
+                            );
+                        png = pageHold
+                            ? await Shoot().ConfigureAwait(false)
+                            : await ScreenshotCaret.WithHiddenCaretAsync(page, Shoot).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await WebObserve.LetGoAsync(held).ConfigureAwait(false);
+                    }
+
                     var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken)
                         .ConfigureAwait(false);
-                    return new EngineScreenshot(png, scale > 0 ? scale : 1, masked);
+                    return new EngineScreenshot(png, scale > 0 ? scale : 1);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
@@ -8929,68 +8928,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
             });
 
-        /// <summary>
-        /// A screenshot of a page declaring classes that shadow built-ins: the in-page mask overlays cover the secure fields in light
-        /// DOM, open shadow roots and recorded closed roots, and the masks are removed and verified after the capture.
-        /// </summary>
-        private async Task<EngineScreenshot> ScreenshotWithPageMasksAsync(
-            IPage page,
-            OperationBudget budget,
-            CancellationToken cancellationToken
-        )
-        {
-            var placed = await WebObserve.PlacePageMasksAsync(page, budget).ConfigureAwait(false);
-            byte[] png;
-            bool proven;
-            try
-            {
-                png = await budget
-                    .WithinAsync(
-                        CaptureScreenshotWithFallbackAsync(
-                            page,
-                            new PageScreenshotOptions
-                            {
-                                Type = ScreenshotType.Png,
-                                Animations = ScreenshotAnimations.Allow,
-                                Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
-                                Timeout = budget.PlaywrightTimeout,
-                            },
-                            budget,
-                            cancellationToken,
-                            static (candidate, options) => candidate.ScreenshotAsync(options)
-                        )
-                    )
-                    .ConfigureAwait(false);
-            }
-            finally
-            {
-                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
-            }
-
-            if (!proven)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
-                    retryable: false
-                );
-            }
-
-            var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken).ConfigureAwait(false);
-            return new EngineScreenshot(png, scale > 0 ? scale : 1, placed.Count);
-        }
-
-        /// <summary>The artifact screenshot of a shadowed page with the in-page masks placed, removed and verified around the capture.</summary>
-        private async Task<byte[]> ScreenshotWithPageMasksRegionAsync(
+        /// <summary>The artifact screenshot of a page held still by the in-page script (<see cref="WebObserve.HoldStillAsync"/>).</summary>
+        private async Task<byte[]> ScreenshotHeldRegionAsync(
             IPage page,
             EngineScreenshotOptions? screenshotOptions,
             OperationBudget budget,
             CancellationToken cancellationToken
         )
         {
-            var placed = await budget.WithinAsync(WebObserve.PlacePageMasksAsync(page, budget)).ConfigureAwait(false);
-            byte[] png;
-            bool proven;
+            var held = await WebObserve.HoldStillAsync(page, budget).ConfigureAwait(false);
             try
             {
                 var options = WebScreenshotRegion.Apply(
@@ -9003,7 +8949,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     },
                     screenshotOptions
                 );
-                png = await budget
+                return await budget
                     .WithinAsync(
                         CaptureScreenshotWithFallbackAsync(page, options, budget, cancellationToken, _seams.CapturePage)
                     )
@@ -9011,19 +8957,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             finally
             {
-                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+                await WebObserve.LetGoAsync(held).ConfigureAwait(false);
             }
-
-            if (!proven)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
-                    retryable: false
-                );
-            }
-
-            return png;
         }
 
         /// <summary>
@@ -9037,8 +8972,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             CaptureWithTouchRestoreAsync(page, options, _seams.CapturePage);
 
         // Captures through the page's Playwright screenshot, and on Chromium re-runs a capture that Playwright's in-page utility script
-        // failed (a page that deleted or replaced a built-in) over CDP. A secure-field mask that matches anything keeps Playwright's
-        // failure, so no image without its masks can leave the engine.
+        // failed (a page that deleted or replaced a built-in) over CDP.
         private Task<byte[]> CaptureScreenshotWithFallbackAsync(
             IPage page,
             PageScreenshotOptions options,
@@ -9059,14 +8993,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         && WebErrors.IsPageUtilityFailure(ex)
                     )
                 {
-                    if (
-                        !await NoMasksMatchAsync(candidate, candidateOptions, budget, cancellationToken)
-                            .ConfigureAwait(false)
-                    )
-                    {
-                        throw;
-                    }
-
                     return await CaptureViaCdpAsync(candidate, candidateOptions, budget, cancellationToken)
                         .ConfigureAwait(false);
                 }
@@ -9075,82 +9001,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return _options.Touchscreen == true
                 ? CaptureWithTouchRestoreAsync(page, options, AttemptAsync)
                 : AttemptAsync(page, options);
-        }
-
-        // Counts a frame's secure fields, light DOM and every open or closed shadow root, without relying on the page's built-ins.
-        private static readonly string SecureFieldCountExpression = $$"""
-            () => {
-            {{PageScript.ClosedShadowHelpersSource}}
-              if (!tracked) return -1;
-              const selector = {{JsonSerializer.Serialize(ReadNode.SecureFieldSelector)}};
-              const found = matchesIn(document, selector, []);
-              for (const closed of closedRootsUnder(document, [])) matchesIn(closed, selector, found);
-              return found.length;
-            }
-            """;
-
-        // Whether none of the secure-field masks covers anything. A capture over CDP places no masks, so any mask that matches, or cannot
-        // be read, keeps the Playwright capture's failure. The fields are counted over CDP because Playwright's own mask locators fail on
-        // the same page that needs the fallback.
-        private async Task<bool> NoMasksMatchAsync(
-            IPage page,
-            PageScreenshotOptions options,
-            OperationBudget budget,
-            CancellationToken cancellationToken
-        )
-        {
-            if (options.Mask is null)
-            {
-                return true;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            foreach (var frame in page.Frames)
-            {
-                try
-                {
-                    var session = await budget
-                        .WithinAsync(page.Context.NewCDPSessionAsync(frame))
-                        .ConfigureAwait(false);
-                    try
-                    {
-                        var response = await budget
-                            .WithinAsync(
-                                session.SendAsync(
-                                    "Runtime.evaluate",
-                                    new Dictionary<string, object>
-                                    {
-                                        ["expression"] = "(" + SecureFieldCountExpression + ")()",
-                                        ["returnByValue"] = true,
-                                        ["awaitPromise"] = true,
-                                    }
-                                )
-                            )
-                            .ConfigureAwait(false);
-                        var value = response!.Value;
-                        if (
-                            value.TryGetProperty("exceptionDetails", out _)
-                            || !value.TryGetProperty("result", out var result)
-                            || !result.TryGetProperty("value", out var count)
-                            || count.ValueKind is not JsonValueKind.Number
-                            || count.GetDouble() != 0
-                        )
-                        {
-                            return false;
-                        }
-                    }
-                    finally
-                    {
-                        await DetachQuietlyAsync(session).ConfigureAwait(false);
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         private async Task<byte[]> CaptureViaCdpAsync(
@@ -9279,28 +9129,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
-        // How many regions the masks cover, which a caller proves the image is at least as redacted as the tree with.
-        private static async Task<int> CountMasksAsync(List<ILocator> masks, OperationBudget budget)
-        {
-            var masked = 0;
-            foreach (var mask in masks)
-            {
-                try
-                {
-                    masked += await budget.WithinAsync(mask.CountAsync()).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                {
-                    // A frame that detaches mid-sweep contributes nothing, which can only push a caller toward withholding the image.
-                }
-            }
-
-            return masked;
-        }
-
         /// <summary>
-        /// A redacted screenshot artifact: secure fields in every frame are masked at the source, as in observation pixels. The file is
-        /// written through a unique temporary name and moved into place (upstream's <c>screenshot</c> in <c>web/src/surface.ts</c>).
+        /// A screenshot artifact. The file is written through a unique temporary name and moved into place (upstream's <c>screenshot</c> in
+        /// <c>web/src/surface.ts</c>).
         /// </summary>
         public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
             ScreenshotArtifactAsync(label, OperationContext.Test, cancellationToken);
@@ -9343,7 +9174,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return relative;
         }
 
-        /// <summary>The redacted screenshot as a PNG <see cref="Blob"/>; the session writes the file (upstream's <c>screenshot</c> in <c>web/src/surface.ts</c>).</summary>
+        /// <summary>The screenshot as a PNG <see cref="Blob"/>; the session writes the file (upstream's <c>screenshot</c> in <c>web/src/surface.ts</c>).</summary>
         public async Task<Blob?> ScreenshotBlobAsync(
             EngineScreenshotOptions? options,
             OperationContext context,
@@ -9374,8 +9205,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var budget = Budget("screenshot", cancellationToken, context.Timeout);
                 ThrowIfCrashed(Page);
 
-                // The masks are resolved in the document showing when the capture starts. A capture that fails while the page replaces that
-                // document is taken of the replacing one, masked by the same rule, within the step's own deadline.
+                // A capture that fails while the page replaces the document is taken of the replacing one, within the step's own deadline.
                 try
                 {
                     return await NavigationReads
@@ -9384,9 +9214,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             var page = Page;
                             try
                             {
-                                if (WebObserve.UsesPageMasks(page))
+                                if (WebObserve.UsesPageHold(page))
                                 {
-                                    return await ScreenshotWithPageMasksRegionAsync(
+                                    return await ScreenshotHeldRegionAsync(
                                             page,
                                             screenshotOptions,
                                             read,
@@ -9395,9 +9225,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                         .ConfigureAwait(false);
                                 }
 
-                                // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
-                                var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
-                                    .ConfigureAwait(false);
                                 return await read.WithinAsync(
                                         CaptureScreenshotWithFallbackAsync(
                                             page,
@@ -9405,8 +9232,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                 new PageScreenshotOptions
                                                 {
                                                     Type = ScreenshotType.Png,
-                                                    Mask = masks,
-                                                    MaskColor = "#000000",
                                                     Timeout = read.PlaywrightTimeout,
                                                 },
                                                 screenshotOptions
@@ -11971,7 +11796,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     throw new EngineException(
                         EngineErrorCodes.EngineFailure,
-                        "CDP recovery failed: closed shadow root tracking is unavailable after a document changed while disconnected; locators and secure-field masks need it",
+                        "CDP recovery failed: closed shadow root tracking is unavailable after a document changed while disconnected; locators need it",
                         retryable: false
                     );
                 }

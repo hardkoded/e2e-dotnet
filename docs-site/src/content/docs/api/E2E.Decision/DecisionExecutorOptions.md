@@ -131,6 +131,6 @@ public bool Vision { get; init; }
 ```
 
 
-Ask for masked pixels on every observation. The model must take images and answer `score` questions. Default off.
+Ask for pixels on every observation. The model must take images and answer `score` questions. Default off.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

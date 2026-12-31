@@ -279,7 +279,6 @@ internal static class AgentStepContextFactory
                     Revision = "1",
                     CapturedAt = "2026-01-01T00:00:00.000Z",
                     Viewport = new ViewportSize { Width = 800, Height = 600 },
-                    Redaction = new ObservationRedaction(0, 0),
                     Tree = new SemanticNode(new NodeRef("root", "1"), Role: "root", Children: nodes),
                 }
             );

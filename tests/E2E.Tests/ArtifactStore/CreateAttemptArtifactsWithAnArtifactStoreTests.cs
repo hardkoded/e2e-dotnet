@@ -96,11 +96,11 @@ public sealed class CreateAttemptArtifactsWithAnArtifactStoreTests : ArtifactSto
         Assert.Equal(ArtifactRedaction.Incomplete, record.Redaction);
         Assert.Equal("web/test-1/attempt-0/video/video.webm", record.Path);
 
-        // Other kinds carry no start time and stay vouched for.
+        // Other kinds carry no start time.
         File.WriteAllText(Path.Combine(artifacts.Dir, "shot.png"), "x");
         artifacts.Sink.Register(ArtifactKind.Screenshot, "shot.png");
         await artifacts.SettleAsync();
-        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[1].Redaction);
+        Assert.Equal(ArtifactRedaction.Incomplete, artifacts.Records[1].Redaction);
         Assert.Null(artifacts.Records[1].StartedAt);
         Assert.Null(store.Puts[1].StartedAt);
     }

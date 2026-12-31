@@ -253,7 +253,7 @@ internal sealed class DecisionStep
         }
     }
 
-    /// <summary>A fresh look: the tree, and masked pixels when allowed. <paramref name="typing"/> keeps a filled field's row for verdict views.</summary>
+    /// <summary>A fresh look: the tree, and pixels when allowed. <paramref name="typing"/> keeps a filled field's row for verdict views.</summary>
     private async Task<View> ViewAsync(bool typing)
     {
         var observation = await _ctx.ObserveAsync(new ExecutorObserveOptions { Tree = true, Pixels = _vision }, Signal)

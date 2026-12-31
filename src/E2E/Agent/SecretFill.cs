@@ -78,7 +78,7 @@ internal static class SecretFill
             );
         }
 
-        // A password belongs in a password field, where the surface masks it. A generic secret has no field of its
+        // A password belongs in a password field, where the tree leaves its value out. A generic secret has no field of its
         // own: it goes wherever the test says, and redaction covers the value the moment it shows on screen.
         // The config says what the secret is for, not the handle a test built.
         var inputPurpose = string.IsNullOrEmpty(node.InputPurpose) ? "none" : node.InputPurpose;

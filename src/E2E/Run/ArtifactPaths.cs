@@ -454,13 +454,13 @@ internal static partial class ArtifactPaths
         ];
 
     /// <summary>
-    /// How much of each kind the runner masked. A screenshot masks secure fields at the source; a log passes through the secret redactor.
-    /// A recording masks nothing: a secure field renders its own dots, but anything else the screen showed is in the frames. A download is
+    /// How much of each kind the runner rewrote. A log passes through the secret redactor. A screenshot and a recording show whatever the
+    /// screen showed. A download is
     /// whatever the app served, bytes the runner did not write and does not rewrite: it is <c>Incomplete</c> unless the sink scanned it (see
     /// <see cref="RedactDownload"/>), so a store exporting only vouched-for artifacts holds it back. Upstream's <c>REDACTION_BY_KIND</c>.
     /// </summary>
     internal static ArtifactRedaction RedactionByKind(ArtifactKind kind) =>
-        kind is ArtifactKind.Screenshot or ArtifactKind.Log ? ArtifactRedaction.Complete : ArtifactRedaction.Incomplete;
+        kind is ArtifactKind.Log ? ArtifactRedaction.Complete : ArtifactRedaction.Incomplete;
 
     /// <summary>
     /// Creates the artifact directory for one attempt and a sink that registers produced files under report-relative paths, measuring and

@@ -55,7 +55,7 @@ public IReadOnlyList<ExecutorImage> Images { get; init; }
 ```
 
 
-The masked screenshots that belong to the prompt, in order; empty unless the call asked for pixels.
+The screenshots that belong to the prompt, in order; empty unless the call asked for pixels.
 
 **Value:** [IReadOnlyList&lt;ExecutorImage&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

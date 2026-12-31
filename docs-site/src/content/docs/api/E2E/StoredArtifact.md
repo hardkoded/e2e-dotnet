@@ -130,8 +130,9 @@ public required ArtifactRedaction Redaction { get; init; }
 ```
 
 
-How much of the file the runner masked, as the report records it. A [Download](/api/E2E.Reports/ArtifactKind/#E2E_Reports_ArtifactKind_Download) is
-[Incomplete](/api/E2E.Reports/ArtifactRedaction/#E2E_Reports_ArtifactRedaction_Incomplete) unless the runner ran it as text through the session's secret values; a store that exports
+How much of the file the runner rewrote, as the report records it. A [Screenshot](/api/E2E.Reports/ArtifactKind/#E2E_Reports_ArtifactKind_Screenshot) and a
+[Video](/api/E2E.Reports/ArtifactKind/#E2E_Reports_ArtifactKind_Video) are [Incomplete](/api/E2E.Reports/ArtifactRedaction/#E2E_Reports_ArtifactRedaction_Incomplete): they show whatever the screen showed. A
+[Download](/api/E2E.Reports/ArtifactKind/#E2E_Reports_ArtifactKind_Download) is [Incomplete](/api/E2E.Reports/ArtifactRedaction/#E2E_Reports_ArtifactRedaction_Incomplete) unless the runner ran it as text through the session's secret values; a store that exports
 only what the runner vouches for reads this rather than the kind.
 
 **Value:** [ArtifactRedaction](/api/E2E.Reports/ArtifactRedaction/)

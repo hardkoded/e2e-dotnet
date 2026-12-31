@@ -549,10 +549,9 @@ public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationTo
 ```
 
 
-Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+Captures an evidence screenshot. The file is an attempt artifact under
 `screenshots/`, and the returned path is absolute (upstream's `screen.screenshot`). A screenshot taken while the page navigates
-captures the document showing. Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots, and `POLICY_DENIED` on iOS
-and Android when a secure field on screen has no bounds to mask.
+captures the document showing. Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots.
 
 **Parameters**
 
@@ -573,10 +572,9 @@ public Task<string> ScreenshotAsync(string? label = null, AppScreenshotOptions? 
 ```
 
 
-Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+Captures an evidence screenshot. The file is an attempt artifact under
 `screenshots/`, and the returned path is absolute (upstream's `screen.screenshot`). A screenshot taken while the page navigates
-captures the document showing. Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots, and `POLICY_DENIED` on iOS
-and Android when a secure field on screen has no bounds to mask.
+captures the document showing. Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots.
 
 **Parameters**
 
@@ -598,7 +596,7 @@ public Task<string> ScreenshotAsync(string? label, CancellationToken cancellatio
 ```
 
 
-Captures a redacted evidence screenshot of the viewport, as `ScreenshotAsync` does.
+Captures an evidence screenshot of the viewport, as `ScreenshotAsync` does.
 
 **Parameters**
 

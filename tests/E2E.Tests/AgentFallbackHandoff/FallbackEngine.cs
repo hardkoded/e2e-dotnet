@@ -229,7 +229,7 @@ internal sealed class FallbackEngine
         public Task ClearStateAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new EngineScreenshot(FallbackFixtures.Shot(1), 1, 0));
+            Task.FromResult(new EngineScreenshot(FallbackFixtures.Shot(1), 1));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -245,9 +245,19 @@ internal sealed class FallbackEngine
             : FallbackFixtures.TreeOf(FallbackFixtures.Save);
 
         // An engine that takes pixels answers a look that asks for them with its screenshot, unless the test's own look says otherwise.
-        return
-            options?.Pixels == true && observation is { TreeUnavailable: false, Pixels: null, MaskedRegionCount: null }
-            ? observation.WithPixels(FallbackFixtures.Screenshot(1), null)
+        return options?.Pixels == true && observation is { TreeUnavailable: false, Pixels: null }
+            ? new Observation
+            {
+                Route = observation.Route,
+                Location = observation.Location,
+                Tabs = observation.Tabs,
+                Roots = observation.Roots,
+                Truncated = observation.Truncated,
+                KeyboardVisible = observation.KeyboardVisible,
+                Viewport = observation.Viewport,
+                Revision = observation.Revision,
+                Pixels = FallbackFixtures.Screenshot(1),
+            }
             : observation;
     }
 
@@ -324,8 +334,8 @@ internal static class FallbackFixtures
             Pixels = Screenshot(value),
         };
 
-    /// <summary>The screenshot of <see cref="PixelSnapshot"/>, with its masked regions counted as none.</summary>
-    public static EngineScreenshot Screenshot(byte value) => new(Shot(value), 1, 0);
+    /// <summary>The screenshot of <see cref="PixelSnapshot"/>.</summary>
+    public static EngineScreenshot Screenshot(byte value) => new(Shot(value), 1);
 
     /// <summary>A 2 by 2 PNG whose first byte is <paramref name="value"/>, so each capture differs from the one before it.</summary>
     public static byte[] Shot(byte value)

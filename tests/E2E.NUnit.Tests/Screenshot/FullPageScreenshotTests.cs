@@ -8,28 +8,28 @@ using static E2E.NUnit.Tests.Screenshot.Png;
 namespace E2E.NUnit.Tests.Screenshot;
 
 /// <summary>
-/// <c>test.describe('full page screenshot')</c> of upstream's <c>apps/testbed/tests/screenshot.e2e.ts</c>: the whole page masks every
-/// password field on it, a full-page <c>ToHaveScreenshotAsync</c> puts its masks where they sit on the page however far it is scrolled, and a
+/// <c>test.describe('full page screenshot')</c> of upstream's <c>apps/testbed/tests/screenshot.e2e.ts</c>: the whole page holds what is
+/// below the viewport, a full-page <c>ToHaveScreenshotAsync</c> puts its masks where they sit on the page however far it is scrolled, and a
 /// clip past the end of the page is refused.
 /// </summary>
 public sealed class FullPageScreenshotTests : ScreenshotTest
 {
     [Test]
-    public async Task Masks_a_password_field_below_the_viewport()
+    public async Task Captures_content_below_the_viewport()
     {
         await WebContext.SetViewportAsync(500, 500);
         await WebContext.GotoAsync(
             Content(
                 """
-                <style>body { margin: 0; } input { position: absolute; top: 900px; left: 0; width: 200px; height: 40px; background: white; border: 0; }</style>
+                <style>body { margin: 0; } .below { position: absolute; top: 900px; left: 0; width: 200px; height: 40px; background: #00ff00; }</style>
                 <div style="height: 1200px;"></div>
-                <input type="password" value="hunter2">
+                <div class="below"></div>
                 """
             )
         );
         var screenshot = Read(await Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true }));
         Assert.That(screenshot.Height, Is.EqualTo(1200));
-        Assert.That(Rgb(screenshot, 100, 920), Is.EqualTo((0, 0, 0)));
+        Assert.That(Rgb(screenshot, 150, 920), Is.EqualTo((0, 255, 0)));
         Assert.That(Rgb(screenshot, 100, 960), Is.EqualTo((255, 255, 255)));
     }
 

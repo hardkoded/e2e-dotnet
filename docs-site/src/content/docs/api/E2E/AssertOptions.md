@@ -117,7 +117,7 @@ public bool? Screenshot { get; init; }
 ```
 
 
-Keep a redacted screenshot of the judged screen under the attempt's results, and name it in
+Keep a screenshot of the judged screen under the attempt's results, and name it in
 [Screenshot](/api/E2E/AgentException/#E2E_AgentException_Screenshot) when the judgment fails. On by default.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)

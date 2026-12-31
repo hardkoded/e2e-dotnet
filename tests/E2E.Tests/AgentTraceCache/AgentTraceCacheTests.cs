@@ -458,7 +458,6 @@ public sealed class AgentTraceCacheTests
                         ? snapshot with
                         {
                             Pixels = new ObservationPixels(TinyPng, "image/png", 2, 2, 1),
-                            MaskedRegionCount = 0,
                         }
                         : snapshot;
                 },

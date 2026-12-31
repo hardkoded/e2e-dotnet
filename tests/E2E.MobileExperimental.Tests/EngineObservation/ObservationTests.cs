@@ -186,20 +186,16 @@ public sealed class ObservationTests : HarnessTestBase
     }
 
     [Fact]
-    public async Task Captures_pixels_on_request_masks_every_secure_node_normalizes_status_bar_only_for_comparable_shots_and_degrades_to_tree_only_on_failure()
+    public async Task Captures_pixels_on_request_as_the_device_drew_them_normalizes_status_bar_only_for_comparable_shots_and_degrades_to_tree_only_on_failure()
     {
         var h = NewHarness();
-        Shoot(h, SolidPng(195, 422, 4));
+        var png = SolidPng(195, 422, 4);
+        Shoot(h, png);
         await h.OpenHandleAsync();
         var snapshot = await Observe(h, new ObserveOptions { Pixels = true });
         Assert.NotNull(snapshot.Pixels);
         Assert.Equal("image/png", snapshot.Pixels!.MediaType);
-        Assert.NotEmpty(snapshot.Pixels.Data);
-        Assert.Equal(1, snapshot.MaskedRegionCount);
-        var decoded = PngHelpers.DecodePng(snapshot.Pixels.Data);
-        Assert.Equal((195, 422), (decoded.Width, decoded.Height));
-        Assert.Equal([0, 0, 0], PixelAt(decoded, 100, 290 / 2));
-        Assert.Equal([255, 255, 255], PixelAt(decoded, 100, 240 / 2));
+        Assert.Equal(png, snapshot.Pixels.Data);
 
         await Observe(h, new ObserveOptions { Pixels = true, Comparable = true });
         var shots = h.Fake.Of("screenshot");
@@ -223,21 +219,17 @@ public sealed class ObservationTests : HarnessTestBase
                 ],
             });
         var android = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Equal(1, android.MaskedRegionCount);
+        Assert.NotNull(android.Pixels);
         var password = EngineHelpers.Named(android.Root, "Password");
         Assert.Equal("textbox", password.Role);
         Assert.Equal("password", password.InputPurpose);
         Assert.Equal(true, password.States?.Secure);
         Assert.Null(password.Value);
-        var androidPixels = PngHelpers.DecodePng(android.Pixels!.Data);
-        Assert.Equal([0, 0, 0], PixelAt(androidPixels, 100, 290 / 2));
-        Assert.Equal([255, 255, 255], PixelAt(androidPixels, 100, 240 / 2));
 
         h.Fake.Respond("snapshot", () => ScreenHelpers.SettingsSnapshot);
         h.Fake.Respond("screenshot", () => throw new Refusal(DriverErrorCode.EngineFailure, "screenshot failed"));
         var treeOnly = await Observe(h, new ObserveOptions { Pixels = true });
         Assert.Null(treeOnly.Pixels);
-        Assert.Null(treeOnly.MaskedRegionCount);
         Assert.Single(treeOnly.Root.Children!);
     }
 
@@ -259,278 +251,6 @@ public sealed class ObservationTests : HarnessTestBase
         h.Fake.Respond("screenshot", () => throw new Refusal(DriverErrorCode.AppNotOpen, "the app closed"));
         var invalid = await Assert.ThrowsAsync<EngineException>(() => Observe(h, new ObserveOptions { Pixels = true }));
         Assert.Equal("INVALID_STATE", invalid.Code);
-    }
-
-    [Fact]
-    public async Task Withholds_the_pixels_of_a_screen_with_a_secure_field_when_the_image_cannot_be_read_or_decoded_or_when_a_secure_field_has_no_bounds()
-    {
-        var h = NewHarness();
-        var headerOnly = PngHelpers.EncodePng(new DecodedPng(195, 422, 4, new byte[195 * 422 * 4]))[..33];
-        await h.OpenHandleAsync();
-        foreach (var bytes in new[] { new byte[] { 1, 2, 3 }, headerOnly })
-        {
-            Shoot(h, bytes);
-            var observation = await Observe(h, new ObserveOptions { Pixels = true });
-            Assert.Null(observation.Pixels);
-            Assert.Null(observation.MaskedRegionCount);
-            Assert.Single(observation.Root.Children!);
-            var shotError = await Assert.ThrowsAsync<EngineException>(() => Screenshot(h));
-            Assert.Equal("ENGINE_FAILURE", shotError.Code);
-        }
-
-        h.Fake.Respond("screenshot", () => throw new Exception("screenshot failed"));
-        h.Fake.Respond("snapshot", () => new ScreenFixture
-            {
-                Nodes =
-                [
-                    new Node("application")
-                    {
-                        Depth = 0,
-                        Label = "Bank",
-                        Rect = new CoreRect(0, 0, 390, 844),
-                    },
-                    new Node("SecureTextField")
-                    {
-                        Depth = 1,
-                        Label = "PIN",
-                        Secure = true,
-                        Rect = Nowhere,
-                    },
-                ],
-            });
-        var screenshots = h.Fake.Of("screenshot").Count;
-        var unbounded = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Null(unbounded.Pixels);
-        Assert.Equal(0, unbounded.MaskedRegionCount);
-        var policy = await Assert.ThrowsAsync<ConfigurationException>(() => Screenshot(h));
-        Assert.Equal("POLICY_DENIED", policy.Code);
-        Assert.Equal(screenshots, h.Fake.Of("screenshot").Count);
-    }
-
-    [Fact]
-    public async Task Withholds_the_pixels_of_a_cut_tree_which_may_leave_out_a_secure_field_and_keeps_those_of_a_small_complete_one()
-    {
-        var h = NewHarness();
-        Shoot(h, SolidPng(195, 422, 4));
-        await h.OpenHandleAsync();
-        Node[] nodes = [new Node("Application") { Depth = 0, Label = "Bank" }];
-
-        h.Fake.Respond("snapshot", () => new ScreenFixture { Nodes = nodes, Truncated = true });
-        var cut = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.True(cut.Truncated);
-        Assert.Equal(0, cut.MaskedRegionCount);
-        Assert.Null(cut.Pixels);
-        var policy = await Assert.ThrowsAsync<ConfigurationException>(() => Screenshot(h));
-        Assert.Equal("POLICY_DENIED", policy.Code);
-        Assert.Empty(h.Fake.Of("screenshot"));
-
-        h.Fake.Respond("snapshot", () => new ScreenFixture { Nodes = nodes, Truncated = false });
-        Assert.NotNull((await Observe(h, new ObserveOptions { Pixels = true })).Pixels);
-        Assert.NotNull(await Screenshot(h));
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_that_moves_during_a_capture_where_a_second_one_finds_it_and_withholds_the_image_while_it_keeps_moving()
-    {
-        var h = NewHarness();
-        Shoot(h, SolidPng(195, 422, 4));
-        await h.OpenHandleAsync();
-        var tops = new List<int>();
-        int Shift()
-        {
-            var first = tops[0];
-            tops.RemoveAt(0);
-            return first;
-        }
-
-        void ShowAt(params int[] next)
-        {
-            tops.Clear();
-            tops.AddRange(next);
-            h.Fake.Respond("snapshot", () =>
-            {
-                var y = tops.Count > 1 ? Shift() : tops[0];
-                return new ScreenFixture
-                {
-                    Nodes =
-                    [
-                        new Node("Application")
-                        {
-                            Depth = 0,
-                            Label = "Bank",
-                            Rect = new CoreRect(0, 0, 390, 844),
-                        },
-                        new Node("SecureTextField")
-                        {
-                            Depth = 1,
-                            Label = "PIN",
-                            Secure = true,
-                            Rect = new CoreRect(0, y, 390, 40),
-                        },
-                    ],
-                };
-            });
-        }
-
-        static void AssertColors(byte[] data, int expectedTop, int expectedBottom)
-        {
-            var image = PngHelpers.DecodePng(data);
-            Assert.Equal([expectedTop, expectedTop, expectedTop], PixelAt(image, 100, 120 / 2));
-            Assert.Equal([expectedBottom, expectedBottom, expectedBottom], PixelAt(image, 100, 620 / 2));
-        }
-
-        ShowAt(100, 600);
-        var moved = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Equal(1, moved.MaskedRegionCount);
-        Assert.Equal(600d, EngineHelpers.Named(moved.Root, "PIN").Rect!.Y);
-        AssertColors(moved.Pixels!.Data, 255, 0);
-        ShowAt(100, 600);
-        var written = await Screenshot(h);
-        AssertColors(await BytesOf(written), 255, 0);
-
-        ShowAt(100, 300, 600);
-        var moving = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Null(moving.Pixels);
-        var before = h.Fake.Of("screenshot").Count;
-        ShowAt(100, 300, 600);
-        var movedError = await Assert.ThrowsAsync<EngineException>(() => Screenshot(h));
-        Assert.Equal("ENGINE_FAILURE", movedError.Code);
-        Assert.Contains("moved", movedError.Message, StringComparison.Ordinal);
-        Assert.Equal(before + 2, h.Fake.Of("screenshot").Count);
-    }
-
-    [Fact]
-    public async Task Masks_both_places_of_a_secure_field_that_moved_by_less_than_a_dp_around_the_image()
-    {
-        var h = NewHarness(new HarnessOptions { Platform = Platform.Android });
-        Shoot(
-            h,
-            PngHelpers.EncodePng(new DecodedPng(1170, 2532, 3, [.. Enumerable.Repeat((byte)255, 1170 * 2532 * 3)]))
-        );
-        await h.OpenHandleAsync();
-        var left = 10.0;
-        h.Fake.Respond("snapshot", () =>
-        {
-            var rect = new CoreRect(left, 100, 100, 40);
-            left = 10 + (2.0 / 3.0);
-            return new ScreenFixture
-            {
-                Scale = 3,
-                Nodes =
-                [
-                    new Node("android.widget.FrameLayout") { Depth = 0, Rect = new CoreRect(0, 0, 390, 844) },
-                    new Node("android.widget.EditText")
-                    {
-                        Depth = 1,
-                        Label = "PIN",
-                        Secure = true,
-                        Rect = rect,
-                    },
-                ],
-            };
-        });
-        var seen = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Equal(1, seen.MaskedRegionCount);
-        var image = PngHelpers.DecodePng(seen.Pixels!.Data);
-        Assert.Equal(
-            new[] { 255, 0, 0, 255 },
-            new[] { 29, 30, 331, 332 }.Select(x => PixelAt(image, x, 360)[0]).ToArray()
-        );
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_that_appears_only_while_the_image_is_taken_and_withholds_one_that_keeps_coming_and_going()
-    {
-        var h = NewHarness();
-        Shoot(h, SolidPng(195, 422, 4));
-        await h.OpenHandleAsync();
-        var queue = new List<bool>();
-        bool Shift()
-        {
-            var first = queue[0];
-            queue.RemoveAt(0);
-            return first;
-        }
-
-        void ShowSecure(params bool[] next)
-        {
-            queue.Clear();
-            queue.AddRange(next);
-            h.Fake.Respond("snapshot", () =>
-            {
-                var shown = queue.Count > 1 ? Shift() : queue[0];
-                var app = new Node("Application")
-                {
-                    Depth = 0,
-                    Label = "Bank",
-                    Rect = new CoreRect(0, 0, 390, 844),
-                };
-                var pin = new Node("SecureTextField")
-                {
-                    Depth = 1,
-                    Label = "PIN",
-                    Secure = true,
-                    Rect = new CoreRect(0, 600, 390, 40),
-                };
-                return new ScreenFixture { Nodes = shown ? [app, pin] : [app] };
-            });
-        }
-
-        ShowSecure(false, true);
-        var seen = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Equal(1, seen.MaskedRegionCount);
-        Assert.Equal([0, 0, 0], PixelAt(PngHelpers.DecodePng(seen.Pixels!.Data), 100, 310));
-        ShowSecure(false, true);
-        var written = await Screenshot(h);
-        var writtenBytes = await BytesOf(written);
-        Assert.Equal(new[] { 0, 0, 0 }, PixelAt(PngHelpers.DecodePng(writtenBytes), 100, 310));
-
-        ShowSecure(false, true, false);
-        Assert.Null((await Observe(h, new ObserveOptions { Pixels = true })).Pixels);
-        ShowSecure(false, true, false);
-        var withheld = await Assert.ThrowsAsync<EngineException>(() => Screenshot(h));
-        Assert.Equal("ENGINE_FAILURE", withheld.Code);
-        Assert.Contains("withheld", withheld.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_on_a_screenshot_that_came_back_turned_90_degrees_from_the_screen()
-    {
-        var h = NewHarness();
-        Shoot(h, SolidPng(130, 282, 3, 200));
-        h.Fake.Respond("snapshot", () => new ScreenFixture
-            {
-                Viewport = new CoreViewportSize(844, 390),
-                Nodes =
-                [
-                    new Node("application")
-                    {
-                        Depth = 0,
-                        Label = "Bank",
-                        Rect = new CoreRect(0, 0, 844, 390),
-                    },
-                    new Node("SecureTextField")
-                    {
-                        Depth = 1,
-                        Label = "Password",
-                        Secure = true,
-                        Rect = new CoreRect(100, 210, 300, 45),
-                    },
-                ],
-            });
-        await h.OpenHandleAsync();
-        var capture = await Observe(h, new ObserveOptions { Pixels = true });
-        Assert.Equal(1, capture.MaskedRegionCount);
-        var shots = new List<byte[]> { capture.Pixels!.Data, await BytesOf(await Screenshot(h)) };
-        foreach (var shot in shots)
-        {
-            var image = PngHelpers.DecodePng(shot);
-            Assert.Equal([0, 0, 0], PixelAt(image, 50, 80));
-            Assert.Equal([0, 0, 0], PixelAt(image, 75, 200));
-            Assert.Equal([200, 200, 200], PixelAt(image, 50, 200));
-            Assert.Equal([200, 200, 200], PixelAt(image, 75, 80));
-            Assert.Equal([200, 200, 200], PixelAt(image, 20, 77));
-        }
     }
 
     [Theory]

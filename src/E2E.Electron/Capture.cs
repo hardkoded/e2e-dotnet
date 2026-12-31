@@ -11,32 +11,22 @@ using E2E.Engine.InPage;
 namespace E2E.Electron;
 
 /// <summary>
-/// Pixels: screenshots of the viewport or the whole page with every password field and nested document painted over, withheld when the
-/// window holds one no mask reaches. Port of upstream's <c>capture.ts</c>. .NET-only holder name: C# has no free functions.
+/// Pixels: screenshots of the viewport or the whole page, held still while they are taken. Port of upstream's <c>capture.ts</c>. .NET-only
+/// holder name: C# has no free functions.
 /// </summary>
 internal static partial class Capture
 {
-    /// <summary>Everything that can hold a secure value or show another document in a screenshot: masked, or the capture is not taken. Upstream's <c>MASKED_SELECTOR</c>.</summary>
-    private static readonly string MaskedSelector = string.Join(
-        ", ",
-        new[] { "input[type=password i]" }.Concat(Snapshot.MaskedTags.Select(tag => tag.ToLowerInvariant()))
-    );
-
     /// <summary>The most pixels on a side one <c>Page.captureScreenshot</c> paints; Chromium's limit for a single compositor frame. Upstream's <c>MAX_CAPTURE_PIXELS</c>.</summary>
     private const int MaxCapturePixels = 16_384;
 
-    private const string Unread =
-        "the window's document could not be read to check what its masks cover, so the screenshot is withheld";
-
-    // One capture of a page at a time: the masks are the page's, and a second capture would take the first one's away. Upstream's `captures`.
+    // One capture of a page at a time: the hold on the page is shared, and a second capture would end the first one's. Upstream's `captures`.
     private static readonly ConditionalWeakTable<PageTarget, Turns> Captures = new();
 
     /// <summary>
-    /// Adds the pixels of the viewport, or with <paramref name="fullPage"/> of the whole page, to an observation of a read window, or leaves
-    /// them out when they are withheld. Upstream's <c>withPixels</c>.
+    /// Adds the pixels of the viewport, or with <paramref name="fullPage"/> of the whole page, to an observation of a read window. Upstream's
+    /// <c>withPixels</c>.
     /// </summary>
     public static async Task<EngineSnapshot> WithPixelsAsync(
-        DevTools devtools,
         WindowRead raw,
         EngineSnapshot snapshot,
         bool fullPage = false,
@@ -44,24 +34,11 @@ internal static partial class Capture
     )
     {
         // The pixels are of the document the snapshot describes, or the observation is taken again.
-        var capture = await Locate
-            .InDocumentAsync(raw.Window, raw.Generation, async () =>
-                await MaskedCaptureAsync(
-                        devtools,
-                        raw.Window,
-                        await UnmaskableAsync(devtools, raw.Window).ConfigureAwait(false),
-                        scale,
-                        fullPage ? new EngineScreenshotOptions(true) : null
-                    )
-                    .ConfigureAwait(false)
+        var shot = await Locate
+            .InDocumentAsync(raw.Window, raw.Generation, () =>
+                CaptureAsync(raw.Window, scale, fullPage ? new EngineScreenshotOptions(true) : null)
             )
             .ConfigureAwait(false);
-        if (capture.Withheld is not null)
-        {
-            return snapshot with { MaskedRegionCount = capture.Masked };
-        }
-
-        var shot = capture.Shot!;
         var size = ReadPngSize(shot.Image) ?? throw new InvalidOperationException("the window capture is not a PNG");
         var css = shot.Page?.Width
             ?? (await raw.Window.Page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!.Width;
@@ -73,35 +50,18 @@ internal static partial class Capture
             css > 0 ? size.Width / css : 1,
             shot.Page is { } page ? new Point(page.ScrollX, page.ScrollY) : null
         );
-        return snapshot with { Pixels = pixels, MaskedRegionCount = capture.Masked };
+        return snapshot with { Pixels = pixels };
     }
 
     /// <summary>
-    /// <c>app.screenshot()</c>: the PNG of the window's viewport, or the whole page the region asks for, with its masks painted over; the
-    /// session names and writes the file. Refused with <c>POLICY_DENIED</c> when the capture is
-    /// withheld, or when the window loaded another document while the capture waited its turn. Upstream's
+    /// <c>app.screenshot()</c>: the PNG of the window's viewport, or the whole page the region asks for; the session names and writes the
+    /// file. Refused with <c>POLICY_DENIED</c> when the window loaded another document while the capture waited its turn. Upstream's
     /// <c>screenshotBytes</c>.
     /// </summary>
-    public static async Task<byte[]> ScreenshotBytesAsync(
-        DevTools devtools,
-        AppWindow window,
-        EngineScreenshotOptions? region = null
-    )
+    public static async Task<byte[]> ScreenshotBytesAsync(AppWindow window, EngineScreenshotOptions? region = null)
     {
         var generation = window.Page.Generation;
-        var capture = await MaskedCaptureAsync(
-                devtools,
-                window,
-                await UnmaskableAsync(devtools, window).ConfigureAwait(false),
-                ScreenshotScale.Device,
-                region
-            )
-            .ConfigureAwait(false);
-        if (capture.Withheld is not null)
-        {
-            throw new ConfigurationException("POLICY_DENIED", capture.Withheld);
-        }
-
+        var shot = await CaptureAsync(window, ScreenshotScale.Device, region).ConfigureAwait(false);
         if (window.Page.Generation != generation)
         {
             throw new ConfigurationException(
@@ -110,7 +70,7 @@ internal static partial class Capture
             );
         }
 
-        return capture.Shot!.Image;
+        return shot.Image;
     }
 
     /// <summary>
@@ -131,40 +91,15 @@ internal static partial class Capture
         return width > 0 && height > 0 ? (width, height) : null;
     }
 
-    /// <summary>
-    /// How many password fields and nested documents in the window's document no selector mask reaches; see
-    /// <see cref="DomSnapshot.UnmaskableCount"/>. Null when the document could not be read: nothing is then known to be masked. Upstream's
-    /// <c>unmaskable</c>.
-    /// </summary>
-    private static async Task<int?> UnmaskableAsync(DevTools devtools, AppWindow window) =>
-        (await devtools.SnapshotAsync(window.Page).ConfigureAwait(false))?.UnmaskableCount();
-
-    private static string OutOfReach(int count)
-    {
-        var plural = count == 1 ? "" : "s";
-        return $"the window shows {count} password field{plural} or nested document{plural} inside a closed shadow root, which no mask reaches, so the screenshot is withheld";
-    }
-
-    /// <summary>
-    /// The one way pixels leave a window: every password field and nested document painted over, and nothing returned when one sits in a
-    /// closed shadow root, out of every selector's reach. <paramref name="unmaskableBefore"/> is that count from a read the caller already
-    /// has. The app may render such an element while the capture runs, inside a closed shadow root or beside the masks already placed, so the
-    /// document is read again before the pixels go out. Upstream's <c>maskedCapture</c>.
-    /// </summary>
-    private static Task<MaskedCapture> MaskedCaptureAsync(
-        DevTools devtools,
-        AppWindow window,
-        int? unmaskableBefore,
-        ScreenshotScale scale,
-        EngineScreenshotOptions? region
-    )
+    /// <summary>One capture of the page at a time. Upstream's <c>capture</c>.</summary>
+    private static Task<Shot> CaptureAsync(AppWindow window, ScreenshotScale scale, EngineScreenshotOptions? region)
     {
         var turns = Captures.GetOrCreateValue(window.Page);
         lock (turns)
         {
             var turn = turns
                 .Last.ContinueWith(
-                    _ => CaptureUnderMasksAsync(devtools, window, unmaskableBefore, scale, region),
+                    _ => CaptureStillAsync(window, scale, region),
                     CancellationToken.None,
                     TaskContinuationOptions.None,
                     TaskScheduler.Default
@@ -180,112 +115,39 @@ internal static partial class Capture
         }
     }
 
-    private static async Task<MaskedCapture> CaptureUnderMasksAsync(
-        DevTools devtools,
+    // The page is held still, caret hidden and animations stopped, and let go whatever became of the capture. Upstream's `captureStill`.
+    private static async Task<Shot> CaptureStillAsync(
         AppWindow window,
-        int? unmaskableBefore,
         ScreenshotScale scale,
         EngineScreenshotOptions? region
     )
     {
         var page = window.Page;
-        if (unmaskableBefore is null)
-        {
-            return new MaskedCapture((await RemoveAsync(page).ConfigureAwait(false))!.Count, null, Unread);
-        }
-
-        if (unmaskableBefore > 0)
-        {
-            return new MaskedCapture(
-                (await RemoveAsync(page).ConfigureAwait(false))!.Count,
-                null,
-                OutOfReach(unmaskableBefore.Value)
-            );
-        }
-
-        var placed = (await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, MaskedSelector).ConfigureAwait(false))!;
-        var masked = placed.Count;
-        Shot shot;
-        MaskState? after;
+        await page.EvaluateAsync<System.Text.Json.JsonElement>(Masks.PlaceMasks).ConfigureAwait(false);
         try
         {
-            shot = region is not ({ FullPage: true } or { Clip: not null })
+            return region is not ({ FullPage: true } or { Clip: not null })
                 ? await CaptureViewportAsync(window, scale).ConfigureAwait(false)
                 : await CapturePageAsync(window, scale, region).ConfigureAwait(false);
         }
         finally
         {
-            // The masks never outlive the capture, whatever became of it.
-            after = await RemoveQuietlyAsync(page).ConfigureAwait(false);
+            await LetGoAsync(page).ConfigureAwait(false);
         }
-
-        // A document that navigated or reloaded under the capture took its masks with it: the image may show the new one bare.
-        if (!placed.Placed)
-        {
-            return new MaskedCapture(
-                masked,
-                null,
-                "a mask did not cover the password field or nested document it was placed over, so the screenshot is withheld"
-            );
-        }
-
-        if (after?.Placed != true)
-        {
-            return new MaskedCapture(
-                masked,
-                null,
-                "the masks did not last through the screenshot (the window loaded another document, or the page removed them), so the screenshot is withheld"
-            );
-        }
-
-        var unmaskableAfter = await UnmaskableAsync(devtools, window).ConfigureAwait(false);
-        if (unmaskableAfter is null)
-        {
-            return new MaskedCapture(masked, null, Unread);
-        }
-
-        if (unmaskableAfter > 0)
-        {
-            return new MaskedCapture(masked, null, OutOfReach(unmaskableAfter.Value));
-        }
-
-        if (after.Count > masked)
-        {
-            return new MaskedCapture(
-                masked,
-                null,
-                "a password field or nested document appeared while the screenshot was taken, after its masks were placed, so the screenshot is withheld"
-            );
-        }
-
-        // A mask is painted where its element was measured: one a script moved since may show beside its mask.
-        if (after.Boxes != placed.Boxes)
-        {
-            return new MaskedCapture(
-                masked,
-                null,
-                "a password field or nested document moved while the screenshot was taken, out from under its mask, so the screenshot is withheld"
-            );
-        }
-
-        return new MaskedCapture(masked, shot, null);
     }
 
-    private static Task<MaskState?> RemoveAsync(PageTarget page) =>
-        page.EvaluateAsync<MaskState>(Masks.RemoveMasks, MaskedSelector);
-
-    // Upstream's `.catch(() => undefined)`: a page that cannot say what is left of its masks answers nothing.
-    private static async Task<MaskState?> RemoveQuietlyAsync(PageTarget page)
+    // Upstream's `.catch(() => undefined)`: a page that cannot let go keeps the hold until it loads another document.
+    private static async Task LetGoAsync(PageTarget page)
     {
         try
         {
-            return await RemoveAsync(page).ConfigureAwait(false);
+            await page.EvaluateAsync<System.Text.Json.JsonElement>(Masks.RemoveMasks).ConfigureAwait(false);
         }
-#pragma warning disable CA1031 // Upstream's catch takes any failure: the masks' state is then unknown.
+#pragma warning disable CA1031 // Upstream's catch takes any failure.
         catch (Exception cause) when (cause is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            return null;
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
     }
 
@@ -333,8 +195,7 @@ internal static partial class Capture
 
     /// <summary>
     /// The window's whole page as a PNG, cut to the region's clip: Chromium paints past the viewport without scrolling or resizing the
-    /// window. A fixed element, the masks among them, lands where it shows at the current scroll, the same place in the page as the element it
-    /// covers. Upstream's <c>capturePage</c>.
+    /// window. Upstream's <c>capturePage</c>.
     /// </summary>
     private static async Task<Shot> CapturePageAsync(
         AppWindow window,
@@ -470,7 +331,4 @@ internal static partial class Capture
     private sealed record Shot(byte[] Image, PageShot? Page);
 
     private sealed record PageShot(double Width, double ScrollX, double ScrollY);
-
-    /// <summary>A capture with its masks painted over, or why it is withheld; <c>Masked</c> says how many regions the masks cover either way. Upstream's <c>MaskedCapture</c>.</summary>
-    private sealed record MaskedCapture(int Masked, Shot? Shot, string? Withheld);
 }

@@ -216,9 +216,8 @@ public sealed partial class WindowSession
         _engine.Actions.ScreenshotAsync(this, cancellationToken);
 
     /// <summary>
-    /// A redacted screenshot as a PNG <see cref="Blob"/>: the main window with every secure field painted over, as <see cref="ScreenshotAsync(CancellationToken)"/>
-    /// returns it. An image that cannot be redacted is not returned at all. The Windows counterpart of <c>screenshot</c> in upstream's
-    /// <c>mobile/src/surface.ts</c>.
+    /// A screenshot as a PNG <see cref="Blob"/>: the main window, as <see cref="ScreenshotAsync(CancellationToken)"/> returns it. The Windows
+    /// counterpart of <c>screenshot</c> in upstream's <c>mobile/src/surface.ts</c>.
     /// </summary>
     public async Task<Blob?> ScreenshotBlobAsync(
         EngineScreenshotOptions? options,
@@ -234,8 +233,8 @@ public sealed partial class WindowSession
             );
         }
 
-        var masked = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
-        return Blob.FromBytes(masked.Png, "image/png");
+        var shot = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
+        return Blob.FromBytes(shot.Png, "image/png");
     }
 
     public ValueTask DisposeAsync() => new(CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None));

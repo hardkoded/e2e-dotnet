@@ -86,7 +86,7 @@ public sealed class EngineAttemptContext
 public sealed record EngineDownload(string Path, string SuggestedFilename);
 
 /// <summary>
-/// Upstream's <c>ObservationPixels</c>: an encoded image of the screen with every secure field covered, and its geometry. Named apart from
+/// Upstream's <c>ObservationPixels</c>: an encoded image of the screen and its geometry. Named apart from
 /// the port's <see cref="EngineScreenshot"/>, which carries no geometry.
 /// </summary>
 /// <param name="Data">The encoded image.</param>
@@ -106,13 +106,6 @@ public sealed record ObservationPixels(
     double Scale,
     Point? Scroll = null
 );
-
-/// <summary>Upstream's <c>PixelsWithheld</c> (<c>engine/surface.ts</c>): why pixels a caller asked for are not part of an observation.</summary>
-public enum PixelsWithheld
-{
-    /// <summary>The masked regions are fewer than the secure nodes, so the image cannot be proven redacted (upstream's <c>MASKING_UNPROVEN</c>).</summary>
-    MaskingUnproven,
-}
 
 /// <summary>
 /// How much of a node's box is inside the viewport, after clipping by the viewport and by every ancestor that clips its content (a scroll
@@ -270,14 +263,6 @@ public sealed record EngineSnapshot(SemanticNode Root, ViewportSize Viewport)
 
     /// <summary>The screen's pixels, when the engine took them.</summary>
     public ObservationPixels? Pixels { get; init; }
-
-    /// <summary>
-    /// How many regions the engine masked over the secure nodes it saw; the harness checks it covers every secure node. An engine asked for
-    /// pixels (<see cref="ObserveOptions.Pixels"/>) that cannot mask every secure node on screen omits <see cref="Pixels"/> and still
-    /// reports the regions it could mask, fewer than the secure nodes, so the session marks the observation
-    /// <see cref="PixelsWithheld.MaskingUnproven"/> instead of a missing screenshot.
-    /// </summary>
-    public int? MaskedRegionCount { get; init; }
 }
 
 /// <summary>
@@ -307,9 +292,6 @@ public sealed record SessionObservation
     /// <summary>The viewport the capture was taken in.</summary>
     public required ViewportSize Viewport { get; init; }
 
-    /// <summary>What the engine masked against the secure nodes it saw.</summary>
-    public required ObservationRedaction Redaction { get; init; }
-
     /// <summary>The semantic tree, with every node's ref stamped with this revision; null for a pixel-only capture.</summary>
     public SemanticNode? Tree { get; init; }
 
@@ -319,15 +301,6 @@ public sealed record SessionObservation
     /// <summary>Whether an on-screen keyboard is showing. Null when unknown; false only when the platform confirms it is absent.</summary>
     public bool? KeyboardVisible { get; init; }
 
-    /// <summary>The screenshot, only when its masked regions cover every secure node.</summary>
+    /// <summary>The screenshot.</summary>
     public ObservationPixels? Pixels { get; init; }
-
-    /// <summary>
-    /// Why pixels the engine answered with are not here: its masked regions (<see cref="ObservationRedaction.MaskedRegionCount"/>) are fewer than the
-    /// secure nodes, whether the engine sent the pixels or withheld them itself. Null when nothing was withheld.
-    /// </summary>
-    public PixelsWithheld? PixelsWithheld { get; init; }
 }
-
-/// <summary>Upstream's <c>Observation.redaction</c>: the counts the session judges a capture's pixels by; fewer masked regions than secure nodes withholds the pixels and keeps the tree.</summary>
-public sealed record ObservationRedaction(int SecureNodeCount, int MaskedRegionCount);

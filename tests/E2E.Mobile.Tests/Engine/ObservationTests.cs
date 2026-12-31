@@ -353,110 +353,10 @@ public sealed class ObservationTests
     }
 
     [Fact]
-    public async Task Counts_the_regions_it_paints_over_secure_fields_in_a_screenshot()
+    public async Task Captures_pixels_on_request_as_the_device_drew_them_and_degrades_to_tree_only_when_it_cannot()
     {
         var h = Harness.Create();
-        var png = PngCodec.Encode(PngCodec.Solid(195, 422, 4, 255));
-        h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
-        {
-            File.WriteAllBytes(options!["path"]!.GetValue<string>(), png);
-            return new JsonObject
-            {
-                ["path"] = options["path"]!.GetValue<string>(),
-                ["logicalWidth"] = 390,
-                ["logicalHeight"] = 844,
-            };
-        });
-        var session = await OpenAttempt(h);
-        var observation = await session.ObserveAsync(CancellationToken.None);
-        var secure = Walk(observation.Roots[0]).Count(node => node.States?.Secure == true);
-        Assert.True(secure > 0);
-        Assert.Equal(secure, (await session.ScreenshotAsync(CancellationToken.None)).MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Withholds_the_pixels_of_a_screen_with_a_secure_field_when_the_image_cannot_be_read_or_decoded()
-    {
-        var h = Harness.Create();
-        var artifactsDir = Directory.CreateTempSubdirectory("e2e-mobile-artifacts-");
-        try
-        {
-            // A PNG signature and header naming the size, with no image data behind them: the size reads, the decode fails.
-            var headerOnly = PngCodec.Encode(PngCodec.Solid(195, 422, 4, 0))[..33];
-            byte[] shot = [1, 2, 3];
-            h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
-            {
-                File.WriteAllBytes(options!["path"]!.GetValue<string>(), shot);
-                return new JsonObject { ["path"] = options["path"]!.GetValue<string>() };
-            });
-            var session = await Screens.OpenAttempt(h, artifactsDir.FullName);
-            foreach (var bytes in new[] { new byte[] { 1, 2, 3 }, headerOnly })
-            {
-                shot = bytes;
-                var observation = await session.ObserveAsync(
-                    new ObserveOptions { Pixels = true },
-                    TimeSpan.FromSeconds(30),
-                    CancellationToken.None
-                );
-                // No usable image was taken, so none was withheld, and the matcher waits for the next one.
-                Assert.Null(observation.Pixels);
-                Assert.Single(observation.Roots[0].Children!);
-                var withheld = await Assert.ThrowsAsync<EngineException>(() =>
-                    session.ScreenshotBlobAsync(
-                        null,
-                        OperationContext.Test with
-                        {
-                            Timeout = TimeSpan.FromSeconds(30),
-                        },
-                        CancellationToken.None
-                    )
-                );
-                Assert.Equal("ENGINE_FAILURE", withheld.Code);
-            }
-
-            // A secure field without bounds is unmaskable whatever the device would capture, so no screenshot is taken.
-            h.Fake.Respond(DeviceMethods.CaptureScreenshot, _ =>
-                throw new AgentDeviceError("COMMAND_FAILED", "screenshot failed")
-            );
-            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-                FakeDeviceClient.NodesOnly([
-                    N("e1", index: 0, depth: 0, type: "application", label: "Bank", rect: R(0, 0, 390, 844)),
-                    N("e2", index: 1, parentIndex: 0, depth: 1, type: "SecureTextField", label: "PIN"),
-                ])
-            );
-            var screenshots = h.Fake.Methods().Count(method => method == "capture.screenshot");
-            var unbounded = await session.ObserveAsync(
-                new ObserveOptions { Pixels = true },
-                TimeSpan.FromSeconds(30),
-                CancellationToken.None
-            );
-            Assert.Null(unbounded.Pixels);
-            Assert.Equal(0, unbounded.MaskedRegionCount);
-            var denied = await Assert.ThrowsAsync<ConfigurationException>(() =>
-                session.ScreenshotBlobAsync(
-                    null,
-                    OperationContext.Test with
-                    {
-                        Timeout = TimeSpan.FromSeconds(30),
-                    },
-                    CancellationToken.None
-                )
-            );
-            Assert.Equal("POLICY_DENIED", denied.Code);
-            Assert.Equal(screenshots, h.Fake.Methods().Count(method => method == "capture.screenshot"));
-            Assert.False(Directory.Exists(Path.Combine(artifactsDir.FullName, "screenshots")));
-        }
-        finally
-        {
-            artifactsDir.Delete(recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Captures_pixels_on_request_masks_every_secure_node_and_degrades_to_tree_only_when_it_cannot()
-    {
-        var h = Harness.Create();
-        // 390x844 viewport at half scale: a small white RGBA image keeps the encode cheap and still proves the bounds are scaled.
+        // 390x844 viewport at half scale: a small white RGBA image keeps the encode cheap.
         var png = PngCodec.Encode(PngCodec.Solid(195, 422, 4, 255));
         h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
         {
@@ -472,23 +372,12 @@ public sealed class ObservationTests
         );
         var pixels = observation.Pixels!;
         Assert.Equal(0.5, pixels.Scale);
-        // One secure node on the Settings fixture: the Password field at y=270, 44 tall.
-        Assert.Equal(1, pixels.MaskedRegionCount);
-        var decoded = PngCodec.Decode(pixels.Png);
-        Assert.Equal((195, 422), (decoded.Width, decoded.Height));
-        int[] At(DecodedPng image, int x, int y) =>
-            [
-                image.Pixels[(((y * 195) + x) * 4)],
-                image.Pixels[(((y * 195) + x) * 4) + 1],
-                image.Pixels[(((y * 195) + x) * 4) + 2],
-            ];
-        Assert.Equal([0, 0, 0], At(decoded, 100, 290 / 2));
-        Assert.Equal([255, 255, 255], At(decoded, 100, 240 / 2));
+        Assert.Equal(png, pixels.Png);
 
         // Without the option the observation is the tree alone.
         Assert.Null((await session.ObserveAsync(timeout, CancellationToken.None)).Pixels);
 
-        // Android flags a password EditText by attribute, not by class; it is painted over the same way.
+        // Android flags a password EditText by attribute, not by class.
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             FakeDeviceClient.NodesOnly([
                 N("e1", index: 0, depth: 0, type: "android.widget.FrameLayout", rect: new Rect(0, 0, 390, 844)),
@@ -506,29 +395,11 @@ public sealed class ObservationTests
             ])
         );
         var android = await session.ObserveAsync(new ObserveOptions { Pixels = true }, timeout, CancellationToken.None);
-        Assert.Equal(1, android.Pixels!.MaskedRegionCount);
+        Assert.NotNull(android.Pixels);
         var password = Named(android.Roots[0], "Password");
         Assert.Equal("textbox", password.Role);
         Assert.True(password.States!.Secure);
         Assert.Null(password.Value);
-        var androidPixels = PngCodec.Decode(android.Pixels.Png);
-        Assert.Equal([0, 0, 0], At(androidPixels, 100, 290 / 2));
-        Assert.Equal([255, 255, 255], At(androidPixels, 100, 240 / 2));
-
-        // A secure node without bounds cannot be masked: the tree ships, the image does not, and no region counts as masked.
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            FakeDeviceClient.NodesOnly([N("e1", type: "SecureTextField", label: "PIN", value: "1234")])
-        );
-        var unmaskable = await session.ObserveAsync(
-            new ObserveOptions { Pixels = true },
-            timeout,
-            CancellationToken.None
-        );
-        Assert.Null(unmaskable.Pixels);
-        Assert.Equal(0, unmaskable.MaskedRegionCount);
-        Assert.Single(unmaskable.Roots[0].Children!);
-        // A snapshot without geometry keeps the viewport the session last learned.
-        Assert.Equal(new TraceViewport(390, 844), unmaskable.Viewport);
 
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
         h.Fake.Respond(DeviceMethods.CaptureScreenshot, _ =>
@@ -541,64 +412,7 @@ public sealed class ObservationTests
         );
         // No screenshot was taken, so none was withheld.
         Assert.Null(treeOnly.Pixels);
-        Assert.Null(treeOnly.MaskedRegionCount);
         Assert.NotEmpty(treeOnly.Roots[0].Children!);
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_on_a_screenshot_that_came_back_turned_90_degrees_from_the_screen()
-    {
-        var h = Harness.Create();
-        // An iOS simulator in landscape can capture in portrait: a third of 390x844 for an 844x390 screen.
-        var png = PngCodec.Encode(PngCodec.Solid(130, 282, 3, 200));
-        h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
-        {
-            File.WriteAllBytes(options!["path"]!.GetValue<string>(), png);
-            return new JsonObject { ["path"] = options["path"]!.GetValue<string>() };
-        });
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-        {
-            var snapshot = FakeDeviceClient.NodesOnly([
-                N("e1", index: 0, depth: 0, type: "application", label: "Bank", rect: R(0, 0, 844, 390)),
-                N(
-                    "e2",
-                    index: 1,
-                    parentIndex: 0,
-                    depth: 1,
-                    type: "SecureTextField",
-                    label: "Password",
-                    rect: R(100, 210, 300, 45)
-                ),
-            ]);
-            snapshot["viewport"] = new JsonObject { ["width"] = 844, ["height"] = 390 };
-            return snapshot;
-        });
-        var session = await OpenAttempt(h);
-
-        var capture = await session.ObserveAsync(
-            new ObserveOptions { Pixels = true },
-            TimeSpan.FromSeconds(30),
-            CancellationToken.None
-        );
-        Assert.Equal(1, capture.Pixels!.MaskedRegionCount);
-        var shots = new[] { capture.Pixels.Png, (await session.ScreenshotAsync(CancellationToken.None)).Png };
-        foreach (var shot in shots)
-        {
-            var image = PngCodec.Decode(shot);
-            int[] At(int x, int y)
-            {
-                var at = (y * image.Width + x) * image.Channels;
-                return [image.Pixels[at], image.Pixels[at + 1], image.Pixels[at + 2]];
-            }
-
-            // The field turned clockwise, then counterclockwise: nothing says which way the image is turned.
-            Assert.Equal([0, 0, 0], At(50, 80));
-            Assert.Equal([0, 0, 0], At(75, 200));
-            Assert.Equal([200, 200, 200], At(50, 200));
-            Assert.Equal([200, 200, 200], At(75, 80));
-            // Where the field would sit on an upright image is left alone.
-            Assert.Equal([200, 200, 200], At(20, 77));
-        }
     }
 
     [Fact]

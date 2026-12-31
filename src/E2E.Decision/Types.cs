@@ -36,7 +36,7 @@ public sealed class DecisionExecutorOptions
     /// </summary>
     public IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions { get; init; }
 
-    /// <summary>Ask for masked pixels on every observation. The model must take images and answer <c>score</c> questions. Default off.</summary>
+    /// <summary>Ask for pixels on every observation. The model must take images and answer <c>score</c> questions. Default off.</summary>
     public bool Vision { get; init; }
 }
 

@@ -71,12 +71,6 @@ internal static class EngineObservationHelpers
     public static void ScreenshotOf(Harness h, int width, int height, double scale = 1) =>
         Shoot(h, SolidPng(width, height, 3), width, height, scale);
 
-    public static int[] PixelAt(DecodedPng image, int x, int y)
-    {
-        var at = ((y * image.Width) + x) * image.Channels;
-        return [image.Pixels[at], image.Pixels[at + 1], image.Pixels[at + 2]];
-    }
-
     public static double ResolvedScale(EngineSnapshot snapshot)
     {
         var pixels = snapshot.Pixels!;
@@ -104,20 +98,6 @@ internal static class EngineObservationHelpers
             Unit = CoordinateUnit.Dp,
             Scale = density,
         };
-
-    public static void PasswordAt(Harness h, int width, int height, double density, CoreRect rect) =>
-        h.Fake.Respond("snapshot", () => Screen(
-                width,
-                height,
-                density,
-                new Node("android.widget.EditText")
-                {
-                    Depth = 1,
-                    Label = "Password",
-                    Secure = true,
-                    Rect = Dp(rect, density),
-                }
-            ));
 
     public static void TapPad(Harness h) => h.Fake.Respond("snapshot", () => Screen(
                 1080,

@@ -131,16 +131,7 @@ internal static partial class ScreenshotAssertion
                 }
             }
 
-            // Upstream's `pixelsWithheld` check: the session kept no image because it could not prove every secure field on screen masked.
-            if (observation.PixelsWithheld is not null)
-            {
-                throw new ConfigurationException(
-                    "POLICY_DENIED",
-                    api + " could not prove every secure field on screen was masked, so the screenshot is not kept"
-                );
-            }
-
-            // No screenshot, with nothing withheld: the poll takes another.
+            // No screenshot: the poll takes another.
             if (observation.Pixels is not { } shot)
             {
                 return new Capture(null, "the engine returned no screenshot");
@@ -168,12 +159,6 @@ internal static partial class ScreenshotAssertion
             // How far the page is scrolled on a full page: where the viewport, and every node rect, sits in the image.
             var scroll = shot.Scroll ?? new Point(0, 0);
 
-            // The engine covers secure fields in the pixels; painting the observed ones as well covers a field the engine's selector missed.
-            var secure = LocatorResolver
-                .Walk(observation.Roots)
-                .Where(node => node.States?.Secure == true && node.States?.Hidden != true && node.Rect is not null)
-                .Select(node => ScaleBox(Shift(node.Rect!, scroll), boxScale));
-            image = ImageOps.FillBoxes(image, secure, (0, 0, 0));
             if (call.Masks.Count > 0)
             {
                 var masks = new List<BoundingBox>();

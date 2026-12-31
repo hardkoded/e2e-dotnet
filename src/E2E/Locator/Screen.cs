@@ -1032,10 +1032,9 @@ public class Screen
         LifecycleOf("screen.back").BackAsync(options, cancellationToken);
 
     /// <summary>
-    /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+    /// Captures an evidence screenshot. The file is an attempt artifact under
     /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>). A screenshot taken while the page navigates
-    /// captures the document showing. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots, and <c>POLICY_DENIED</c> on iOS
-    /// and Android when a secure field on screen has no bounds to mask.
+    /// captures the document showing. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots.
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
@@ -1051,7 +1050,7 @@ public class Screen
     public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default) =>
         ScreenshotAsync(null, options, cancellationToken);
 
-    /// <summary>Captures a redacted evidence screenshot of the viewport, as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does.</summary>
+    /// <summary>Captures an evidence screenshot of the viewport, as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does.</summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]

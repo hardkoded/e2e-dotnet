@@ -142,26 +142,11 @@ public sealed class Observation
     public string Revision { get; internal set; } = "";
 
     /// <summary>
-    /// The screen's pixels, with every secure field covered, when <see cref="ObserveOptions.Pixels"/> asked for them and the engine could
-    /// take them (upstream's <c>EngineSnapshot.pixels</c> and <c>maskedRegionCount</c>, as <see cref="EngineScreenshot"/>). Null when it did
-    /// not ask, or when the image could not be taken or proven redacted: the observation is then the tree alone.
+    /// The screen's pixels, when <see cref="ObserveOptions.Pixels"/> asked for them and the engine could take them (upstream's
+    /// <c>EngineSnapshot.pixels</c>, as <see cref="EngineScreenshot"/>). Null when it did not ask, or when the image could not be taken: the
+    /// observation is then the tree alone.
     /// </summary>
     public EngineScreenshot? Pixels { get; init; }
-
-    /// <summary>
-    /// How many regions the engine masked when it took pixels and withheld them itself, or answered a pixels request with a count and no image
-    /// (upstream's <c>maskedRegionCount</c> of an <c>EngineSnapshot</c> without <c>pixels</c>), such as a screen with a secure field it could not
-    /// bound. The session reads it against the secure nodes and marks <see cref="PixelsWithheld"/>. Null when the image came with its own count
-    /// (<see cref="EngineScreenshot.MaskedRegionCount"/>), or none was taken.
-    /// </summary>
-    public int? MaskedRegionCount { get; init; }
-
-    /// <summary>
-    /// Why pixels the engine answered a pixels request with are not in <see cref="Pixels"/> (upstream's <c>pixelsWithheld</c>): the session
-    /// decides it once, when its masked regions are fewer than the secure nodes. Null when nothing was withheld, and for a screen with no
-    /// tree, whose pixels rest on the engine's own proof.
-    /// </summary>
-    public PixelsWithheld? PixelsWithheld { get; init; }
 
     /// <summary>
     /// The engine read no semantic tree, and <see cref="Pixels"/> are the only evidence of the screen (upstream's <c>kind: 'pixels'</c>
@@ -169,35 +154,6 @@ public sealed class Observation
     /// the node refs of earlier observations name nothing, and a step that saw such a screen records no replay.
     /// </summary>
     public bool TreeUnavailable { get; init; }
-
-    /// <summary>
-    /// How many secure nodes the engine saw (upstream's <c>redaction.secureNodeCount</c>), which <see cref="EngineScreenshot.MaskedRegionCount"/> of
-    /// <see cref="Pixels"/> must cover for the image to be proven redacted. A pixel-only observation (<see cref="TreeUnavailable"/>) has no
-    /// tree to count, so the engine reports it. Null when the engine does not: the secure nodes of <see cref="Roots"/> are counted instead.
-    /// </summary>
-    public int? SecureNodeCount { get; init; }
-
-    /// <summary>
-    /// This observation with the session's decision about its pixels (<see cref="Pixels"/> and <see cref="PixelsWithheld"/>), every other field
-    /// as it is. .NET-only: upstream builds the decided observation as a new object literal in <c>observe</c>.
-    /// </summary>
-    internal Observation WithPixels(EngineScreenshot? pixels, PixelsWithheld? withheld) =>
-        new()
-        {
-            Route = Route,
-            Location = Location,
-            Tabs = Tabs,
-            Roots = Roots,
-            Truncated = Truncated,
-            KeyboardVisible = KeyboardVisible,
-            Viewport = Viewport,
-            Revision = Revision,
-            Pixels = pixels,
-            MaskedRegionCount = MaskedRegionCount,
-            PixelsWithheld = withheld,
-            TreeUnavailable = TreeUnavailable,
-            SecureNodeCount = SecureNodeCount,
-        };
 }
 
 /// <summary>What an observation takes besides the tree. Upstream's <c>EngineObserveOptions</c>.</summary>
@@ -217,9 +173,7 @@ public sealed record ObserveOptions
 
     /// <summary>
     /// With <see cref="Pixels"/>, the whole scrollable page rather than the viewport, with <see cref="EngineScreenshot.Scroll"/> set to where the
-    /// viewport sits in it. The engine masks every secure field on the page and counts them all in
-    /// <see cref="Observation.MaskedRegionCount"/>: the harness checks the count against the tree's secure nodes, so a tree read only to the
-    /// viewport proves nothing below it. An engine that cannot capture beyond the viewport throws <c>UNSUPPORTED_CAPABILITY</c>.
+    /// viewport sits in it. An engine that cannot capture beyond the viewport throws <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool FullPage { get; init; }
 

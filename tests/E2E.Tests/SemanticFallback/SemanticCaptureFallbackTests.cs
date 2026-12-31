@@ -11,7 +11,7 @@ namespace E2E.Tests.SemanticFallback;
 
 /// <summary>
 /// Upstream's <c>describe('semantic capture fallback')</c> (<c>packages/web/tests/unit/semantic-fallback.test.ts</c>, e2e-inc/e2e at
-/// <c>f185ca8</c>). Upstream opens an actual attempt on a fake browser whose independent mask probes can fail without a semantic reader, and
+/// <c>f185ca8</c>). Upstream opens an actual attempt on a fake browser whose screenshots need no semantic reader, and
 /// mocks <c>captureDocument</c>. The port opens a session on the same kind of fake (a <see cref="Fake{T}"/> browser, page and frame), and the
 /// fake frame's <c>EvaluateHandleAsync</c> is the reader (upstream's <c>captureDocument</c>), the stand-in for the caret stylesheet's handle
 /// otherwise.
@@ -28,11 +28,8 @@ public sealed class SemanticCaptureFallbackTests
 
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(1);
 
-    // The stall test measures what is left after a wait that runs on the real clock (upstream fakes the timers), so it gets room a busy machine cannot eat.
-    private static readonly TimeSpan StalledBudget = TimeSpan.FromSeconds(5);
-
     [Fact]
-    public async Task Takes_fresh_masked_pixels_after_a_timeout_retires_old_refs_and_reports_unavailable_semantics()
+    public async Task Takes_fresh_pixels_after_a_timeout_retires_old_refs_and_reports_unavailable_semantics()
     {
         await using var setup = await SetupAsync();
         var disposed = 0;
@@ -52,8 +49,6 @@ public sealed class SemanticCaptureFallbackTests
         Assert.Empty(result.Roots);
         Assert.Equal(new byte[] { 1, 2, 3 }, result.Pixels?.Png);
         Assert.Equal(2, setup.Screenshots.Count);
-        Assert.Equal("#000000", setup.Screenshots[1].MaskColor);
-        Assert.NotEmpty(setup.Screenshots[1].Mask!);
         Assert.Equal(1, disposed);
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             setup.Session.PerformAsync(old, new LocatorAction.Tap(), None)
@@ -73,19 +68,6 @@ public sealed class SemanticCaptureFallbackTests
     }
 
     [Fact]
-    public async Task Fails_closed_when_a_mask_probe_cannot_prove_coverage()
-    {
-        await using var setup = await SetupAsync();
-        setup.Count[0] = () => Task.FromException<int>(new InvalidOperationException("frame detached"));
-
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
-            setup.Session.ObserveAsync(new ObserveOptions { PixelFallback = true }, Budget, None)
-        );
-
-        Assert.Same(Timeout, error);
-    }
-
-    [Fact]
     public async Task Does_not_turn_an_ordinary_tree_only_request_into_a_screenshot()
     {
         await using var setup = await SetupAsync();
@@ -94,30 +76,6 @@ public sealed class SemanticCaptureFallbackTests
 
         Assert.Same(Timeout, error);
         Assert.Empty(setup.Screenshots);
-    }
-
-    [Fact]
-    public async Task Preserves_the_fallback_reserve_when_a_concurrent_pixel_mask_probe_stalls()
-    {
-        await using var setup = await SetupAsync();
-        var probes = 0;
-        setup.Count[0] = () =>
-            Interlocked.Increment(ref probes) == 1 ? new TaskCompletionSource<int>().Task : Task.FromResult(1);
-        // The reader waits out its deadline, as one that stalls does.
-        setup.Reader = async () =>
-        {
-            await Task.Delay(StalledBudget, None);
-            throw Timeout;
-        };
-
-        var captured = await setup.Session.ObserveAsync(
-            new ObserveOptions { Pixels = true, PixelFallback = true },
-            StalledBudget,
-            None
-        );
-
-        Assert.True(captured.TreeUnavailable);
-        Assert.Single(setup.Screenshots);
     }
 
     [Fact]
@@ -172,7 +130,7 @@ public sealed class SemanticCaptureFallbackTests
         Assert.Equal(EngineErrorCodes.Cancelled, error.Code);
     }
 
-    /// <summary>Opens an actual attempt whose independent mask probes can fail without a semantic reader.</summary>
+    /// <summary>Opens an actual attempt on the fake browser.</summary>
     internal static async Task<Setup> SetupAsync()
     {
         var setup = new Setup();
@@ -192,9 +150,6 @@ public sealed class SemanticCaptureFallbackTests
     {
         /// <summary>The page's reader (upstream's <c>captureDocument</c> mock): rejected with the timeout until a test says otherwise.</summary>
         public Func<Task<IJSHandle>> Reader { get; set; } = () => Task.FromException<IJSHandle>(Timeout);
-
-        /// <summary>The mask probes: the first covers the light DOM and open roots, the second the closed ones.</summary>
-        public Func<Task<int>>[] Count { get; } = [() => Task.FromResult(1), () => Task.FromResult(0)];
 
         public Func<PageScreenshotOptions, Task<byte[]>> Screenshot { get; set; } =
             _ => Task.FromResult(new byte[] { 1, 2, 3 });
@@ -225,15 +180,6 @@ public sealed class SemanticCaptureFallbackTests
 
         public IPage Page { get; private set; } = null!;
 
-        /// <summary>How many screenshots the engine has started, read under the lock the page writes them under.</summary>
-        public int ScreenshotCount()
-        {
-            lock (Screenshots)
-            {
-                return Screenshots.Count;
-            }
-        }
-
         public IEngineSession Session { get; private set; } = null!;
 
         public async Task OpenAsync()
@@ -244,18 +190,6 @@ public sealed class SemanticCaptureFallbackTests
             frameFake.Members["get_Url"] = _ => "https://app.test/current";
             frameFake.Members["get_ParentFrame"] = _ => null;
             frameFake.Members["get_ChildFrames"] = _ => (IReadOnlyList<IFrame>)[];
-            frameFake.Members["Locator"] = args =>
-            {
-                var (mask, maskFake) = Fake<ILocator>.New();
-                var probe = ((string)args[0]!).StartsWith(
-                    PageScript.ClosedShadowSelectorEngine,
-                    StringComparison.Ordinal
-                )
-                    ? 1
-                    : 0;
-                maskFake.Members["CountAsync"] = _ => Count[probe]();
-                return mask;
-            };
             Page = page;
             frameFake.Members["get_Page"] = _ => page;
             frameFake.Members["get_IsDetached"] = _ => false;

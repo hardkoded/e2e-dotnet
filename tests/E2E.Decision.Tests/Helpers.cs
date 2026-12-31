@@ -76,7 +76,7 @@ internal static class Helpers
     }
 
     /// <summary>Upstream's <c>whitePixels</c>: a decodable white screenshot of the fixture viewport.</summary>
-    public static ExecutorPixels WhitePixels() => new(PngHelpers.WhitePng(800, 600), "image/png", 800, 600, 1, 0);
+    public static ExecutorPixels WhitePixels() => new(PngHelpers.WhitePng(800, 600), "image/png", 800, 600, 1);
 
     /// <summary>Upstream's <c>inTurn</c>: answers in order, then <paramref name="last"/> forever.</summary>
     public static Func<string> InTurn(IReadOnlyList<string> answers, string last)

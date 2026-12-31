@@ -161,36 +161,6 @@ public sealed class AndroidCoordinatesTests : IDisposable
         });
     }
 
-    /// <summary>Answers every capture with a password field at <paramref name="rect"/> physical pixels on that screen.</summary>
-    private static void PasswordAt(Harness h, double width, double height, double density, Rect rect) =>
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Screen(
-                width,
-                height,
-                density,
-                [
-                    N(
-                        "e2",
-                        index: 1,
-                        parentIndex: 0,
-                        depth: 1,
-                        type: "android.widget.EditText",
-                        label: "Password",
-                        password: true,
-                        rect: Dp(rect, density)
-                    ),
-                ]
-            )
-        );
-
-    /// <summary>The RGB of the pixel at column <paramref name="x"/>, row <paramref name="y"/> of a decoded image.</summary>
-    private static byte[] PixelAt(DecodedPng image, int x, int y) =>
-        image.Pixels[(((y * image.Width) + x) * image.Channels)..((((y * image.Width) + x) * image.Channels) + 3)];
-
-    private static readonly byte[] Black = [0, 0, 0];
-
-    private static readonly byte[] White = [255, 255, 255];
-
     /// <summary>The 240 by 100 dp tap pad of the mobile benchmark on a 1080x2400 screen at 420 dpi.</summary>
     private static void TapPad(Harness h) =>
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
@@ -211,13 +181,6 @@ public sealed class AndroidCoordinatesTests : IDisposable
                 ]
             )
         );
-
-    private static async Task<DecodedPng> WrittenAsync(MobileSurface session)
-    {
-        var blob = await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None)
-            ?? throw new InvalidOperationException("no screenshot");
-        return Decode(await blob.ToArrayAsync());
-    }
 
     private static Task<Observation> WithPixelsAsync(MobileSurface session) =>
         session.ObserveAsync(new ObserveOptions { Pixels = true }, TimeSpan.FromSeconds(30), CancellationToken.None);
@@ -373,66 +336,6 @@ public sealed class AndroidCoordinatesTests : IDisposable
     }
 
     [Fact]
-    public async Task Withholds_a_screenshot_with_a_secure_field_on_a_left_side_bar_landscape_window_that_reports_no_screen_bounds()
-    {
-        var h = AndroidHarness();
-        // The whole display is 2400x1080; the window starts right of a 126 pixel bar on the left.
-        ScreenshotOf(h, 2400, 1080, 2.625);
-        var session = await OpenAsync(h);
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Screen(1080, 2274, 2.625, []));
-        await session.ObserveAsync(CancellationToken.None);
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Capture(
-                [
-                    N("e1", index: 0, depth: 0, type: FrameLayout, rect: Dp(new Rect(126, 0, 2274, 1080), 2.625)),
-                    N(
-                        "e2",
-                        index: 1,
-                        parentIndex: 0,
-                        depth: 1,
-                        type: "android.widget.EditText",
-                        label: "Password",
-                        password: true,
-                        rect: Dp(new Rect(600, 500, 800, 100), 2.625)
-                    ),
-                ],
-                coordinates: Label(2.625),
-                app: false
-            )
-        );
-
-        var withheld = await Assert.ThrowsAsync<EngineException>(() => ShotAsync(session));
-        Assert.Equal("ENGINE_FAILURE", withheld.Code);
-        var snapshot = await WithPixelsAsync(session);
-        Assert.Null(snapshot.Pixels);
-        Assert.Equal(0, snapshot.MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_on_its_physical_pixel_rows_with_a_pixel_scale_that_divides_back_to_the_viewport()
-    {
-        var h = AndroidHarness();
-        ScreenshotOf(h, 1080, 2400, 2.625);
-        var session = await OpenAsync(h);
-        PasswordAt(h, 1080, 2400, 2.625, new Rect(0, 2100, 1080, 150));
-
-        var snapshot = await WithPixelsAsync(session);
-
-        Assert.Equal(1, snapshot.Pixels!.MaskedRegionCount);
-        var decoded = Decode(snapshot.Pixels!.Png);
-        Assert.Equal(Black, PixelAt(decoded, 540, 2100));
-        Assert.Equal(Black, PixelAt(decoded, 540, 2249));
-        Assert.Equal(White, PixelAt(decoded, 540, 2090));
-        Assert.Equal(White, PixelAt(decoded, 540, 2260));
-        var scale = snapshot.Pixels.Scale;
-        Assert.Equal(2.625, scale);
-        Assert.Equal(
-            (411, 914),
-            ((int)Math.Floor((decoded.Width / scale) + 0.5), (int)Math.Floor((decoded.Height / scale) + 0.5))
-        );
-    }
-
-    [Fact]
     public async Task Reads_a_landscape_screenshot_at_the_display_density_when_the_window_beside_a_side_navigation_bar_is_narrower_than_the_image()
     {
         var h = AndroidHarness();
@@ -445,105 +348,6 @@ public sealed class AndroidCoordinatesTests : IDisposable
 
         Assert.Equal(new TraceViewport(866, 411), snapshot.Viewport);
         Assert.Equal(2.625, snapshot.Pixels!.Scale);
-    }
-
-    [Fact]
-    public async Task Withholds_a_screenshot_with_a_secure_field_when_the_screen_size_is_read_off_the_nodes_and_the_image_is_larger()
-    {
-        var h = AndroidHarness();
-        ScreenshotOf(h, 1080, 2400, 2);
-        var session = await OpenAsync(h);
-        // No viewport and no window node, so the screen is the nodes' 450 by 450 dp extent, while the screenshot is the whole 1080 by 2400 pixel screen.
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Capture(
-                [
-                    N(
-                        "e1",
-                        index: 0,
-                        depth: 0,
-                        type: "android.widget.EditText",
-                        label: "Password",
-                        password: true,
-                        rect: new Rect(0, 300, 400, 80)
-                    ),
-                    N(
-                        "e2",
-                        index: 1,
-                        depth: 0,
-                        type: "android.widget.Button",
-                        label: "Sign in",
-                        rect: new Rect(0, 400, 450, 50)
-                    ),
-                ],
-                coordinates: Label(2),
-                app: false
-            )
-        );
-
-        var withheld = await Assert.ThrowsAsync<EngineException>(() => ShotAsync(session));
-        Assert.Equal("ENGINE_FAILURE", withheld.Code);
-        var snapshot = await WithPixelsAsync(session);
-        Assert.Null(snapshot.Pixels);
-        Assert.Equal(0, snapshot.MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Withholds_a_screenshot_with_a_secure_field_on_a_landscape_window_beside_a_side_navigation_bar_which_is_narrower_than_the_image()
-    {
-        var h = AndroidHarness();
-        // The whole display is 2400x1080; the window leaves out a 126 pixel bar on one side, which dp does not say.
-        ScreenshotOf(h, 2400, 1080, 2.625);
-        var session = await OpenAsync(h);
-        PasswordAt(h, 2274, 1080, 2.625, new Rect(600, 500, 800, 100));
-
-        var withheld = await Assert.ThrowsAsync<EngineException>(() => ShotAsync(session));
-        Assert.Equal("ENGINE_FAILURE", withheld.Code);
-        Assert.EndsWith(
-            $"If the app window sits beside a side navigation bar, {DeviceErrors.PixelsOption} masks it",
-            withheld.Message,
-            StringComparison.Ordinal
-        );
-        var snapshot = await WithPixelsAsync(session);
-        Assert.Null(snapshot.Pixels);
-        Assert.Equal(0, snapshot.MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_at_density_scale_on_a_screenshot_taller_than_the_viewport_whose_rows_below_are_a_system_bar()
-    {
-        var h = AndroidHarness();
-        // The window leaves out the bottom navigation bar; the screenshot is the whole display.
-        ScreenshotOf(h, 1080, 2400, 2.625);
-        var session = await OpenAsync(h);
-        PasswordAt(h, 1080, 2274, 2.625, new Rect(0, 1500, 1080, 150));
-
-        var snapshot = await WithPixelsAsync(session);
-        var written = await WrittenAsync(session);
-
-        Assert.Equal(1, snapshot.Pixels!.MaskedRegionCount);
-        foreach (var image in new[] { Decode(snapshot.Pixels!.Png), written })
-        {
-            Assert.Equal(Black, PixelAt(image, 540, 1500));
-            Assert.Equal(Black, PixelAt(image, 540, 1649));
-            Assert.Equal(White, PixelAt(image, 540, 1490));
-            Assert.Equal(White, PixelAt(image, 540, 1660));
-        }
-    }
-
-    [Fact]
-    public async Task Withholds_a_screenshot_with_a_secure_field_when_the_display_density_changed_between_the_capture_and_the_screenshot()
-    {
-        var h = AndroidHarness();
-        ScreenshotOf(h, 1080, 2400, 3);
-        var session = await OpenAsync(h);
-        PasswordAt(h, 1080, 2400, 2.625, new Rect(0, 1500, 1080, 150));
-
-        var withheld = await Assert.ThrowsAsync<EngineException>(() => ShotAsync(session));
-        Assert.Equal("ENGINE_FAILURE", withheld.Code);
-        Assert.Contains("display density changed", withheld.Message, StringComparison.Ordinal);
-        var snapshot = await WithPixelsAsync(session);
-        Assert.Null(snapshot.Pixels);
-        Assert.Equal(0, snapshot.MaskedRegionCount);
     }
 
     [Fact]
@@ -613,156 +417,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
     }
 
     [Fact]
-    public async Task Masks_a_secure_field_at_its_own_pixels_with_coordinates_px_on_a_landscape_window_beside_a_side_navigation_bar_at_a_pixel_scale_of_1()
-    {
-        var h = AndroidHarness(options => options with { Coordinates = MobileCoordinates.Px });
-        // The whole display is 2400x1080; the window starts right of a 126 pixel bar on the left.
-        ScreenshotOf(h, 2400, 1080);
-        var session = await OpenAsync(h);
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Capture(
-                [
-                    N("e1", index: 0, depth: 0, type: FrameLayout, rect: new Rect(126, 0, 2274, 1080)),
-                    N(
-                        "e2",
-                        index: 1,
-                        parentIndex: 0,
-                        depth: 1,
-                        type: "android.widget.EditText",
-                        label: "Password",
-                        password: true,
-                        rect: new Rect(600, 500, 800, 100)
-                    ),
-                ],
-                viewport: Viewport(2274, 1080)
-            )
-        );
-
-        var snapshot = await WithPixelsAsync(session);
-        var written = await WrittenAsync(session);
-
-        Assert.Equal(1, snapshot.Pixels!.MaskedRegionCount);
-        Assert.Equal(1, snapshot.Pixels!.Scale);
-        foreach (var image in new[] { Decode(snapshot.Pixels.Png), written })
-        {
-            Assert.Equal(Black, PixelAt(image, 600, 500));
-            Assert.Equal(Black, PixelAt(image, 1399, 599));
-            Assert.Equal(White, PixelAt(image, 1000, 490));
-            Assert.Equal(White, PixelAt(image, 1450, 550));
-        }
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_at_its_own_pixels_with_coordinates_px_when_no_capture_reported_the_screen_bounds_at_a_pixel_scale_of_1()
-    {
-        var h = AndroidHarness(options => options with { Coordinates = MobileCoordinates.Px });
-        ScreenshotOf(h, 1080, 2400);
-        var session = await OpenAsync(h);
-        // Captures with no screen bounds: a dialog, so its nodes span less than the screen.
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Capture([
-                N("e1", index: 0, depth: 0, type: FrameLayout, rect: new Rect(100, 100, 900, 800)),
-                N(
-                    "e2",
-                    index: 1,
-                    parentIndex: 0,
-                    depth: 1,
-                    type: "android.widget.EditText",
-                    label: "Password",
-                    password: true,
-                    rect: new Rect(200, 300, 600, 100)
-                ),
-            ])
-        );
-
-        var snapshot = await WithPixelsAsync(session);
-        var written = await WrittenAsync(session);
-
-        Assert.Equal(1, snapshot.Pixels!.MaskedRegionCount);
-        Assert.Equal(1, snapshot.Pixels!.Scale);
-        foreach (var image in new[] { Decode(snapshot.Pixels.Png), written })
-        {
-            Assert.Equal(Black, PixelAt(image, 200, 300));
-            Assert.Equal(Black, PixelAt(image, 799, 399));
-            Assert.Equal(White, PixelAt(image, 500, 290));
-            Assert.Equal(White, PixelAt(image, 500, 410));
-        }
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_against_the_reported_screen_when_a_later_capture_with_no_screen_bounds_has_nodes_a_pixel_narrower()
-    {
-        var h = AndroidHarness();
-        ScreenshotOf(h, 1080, 2400, 2.625);
-        var session = await OpenAsync(h);
-        PasswordAt(h, 1080, 2400, 2.625, new Rect(0, 1500, 1080, 150));
-        await session.ObserveAsync(CancellationToken.None);
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Capture(
-                [
-                    N("e1", index: 0, depth: 0, type: FrameLayout, rect: Dp(new Rect(0, 0, 1079, 2400), 2.625)),
-                    N(
-                        "e2",
-                        index: 1,
-                        parentIndex: 0,
-                        depth: 1,
-                        type: "android.widget.EditText",
-                        label: "Password",
-                        password: true,
-                        rect: Dp(new Rect(0, 1500, 1079, 150), 2.625)
-                    ),
-                ],
-                coordinates: Label(2.625),
-                app: false
-            )
-        );
-
-        var written = await WrittenAsync(session);
-        var snapshot = await WithPixelsAsync(session);
-
-        Assert.Equal(1, snapshot.Pixels!.MaskedRegionCount);
-        foreach (var image in new[] { Decode(snapshot.Pixels!.Png), written })
-        {
-            Assert.Equal(Black, PixelAt(image, 540, 1500));
-            Assert.Equal(White, PixelAt(image, 540, 1490));
-        }
-    }
-
-    [Fact]
-    public async Task Withholds_a_screenshot_with_a_secure_field_under_coordinates_px_when_the_image_is_smaller_than_the_screen()
-    {
-        var h = AndroidHarness(options => options with { Coordinates = MobileCoordinates.Px });
-        // A portrait image of a screen captured in landscape just before it turned.
-        ScreenshotOf(h, 1080, 2400);
-        var session = await OpenAsync(h);
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            Capture(
-                [
-                    N("e1", index: 0, depth: 0, type: FrameLayout, rect: new Rect(0, 0, 2400, 1080)),
-                    N(
-                        "e2",
-                        index: 1,
-                        parentIndex: 0,
-                        depth: 1,
-                        type: "android.widget.EditText",
-                        label: "Password",
-                        password: true,
-                        rect: new Rect(600, 500, 800, 100)
-                    ),
-                ],
-                viewport: Viewport(2400, 1080)
-            )
-        );
-
-        var withheld = await Assert.ThrowsAsync<EngineException>(() => ShotAsync(session));
-        Assert.Equal("ENGINE_FAILURE", withheld.Code);
-        var snapshot = await WithPixelsAsync(session);
-        Assert.Null(snapshot.Pixels);
-        Assert.Equal(0, snapshot.MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Keeps_physical_pixel_bounds_and_viewport_with_coordinates_px_sends_points_as_given_and_masks_secure_fields()
+    public async Task Keeps_physical_pixel_bounds_and_viewport_with_coordinates_px_and_sends_points_as_given()
     {
         var h = AndroidHarness(options => options with { Coordinates = MobileCoordinates.Px });
         ScreenshotOf(h, 1080, 2400);
@@ -801,16 +456,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
         Assert.Equal(new TraceViewport(1080, 2400), snapshot.Viewport);
         var pad = Named(snapshot.Roots[0], "Pad").Rect!;
         Assert.Equal((105d, 1050d, 630d, 263d), (pad.X, pad.Y, pad.Width, pad.Height));
-        Assert.Equal(1, snapshot.Pixels!.MaskedRegionCount);
-        var decoded = Decode(snapshot.Pixels!.Png);
-        Assert.Equal((1080, 2400, 1d), (decoded.Width, decoded.Height, snapshot.Pixels.Scale));
-        Assert.Equal(Black, PixelAt(decoded, 540, 2100));
-        Assert.Equal(Black, PixelAt(decoded, 540, 2249));
-        Assert.Equal(White, PixelAt(decoded, 540, 2090));
-        Assert.Equal(White, PixelAt(decoded, 540, 2260));
-        var written = await WrittenAsync(session);
-        Assert.Equal(Black, PixelAt(written, 540, 2100));
-        Assert.Equal(White, PixelAt(written, 540, 2090));
+        Assert.Equal(1d, snapshot.Pixels!.Scale);
 
         await session.PerformAtAsync(
             new Point(420, 1181),

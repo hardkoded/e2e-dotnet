@@ -205,7 +205,7 @@ public interface ISessionWindows
 public interface ISessionArtifacts
 {
     /// <summary>
-    /// Captures a redacted screenshot and returns an artifact-relative path; <paramref name="options"/> fails with <c>UNSUPPORTED_CAPABILITY</c>
+    /// Captures a screenshot and returns an artifact-relative path; <paramref name="options"/> fails with <c>UNSUPPORTED_CAPABILITY</c>
     /// on an engine that cannot capture it.
     /// </summary>
     Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineScreenshotOptions? options = null);
@@ -353,10 +353,6 @@ public sealed class ScreenRoute
                 CapturedAt = _clock.GetUtcNow().ToString("O"),
                 Location = snapshot.Location,
                 Viewport = snapshot.Viewport,
-                Redaction = new ObservationRedaction(
-                    EngineSessionFactory.CountSecure(snapshot.Root),
-                    snapshot.MaskedRegionCount ?? 0
-                ),
                 Tree = EngineSessionFactory.StampRevision(snapshot.Root, minted),
                 Truncated = snapshot.Truncated,
             }

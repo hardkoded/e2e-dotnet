@@ -18,7 +18,7 @@ The test framework adapter and `E2ESession` manage the test and its policy. The 
 | Owner | Concerns |
 | --- | --- |
 | harness | Query and assertion polling, strict single-match checks, step recording, timeouts. Agent planning, prompts, budgets, ledger. Tool authorization, secret resolution, defense-in-depth redaction. Test selection, retries, and hooks belong to NUnit or xUnit v3 |
-| engine | One immediate query, one node read. One node's actionability and input dispatch. Process, page, and device mechanics. Source masking of secure observations |
+| engine | One immediate query, one node read. One node's actionability and input dispatch. Process, page, and device mechanics. Leaving secure values out of observations |
 
 `LocateAsync` returns the current matches at once, or an empty list. Don't retry queries or reject multiple matches.
 
@@ -177,7 +177,7 @@ The port's `Observation.TreeUnavailable` is the signal for a pixel-only observat
 
 ## Handle secrets
 
-A secret fill reaches the engine as `LocatorAction.Fill` with `Sensitive: true`, with no separate capability flag. For an agent's `type_secret`, the harness has already checked the credential, the observation, and the field. A test's `FillAsync(secret)` skips these checks. Handle the fill securely, or throw `UNSUPPORTED_CAPABILITY`. Screenshots after it still go to the model, with secure fields masked.
+A secret fill reaches the engine as `LocatorAction.Fill` with `Sensitive: true`, with no separate capability flag. For an agent's `type_secret`, the harness has already checked the credential, the observation, and the field. A test's `FillAsync(secret)` skips these checks. Handle the fill securely, or throw `UNSUPPORTED_CAPABILITY`. Screenshots after it still go to the model, as the screen draws them.
 
 An engine option that takes a secret, such as a password the engine sends to the app, is not in the port: `ResolveSecretOptions` and `EngineAttemptContext.ResolveSecret` are public, but `EngineStartOptions.ResolveSecret` is `internal`, and an engine outside the `E2E` assembly cannot resolve a secret through `IEngine` or register a derived form for redaction there. `ResolveSecretOptions.Derived` returns the forms synchronously, and `ResolveSecretOptions.DerivedAsync` returns them as a `Task`, for an engine that derives a credential by waiting on something. See [Not in the port](#not-in-the-port).
 

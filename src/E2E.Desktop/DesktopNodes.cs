@@ -79,9 +79,6 @@ public sealed record ProjectedScreen
 
     public required double ViewportHeight { get; init; }
 
-    /// <summary>Rects of the secure fields, in the viewport's points, for masking. Null when a secure field has no bounds to mask.</summary>
-    public IReadOnlyList<Rect>? SecureRects { get; init; }
-
     public bool Truncated { get; init; }
 
     /// <summary>A long list in the window lists only some of its items: the rest lie out of view, so the read still holds everything the window shows.</summary>
@@ -100,12 +97,6 @@ public sealed record ProjectedScreen
     public bool RootUnread { get; init; }
 
     public string? WindowId { get; init; }
-
-    /// <summary>
-    /// The window as it was read, before the app's status items joined it: a screenshot is of the window alone, so only its own read says
-    /// whether it can be masked. Upstream's <c>windowRead</c>.
-    /// </summary>
-    public ProjectedScreen? WindowRead { get; init; }
 
     /// <summary>Set by the surface: the sheet on the window that held its focus when the window was read (see <c>SheetKey</c>).</summary>
     public string? Sheet { get; init; }
@@ -316,7 +307,7 @@ public static partial class DesktopNodes
     /// <summary>A node the driver reports but nothing reads: a wrapper with no name, value, id, ref, or text of its own.</summary>
     private static bool Transparent(RawNode raw)
     {
-        // A secure node is never dropped: its bounds are what a screenshot masks.
+        // A secure node is never dropped: the tree says it is there, without its value.
         if (raw.RefId is not null || raw.NativeId is not null || HasState(raw, "secure"))
         {
             return false;
@@ -368,8 +359,6 @@ public static partial class DesktopNodes
         var window = options.Origin ?? raw.Tree.Bounds ?? new Rect(0, 0, 0, 0);
         var bindings = new Dictionary<string, NodeBinding>(StringComparer.Ordinal);
         var bindingOrder = new List<string>();
-        var secureRects = new List<Rect>();
-        var unmaskable = false;
         string? scrollVertical = null;
         string? scrollHorizontal = null;
 
@@ -465,19 +454,6 @@ public static partial class DesktopNodes
             BoundingBox? rect = node.Bounds is { } bounds
                 ? new BoundingBox(bounds.X - window.X, bounds.Y - window.Y, bounds.Width, bounds.Height)
                 : null;
-            if (secure)
-            {
-                // A box with no area masks nothing, so it proves nothing about a field that may still show.
-                if (rect is null || rect.Width <= 0 || rect.Height <= 0)
-                {
-                    unmaskable = true;
-                }
-                else
-                {
-                    secureRects.Add(new Rect(rect.X, rect.Y, rect.Width, rect.Height));
-                }
-            }
-
             var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
             // Under the names a device node uses: the accessible name, and the developer's identifier, which is also the test id. A text's name is
             // its text, which textContent reads, and attributes are not cut as name and text are: a paragraph would ride along whole in every
@@ -725,7 +701,6 @@ public static partial class DesktopNodes
             Window = window,
             ViewportWidth = window.Width,
             ViewportHeight = window.Height,
-            SecureRects = unmaskable ? null : secureRects,
             Truncated = raw.Complete == false || raw.Truncated == true || HasTruncatedSubtree(raw.Tree),
             Elided = HasElided(raw.Tree),
             CutShort = raw.Complete == false || raw.Truncated == true,
@@ -774,7 +749,6 @@ public static partial class DesktopNodes
         {
             ScrollTargets =
                 vertical is null && horizontal is null ? screen.ScrollTargets : new ScrollTargets(vertical, horizontal),
-            WindowRead = screen,
             Root = screen.Root with { Children = [.. screen.Root.Children ?? [], .. items.Root.Children ?? []] },
             Bindings = bindings,
             BindingOrder = order,

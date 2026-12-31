@@ -27,8 +27,8 @@ Redaction matches strings, so these pass through:
 - a value a secret provider returns, in titles and in an `e2e explore --changed-since` brief: both are redacted before any provider runs,
 - in an `e2e explore --changed-since` brief, a multi-line value, since git starts each line with a `+`, `-`, or space,
 - a `server()` `Log`: the harness captures your app's output as written,
-- on Firefox, WebKit, and Electron, a password field in a document that was already loaded when e2e connected, on a page that had replaced the built-ins e2e reads it with, such as `Element.prototype.getAttribute` (on Electron, `Element.prototype.matches` as well). In every other document e2e asks the browser's own `matches`, saved before the page's scripts ran, so such a replacement does not turn a password field into a plain one. A configured secret's value is still `<secret:name>`. On Electron a field in a closed shadow root withholds the screenshot. Chromium reads and masks from an isolated world, and Firefox and WebKit mask screenshots from one, which these replacements do not reach,
-- a screenshot, including one sent to the model: it masks secure fields only, after a secret fill too,
+- on Firefox, WebKit, and Electron, a password field in a document that was already loaded when e2e connected, on a page that had replaced the built-ins e2e reads it with, such as `Element.prototype.getAttribute` (on Electron, `Element.prototype.matches` as well). In every other document e2e asks the browser's own `matches`, saved before the page's scripts ran, so such a replacement does not turn a password field into a plain one. A configured secret's value is still `<secret:name>`. Chromium reads from an isolated world, which these replacements do not reach,
+- a screenshot, including one sent to the model: it shows the screen as drawn, after a secret fill too,
 - video: it masks nothing and is labeled `redaction: "incomplete"`.
 
 Error messages and skip reasons in a report only lose their ANSI escapes, and each control character other than tab, newline, and the `\r` of a `\r\n` line break becomes U+FFFD (a lone `\r` included), so treat them as untrusted. A reason from a test filter also has its whitespace collapsed, so its `\r\n` becomes a space.
@@ -111,7 +111,7 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | Quitting | The engine never quits an attached copy. Closing the session lets it go, `App.CloseAsync()` refuses with `UNSUPPORTED_CAPABILITY`, and no launch record names it, so no later run's cleanup ends it. |
 | Environment | The copy keeps the environment you started it with. Nothing of the run's environment reaches it, so the [environment rule](/reference/desktop/#environment) has nothing to cut. |
 | Launch arguments | A running copy cannot be given the target's `launchArguments`, so `App.OpenAsync()` fails with `INVALID_STATE` rather than drive a copy set up otherwise. |
-| Model input | The same as for a launched app: the redacted tree (a secure field shows as `value=<secure>`, unless a page script hides it, see "Redaction"), and screenshots with secure fields masked or withheld. What the copy shows outside a secure field, such as your messages and documents, reaches your model provider. |
+| Model input | The same as for a launched app: the redacted tree (a secure field shows as `value=<secure>`, unless a page script hides it, see "Redaction"), and screenshots of the screen as drawn. What the screen shows, such as your messages and documents, reaches your model provider. |
 
 ## Navigation
 

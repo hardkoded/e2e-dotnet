@@ -137,7 +137,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `device.shake()` | `MobileContext.ShakeAsync()`, on a local simulator or emulator |
 | `device.setBiometricEnrollment(true)` | `MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true)` |
 | `device.matchFace()`, `device.unmatchFace()` | `MobileContext.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)` or `NonMatch` |
-| `device.takeScreenshot()` | `Screen.ScreenshotAsync("label")`, secure fields masked |
+| `device.takeScreenshot()` | `Screen.ScreenshotAsync("label")` |
 | `device.takeScreenshot()` compared with an image snapshot library | `Expect.That(Screen).ToHaveScreenshotAsync("name.png")`. The port documents it for the web engine only and has no device run of it, so keep the Detox comparison until you have checked it on your device |
 | `:ios:` / `:android:` in a test name | `Assume.That` on the platform, such as `E2E_MOBILE_PLATFORM`, or a separate run per platform |
 | `device.getPlatform()` | the `Platform` property of `MobileAppTest`, `MobilePlatform.Ios` or `Android` |
@@ -162,7 +162,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | Jest `globalSetup`, `globalTeardown` | Start dependencies before the run, or in a framework-level one-time setup |
 | `device.reverseTcpPort()` | Run `adb reverse` in a CI step |
 | `launchArgs` as one key-value map | `["-key", "value"]` on iOS, `["--es", "key", "value"]` on Android |
-| `device.setStatusBar()` | `xcrun simctl status_bar`. The masked screenshot holds the status bar fixed, except on TestMu and .NET MAUI DevFlow |
+| `device.setStatusBar()` | `xcrun simctl status_bar`. The `ToHaveScreenshotAsync` screenshot holds the status bar fixed, except on TestMu and .NET MAUI DevFlow |
 
 ### Not yet
 

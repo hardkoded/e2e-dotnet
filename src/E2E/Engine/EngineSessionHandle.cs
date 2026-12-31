@@ -124,7 +124,7 @@ public sealed record EngineStorage
 /// <summary>Upstream's <c>EngineArtifacts</c>: screenshots and videos.</summary>
 public sealed record EngineArtifacts
 {
-    /// <summary>A PNG screenshot with secure fields masked at the source, as a <see cref="Blob"/>. Required.</summary>
+    /// <summary>A PNG screenshot, as a <see cref="Blob"/>. Required.</summary>
     public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? Screenshot { get; init; }
 
     /// <summary>Starts recording the surface. Declared with <see cref="StopVideo"/>.</summary>

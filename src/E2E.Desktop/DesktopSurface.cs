@@ -50,11 +50,6 @@ internal sealed partial class DesktopSurface
     /// <summary>The cause of a read of an app that quit since it launched.</summary>
     private static readonly Exception Quit = LaunchWait.Quit;
 
-    /// <summary>The cause of a screenshot withheld because its secure fields could not be shown masked, which the harness reads as masking it could not prove.</summary>
-    private static readonly Exception Unmasked = new InvalidOperationException(
-        "the secure fields of the screenshot could not be placed"
-    );
-
     /// <summary>The most elements one driver snapshot reads (<c>MAX_NODES</c> in <c>crates/e2e-desktop-napi/src/snapshot.rs</c>): a larger window is read in part.</summary>
     private const string MaxSnapshotNodes = "8,000";
 

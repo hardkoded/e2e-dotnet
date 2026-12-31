@@ -1,6 +1,6 @@
 ---
 title: "VisionMode"
-description: "What evidence a judgment (AssertAsync, WaitForAsync, ExtractAsync<T>) is given: the semantic tree, a masked screenshot of the current screen, or both. <p> On..."
+description: "What evidence a judgment (AssertAsync, WaitForAsync, ExtractAsync<T>) is given: the semantic tree, a screenshot of the current screen, or both. <p> Only exis..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public enum VisionMode
 
 
 What evidence a judgment (`AssertAsync`, `WaitForAsync`,
-`ExtractAsync<T>`) is given: the semantic tree, a masked screenshot of the current screen, or both.
+`ExtractAsync<T>`) is given: the semantic tree, a screenshot of the current screen, or both.
 
 &lt;p&gt;
 [Only](#E2E_VisionMode_Only) exists because a tree sent beside pixels is a cheaper path to an answer, and a model takes it:
@@ -30,7 +30,7 @@ distractor, so the mode that means it removes it. It also costs fewer input toke
 &lt;/p&gt;
 &lt;p&gt;
 In every mode that sends pixels and the tree, pixel evidence degrades away rather than failing the call when it
-cannot be proven redacted. [Only](#E2E_VisionMode_Only) has nothing to degrade to, so it fails with `POLICY_DENIED`
+the engine captures none. [Only](#E2E_VisionMode_Only) has nothing to degrade to, so it fails with `POLICY_DENIED`
 instead of answering the wrong question from the tree.
 &lt;/p&gt;
 &lt;p&gt;
@@ -65,7 +65,7 @@ On = 1
 ```
 
 
-The tree and a masked screenshot, on every call.
+The tree and a screenshot, on every call.
 
 **Value:** [VisionMode](./)
 
@@ -79,6 +79,6 @@ Only = 2
 ```
 
 
-The masked screenshot, and not the tree.
+The screenshot, and not the tree.
 
 **Value:** [VisionMode](./)

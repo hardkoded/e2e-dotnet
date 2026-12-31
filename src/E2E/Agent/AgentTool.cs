@@ -326,7 +326,7 @@ public abstract record AgentToolModelOutput
             .FirstOrDefault(media => media.MediaType.StartsWith("image/", StringComparison.Ordinal))
             is { } image
         && TryDecode(image.Data) is { } bytes
-            ? new ExecutorPixels(bytes, image.MediaType, 0, 0, 1, 0)
+            ? new ExecutorPixels(bytes, image.MediaType, 0, 0, 1)
             : null;
 
     private static byte[]? TryDecode(string data)

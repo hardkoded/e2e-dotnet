@@ -42,7 +42,7 @@ internal interface ISessionContext
 
 /// <summary>
 /// The catalog of a live session: every tool <c>call</c> can run. <c>observe</c> shows the whole screen, the
-/// grammar is what the target's engine honors, <c>screenshot</c> masks secure fields and also saves a file when given a path, <c>type_secret</c> exists when the config
+/// grammar is what the target's engine honors, <c>screenshot</c> also saves a file when given a path, <c>type_secret</c> exists when the config
 /// declares a credential or a secret, <c>locate</c> tries a semantic locator the way a test would, and <c>test_lines</c> returns the test line every action printed. The verbs run through the testing agent's own tool executor, so a coding agent
 /// acts exactly as the model of an <c>act</c> does.
 /// </summary>
@@ -1080,7 +1080,7 @@ internal sealed class SessionCatalog
         return label + " failed: " + (code is null ? "" : code + ": ") + message;
     }
 
-    // Upstream's grammarTools serves screenshot; with saveScreenshot it takes the optional path and saves the masked capture there.
+    // Upstream's grammarTools serves screenshot; with saveScreenshot it takes the optional path and saves the capture there.
     private static CatalogTool Screenshot(
         ISessionContext context,
         string projectRoot,
@@ -1127,7 +1127,7 @@ internal sealed class SessionCatalog
     }
 
     /// <summary>
-    /// Saves the engine's masked screenshot, the one <c>Screen.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
+    /// Saves the engine's screenshot, the one <c>Screen.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
     /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, the path is checked as the filesystem spells it
     /// (<c>Paths.ProjectEntry</c>) and the file is written to that spelling; a path outside the project or under a hidden directory is <c>POLICY_DENIED</c>.
     /// </summary>

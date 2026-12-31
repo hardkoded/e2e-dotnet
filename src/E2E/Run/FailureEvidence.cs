@@ -16,7 +16,7 @@ internal sealed record FailureEvidenceOptions
     /// <summary>One more look at the screen. Upstream's <c>session.observe</c>.</summary>
     public required Func<CancellationToken, Task<Observation>> Observe { get; init; }
 
-    /// <summary>The session's masked screenshot as a file under the attempt's artifacts, answered as its relative path. Upstream's <c>session.artifacts.screenshot('failure', operation)</c>.</summary>
+    /// <summary>The session's screenshot as a file under the attempt's artifacts, answered as its relative path. Upstream's <c>session.artifacts.screenshot('failure', operation)</c>.</summary>
     public required Func<CancellationToken, Task<string>> Screenshot { get; init; }
 
     /// <summary>The failure of the attempt, whose details say what a locator asked for.</summary>
@@ -44,7 +44,7 @@ internal sealed record FailureEvidenceOptions
 /// <summary>
 /// What the runner saw the moment a failure landed (upstream <c>run/failure-evidence.ts</c>). A failure message says what was asked; it
 /// cannot say what the screen held instead. While the session is still open, the runner looks once more and keeps what it sees: the
-/// redacted screen as <c>#id role "name" …</c> lines, a masked screenshot when pixels are allowed, the location, and for a locator that
+/// redacted screen as <c>#id role "name" …</c> lines, a screenshot when pixels are allowed, the location, and for a locator that
 /// matched nothing, the nodes closest to what it asked for. Everything here is best effort and bounded in time: evidence never turns a
 /// failure into a different failure, and never fails a passing cleanup.
 /// </summary>
