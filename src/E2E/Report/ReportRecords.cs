@@ -261,7 +261,7 @@ internal sealed record ReportResult
     /// <summary>The order the test is declared in within its file; results are reported by file, then this, then target.</summary>
     public int DeclarationIndex { get; init; }
 
-    /// <summary>The tags the test declares; empty when none.</summary>
+    /// <summary>Declared tags with registered secrets masked; empty when none.</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     /// <summary>

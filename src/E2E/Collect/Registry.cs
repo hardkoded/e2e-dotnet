@@ -169,6 +169,27 @@ internal sealed class ModuleRegistration
 /// <summary>The functions of upstream's <c>collect/registry.ts</c> that read a registration.</summary>
 internal static class Registry
 {
+    /// <summary>
+    /// The tag as listings and reports show it: registered secrets masked, or <c>…</c> for the whole tag if the masked one still
+    /// holds a registered value (upstream's <c>redactTag</c>).
+    /// </summary>
+    public static string RedactTag(string tag, Redactor redactor)
+    {
+        if (!redactor.ContainsSecret(tag))
+        {
+            return tag;
+        }
+
+        var masked = redactor.Redact(tag);
+        // A tag holds no comma, so a marker of a name that holds one must not bring it in.
+        var label = IsTagName(tag) ? masked.Replace(",", "%2C", StringComparison.Ordinal) : masked;
+        return redactor.ContainsSecret(label) ? "…" : label;
+    }
+
+    /// <summary>A non-blank string with no comma and no leading or trailing whitespace (upstream's <c>isTagName</c>).</summary>
+    private static bool IsTagName(string tag) =>
+        tag.Length > 0 && tag == tag.Trim() && !tag.Contains(',', StringComparison.Ordinal);
+
     /// <summary>The groups around a node and the node itself, outermost first (upstream's <c>groupChain</c>).</summary>
     public static IReadOnlyList<GroupNode> GroupChain(GroupNode? group)
     {

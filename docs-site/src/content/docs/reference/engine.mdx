@@ -933,7 +933,4 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   to say. `WebEngineAdapter` refuses a file app with `Browser`, `Connect`, or `Headers`.
   Navigation takes a `file:` URL only for a file in the app file's
   directory or below it (symbolic links resolved), never a directory (`POLICY_DENIED`).
-  A page that leaves that directory by a link is refused in place of its screen
- : no model observation, trace screen, or failure
-  screen text. A file app gets no pixels: `VisionMode.Only` is `POLICY_DENIED`, and
-  `Agent.AssertAsync` and a failure keep no screenshot.
+  A page that leaves that directory by a link is observed and captured like any other.

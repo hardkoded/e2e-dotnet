@@ -527,7 +527,6 @@ public sealed class E2ESession : IAsyncDisposable
         // app may print it before any step reads the environment.
         string RedactNow(string text)
         {
-            Secrecy.RegisterProviderKeys();
             return Volatile.Read(ref hearing[0]) is { } own
                 ? own.Redactor.Redact(Secrecy.Redact(text))
                 : RedactWithStartupLedger(ledger, text);
@@ -836,12 +835,7 @@ public sealed class E2ESession : IAsyncDisposable
                 scope.Steps.RecordScreen(() =>
                     StepScreens.TraceScreen(
                         screen,
-                        new TraceScreenOptions(
-                            scope.Redactor,
-                            runLimits.MaxObservationBytes,
-                            scope.AppOrigin,
-                            scope.BaseUrl
-                        )
+                        new TraceScreenOptions(scope.Redactor, runLimits.MaxObservationBytes, scope.AppOrigin)
                     )
                 )
             );
@@ -851,12 +845,7 @@ public sealed class E2ESession : IAsyncDisposable
                 scope.Steps.RecordScreen(() =>
                     StepScreens.TraceScreen(
                         screen,
-                        new TraceScreenOptions(
-                            scope.Redactor,
-                            runLimits.MaxObservationBytes,
-                            scope.AppOrigin,
-                            scope.BaseUrl
-                        )
+                        new TraceScreenOptions(scope.Redactor, runLimits.MaxObservationBytes, scope.AppOrigin)
                     )
                 )
             );
@@ -2932,7 +2921,6 @@ public sealed class E2ESession : IAsyncDisposable
                             StepRecords.LastOrDefault(step => step.Status != StepStatus.Passed) is not { } failed
                             || OwnSteps.IsOwnStep(failed),
                         AppOrigin = _scope.AppOrigin,
-                        AppBase = _scope.BaseUrl,
                         MaxObservationBytes = ResolvedAgent.RunLimits(_scope.Agents.Values).MaxObservationBytes,
                         AttemptDir = trace.AttemptDir,
                     }

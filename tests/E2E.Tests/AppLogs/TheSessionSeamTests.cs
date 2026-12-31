@@ -198,41 +198,6 @@ public sealed class TheSessionSeamTests
     }
 
     [Fact]
-    public void Tells_a_program_a_provider_key_the_host_set_after_the_session_opened_redacted_from_the_first_event_that_prints_it()
-    {
-        var key = "sk-host-" + new string('h', 24);
-        Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", key);
-        try
-        {
-            var (logged, heard) = Routed(
-                [
-                    new EngineEvent.Console(AppLogLevel.Info, $"using {key}"),
-                    new EngineEvent.Network("GET", $"https://shop.test/{key}", 500),
-                ],
-                text =>
-                {
-                    Secrecy.RegisterProviderKeys();
-                    return Secrecy.Redact(text);
-                }
-            );
-            Assert.DoesNotContain(
-                key,
-                System.Text.Json.JsonSerializer.Serialize(heard.Select(each => each.ToString())),
-                StringComparison.Ordinal
-            );
-            Assert.DoesNotContain(
-                key,
-                string.Join("\n", logged.Select(each => each.ToString())),
-                StringComparison.Ordinal
-            );
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", null);
-        }
-    }
-
-    [Fact]
     public async Task Holds_each_kind_apart_while_no_recorder_takes_them_so_console_warnings_never_push_out_an_uncaught_error_or_an_info_line()
     {
         var (route, _, emit) = Open();

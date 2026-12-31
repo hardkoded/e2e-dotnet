@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -11,8 +12,7 @@ namespace E2E.Tests.DownloadArtifacts;
 /// <summary>
 /// <c>describe('download artifacts')</c> of upstream <c>download-artifacts.test.ts</c>: downloads as an attempt keeps them, routed
 /// from a session to a sink with <c>routeDownloads</c> — numbered names that never repeat in a shared directory, only allow-listed
-/// extensions, a text download scanned before it is written and handed to the sink under the label that scan earned, a producer's
-/// own label kept unread, and the step captured when the event fired.
+/// extensions, known values redacted in a text download before it is registered, and the step captured when the event fired.
 /// </summary>
 public sealed class DownloadArtifactsTests : IDisposable
 {
@@ -84,129 +84,58 @@ public sealed class DownloadArtifactsTests : IDisposable
     }
 
     [Fact]
-    public async Task Scans_a_download_whose_name_is_only_a_kept_text_extension_for_secrets_before_it_writes_it()
+    public async Task Redacts_known_values_in_a_text_download_before_writing_it_and_keeps_other_bytes_as_served()
     {
-        const string secret = "dotfile-download-secret-7731";
+        const string secret = "download-secret-Qx7-2718";
         var ledger = Redactor.For([("api-key", secret)]);
-        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
-            new AttemptArtifactsOptions
-            {
-                ArtifactsRoot = NewDirectory(),
-                Segments = ["web", "test-1", "attempt-0"],
-                AttemptId = "attempt-1",
-                Ledger = () => ledger,
-            }
-        );
-        var route = new SessionRoute();
-        AttemptDownloads.RouteDownloads(
-            route.Route,
-            artifacts.Sink,
-            static () => new CapturedAttachment(null, static _ => { }),
-            () => ledger
-        );
+        var (route, artifacts) = Kept(ledger);
+        string Written(string name) =>
+            Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(artifacts.Dir, "downloads", name)));
+
         await route.PushAsync(Download($"token={secret}\n", ".txt"));
+        await route.PushAsync(Download($"\ufeff{{\"token\":\"{secret}\"}}\n", "events.JSONL"));
+        await route.PushAsync(Download("nothing to redact", "notes.md"));
+        await route.PushAsync(Download(secret, "blob.pdf"));
+        await route.PushAsync(Download([0xff, 0xfe, .. Encoding.UTF8.GetBytes(secret)], "broken.txt"));
+        await route.PushAsync(
+            Download([.. Encoding.UTF8.GetBytes(secret), .. new byte[16 * 1024 * 1024]], "large.txt")
+        );
         await artifacts.SettleAsync();
 
-        var record = artifacts.Records[0];
-        Assert.Equal(ArtifactKind.Download, record.Kind);
-        Assert.Equal("text/plain", record.MediaType);
-        Assert.Equal("web/test-1/attempt-0/downloads/001.txt", record.Path);
-        Assert.Equal(ArtifactRedaction.Complete, record.Redaction);
-        Assert.DoesNotContain(secret, File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "001.txt")));
-    }
-
-    [Fact]
-    public async Task Redacts_kept_text_downloads_that_have_their_own_media_type()
-    {
-        const string secret = "markdown-download-secret-4482";
-        var ledger = Redactor.For([("api-key", secret)]);
-        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
-            new AttemptArtifactsOptions
-            {
-                ArtifactsRoot = NewDirectory(),
-                Segments = ["web", "test-1", "attempt-0"],
-                AttemptId = "attempt-1",
-                Ledger = () => ledger,
-            }
-        );
-        var route = new SessionRoute();
-        AttemptDownloads.RouteDownloads(
-            route.Route,
-            artifacts.Sink,
-            static () => new CapturedAttachment(null, static _ => { }),
-            () => ledger
-        );
-        await route.PushAsync(Download($"token={secret}\n", "notes.md"));
-        await route.PushAsync(Download($"{{\"token\":\"{secret}\"}}\n", "events.jsonl"));
-        await artifacts.SettleAsync();
-
-        Assert.Equal(2, artifacts.Records.Count);
-        Assert.Equal(ArtifactKind.Download, artifacts.Records[0].Kind);
-        Assert.Equal("text/markdown", artifacts.Records[0].MediaType);
-        Assert.Equal("web/test-1/attempt-0/downloads/001.md", artifacts.Records[0].Path);
-        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[0].Redaction);
-        Assert.Equal(ArtifactKind.Download, artifacts.Records[1].Kind);
-        Assert.Equal("application/x-ndjson", artifacts.Records[1].MediaType);
-        Assert.Equal("web/test-1/attempt-0/downloads/002.jsonl", artifacts.Records[1].Path);
-        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[1].Redaction);
-        Assert.Equal("token=<secret:api-key>\n", File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "001.md")));
         Assert.Equal(
-            "{\"token\":\"<secret:api-key>\"}\n",
-            File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "002.jsonl"))
+            [
+                ("001.txt", ArtifactRedaction.Complete),
+                ("002.jsonl", ArtifactRedaction.Complete),
+                ("003.md", ArtifactRedaction.Complete),
+                ("004.pdf", ArtifactRedaction.Incomplete),
+                ("005.txt", ArtifactRedaction.Incomplete),
+                ("006.txt", ArtifactRedaction.Incomplete),
+            ],
+            artifacts.Records.Select(record => (Path.GetFileName(record.Path!), record.Redaction))
         );
+        Assert.Equal("token=<secret:api-key>\n", Written("001.txt"));
+        Assert.Equal("\ufeff{\"token\":\"<secret:api-key>\"}\n", Written("002.jsonl"));
+        foreach (var served in new[] { "004.pdf", "005.txt", "006.txt" })
+        {
+            Assert.Contains(secret, Written(served), StringComparison.Ordinal);
+        }
     }
 
     [Fact]
-    public async Task Hands_the_sink_the_label_its_own_scan_earned_so_the_sink_never_scans_the_written_file_again()
+    public async Task Redacts_a_provider_key_but_labels_the_download_incomplete_when_no_app_secret_is_known_to_scan_for()
     {
-        const string secret = "prescanned-download-secret-5521";
-        var ledger = Redactor.For([("api-key", secret)]);
-        var dir = NewDirectory();
-        var route = new SessionRoute();
-        var sink = new RecordingSink(dir);
-        AttemptDownloads.RouteDownloads(
-            route.Route,
-            sink,
-            static () => new CapturedAttachment(null, static _ => { }),
-            () => ledger
-        );
-        await route.PushAsync(Download($"token={secret}\n", "export.csv"));
-        await route.PushAsync(Download("binary", "archive.zip"));
-
-        Assert.Equal(
-            [ArtifactRedaction.Complete, null],
-            sink.Registrations.Select(registration => registration?.Redaction)
-        );
-        Assert.DoesNotContain(secret, File.ReadAllText(Path.Combine(dir, "downloads", "001.csv")));
-    }
-
-    [Fact]
-    public async Task Keeps_the_label_a_producer_registers_a_download_with_and_leaves_its_file_unread()
-    {
-        const string secret = "unscanned-download-secret-9014";
-        var ledger = Redactor.For([("api-key", secret)]);
-        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
-            new AttemptArtifactsOptions
-            {
-                ArtifactsRoot = NewDirectory(),
-                Segments = ["web", "test-1", "attempt-0"],
-                AttemptId = "attempt-1",
-                Ledger = () => ledger,
-            }
-        );
-        Directory.CreateDirectory(Path.Combine(artifacts.Dir, "downloads"));
-        await File.WriteAllTextAsync(Path.Combine(artifacts.Dir, "downloads", "001.txt"), $"token={secret}\n");
-        artifacts.Sink.Register(
-            ArtifactKind.Download,
-            "downloads/001.txt",
-            new ArtifactRegistration { Redaction = ArtifactRedaction.Incomplete }
-        );
+        const string key = "sk-proj-artifact-4c9e1a7f2b6d8035";
+        var ledger = Redactor.For([], [("OPENAI_API_KEY", key)]);
+        var (route, artifacts) = Kept(ledger);
+        await route.PushAsync(Download($"key {key}\n", "export.txt"));
         await artifacts.SettleAsync();
 
         Assert.Equal(ArtifactKind.Download, artifacts.Records[0].Kind);
         Assert.Equal(ArtifactRedaction.Incomplete, artifacts.Records[0].Redaction);
-        // Unscanned: the sink trusted the label and never rewrote the file.
-        Assert.Contains(secret, File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "001.txt")));
+        Assert.Equal(
+            "key <secret:OPENAI_API_KEY>\n",
+            File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "001.txt"))
+        );
     }
 
     [Fact]
@@ -262,6 +191,34 @@ public sealed class DownloadArtifactsTests : IDisposable
             static () => null
         );
         return (route, sink);
+    }
+
+    /// <summary>A session's downloads routed through <paramref name="ledger"/> to an attempt's artifacts.</summary>
+    private (SessionRoute Route, AttemptArtifacts Artifacts) Kept(Redactor ledger)
+    {
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = NewDirectory(),
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "attempt-1",
+            }
+        );
+        var route = new SessionRoute();
+        AttemptDownloads.RouteDownloads(
+            route.Route,
+            artifacts.Sink,
+            static () => new CapturedAttachment(null, static _ => { }),
+            () => ledger
+        );
+        return (route, artifacts);
+    }
+
+    private EngineDownload Download(byte[] bytes, string suggestedFilename)
+    {
+        var source = Path.Combine(NewDirectory(), "saved-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllBytes(source, bytes);
+        return new EngineDownload(source, suggestedFilename);
     }
 
     /// <summary>One download the engine reported: upstream's <c>download(text, suggestedFilename)</c> over a <c>Blob</c>. The port names the engine's saved file instead.</summary>

@@ -96,7 +96,7 @@ public partial class App
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
-        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
             new LogViewParts("app", null, steps, session)
         );
     }
@@ -721,6 +721,8 @@ public partial class App
         : string.IsNullOrWhiteSpace(LinkBase) ? null
         : LinkBase;
 
+    private static bool HasSensitiveUrl(string text) => Urls.RedactUrlsInText(text) != text;
+
     private static bool CauseHasSensitiveUrl(Exception? cause, HashSet<Exception>? seen = null)
     {
         if (cause is null)
@@ -734,7 +736,7 @@ public partial class App
             return false;
         }
 
-        if (Urls.ContainsSensitiveUrl(cause.Message))
+        if (HasSensitiveUrl(cause.Message))
         {
             return true;
         }
@@ -821,9 +823,9 @@ public partial class App
             return ErrorSerializer.Rebuild(category, code, fallback, retryable);
         }
 
-        // For clean inputs whose driver error quoted a sensitive redirect URL, keep the scrubbed diagnostic if no residual query/fragment/userinfo remains; otherwise fail closed.
+        // For clean inputs whose driver error quoted a sensitive redirect URL, keep the scrubbed diagnostic.
         var scrubbed = Urls.RedactUrlsInText(cause.Message);
-        var safe = string.IsNullOrWhiteSpace(scrubbed) || Urls.HasResidualSensitiveUrl(scrubbed) ? fallback : scrubbed;
+        var safe = string.IsNullOrWhiteSpace(scrubbed) ? fallback : scrubbed;
         return ErrorSerializer.Rebuild(category, code, safe, retryable);
     }
 

@@ -180,8 +180,8 @@ internal static class Reading
             }
 
             if (
-                TextRules.Matches(RedactField(node.Name, ObservationLimits.Name, redactor), text, exact: false)
-                || TextRules.Matches(RedactField(node.Text, ObservationLimits.Text, redactor), text, exact: false)
+                TextRules.Matches(RedactField(node.Name, redactor), text, exact: false)
+                || TextRules.Matches(RedactField(node.Text, redactor), text, exact: false)
             )
             {
                 return node;

@@ -208,31 +208,19 @@ public sealed class ReadExploreChangeTests : IDisposable
     }
 
     [Fact]
-    public async Task Redacts_a_configured_secret_multiline_or_cut_by_a_budget_before_cutting_and_in_a_file_name()
+    public async Task Redacts_a_configured_secret_before_a_budget_cuts_it_and_in_a_file_name()
     {
-        var key = string.Join(
-            '\n',
-            "-----BEGIN KEY-----",
-            "c2VjcmV0LWxpbmUtb25l",
-            "c2VjcmV0LWxpbmUtdHdv",
-            "-----END KEY-----"
-        );
-        var token = "tok_" + new string('k', 330);
-        var redactor = Redactor.For([("KEY", key), ("TOKEN", token)]);
+        var token = "tok_" + new string('k', 120);
+        var redactor = Redactor.For([("TOKEN", token)]);
         var (dir, _) = BranchWith(
             Files(("a.txt", "a\n")),
-            Files(
-                ("key.pem", key + "\n"),
-                ("env.ts", $"export const token = '{token}';\n"),
-                ("c2VjcmV0LWxpbmUtdHdv.txt", "x\n")
-            ),
-            $"Rotate {token}"
+            Files(("env.ts", $"export const token = '{token}';\n"), ($"{token}.txt", "x\n")),
+            $"{new string('r', 220)} {token}"
         );
 
-        var text = (await ReadAsync(dir, redactor.RedactFragments)).Brief.Text;
+        var text = (await ReadAsync(dir, redactor.Redact)).Brief.Text;
 
-        Assert.DoesNotContain("c2VjcmV0LWxpbmUtb25l", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("c2VjcmV0LWxpbmUtdHdv", text, StringComparison.Ordinal);
+        Assert.Contains("export const token = '<secret:TOKEN>'", text, StringComparison.Ordinal);
         Assert.DoesNotMatch("k{8}", text);
     }
 
@@ -437,7 +425,7 @@ public sealed class ReadExploreChangeTests : IDisposable
             string.Concat(Enumerable.Repeat("Subject ", 40)) + "\n\n" + string.Concat(Enumerable.Repeat("body ", 400))
         );
 
-        var text = (await ReadAsync(dir, redactor.RedactFragments)).Brief.Text;
+        var text = (await ReadAsync(dir, redactor.Redact)).Brief.Text;
 
         Assert.DoesNotContain("p4sswd", text, StringComparison.Ordinal);
         Assert.True(

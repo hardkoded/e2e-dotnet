@@ -539,6 +539,67 @@ public sealed class E2eExploreTests
     }
 
     [Fact]
+    public async Task Redacts_a_registered_secret_value_the_planner_and_finding_tool_echo_into_the_exploration_record()
+    {
+        const string value = "echoed-Secret-73Kq9W";
+        var plans = 0;
+        var model = Model(
+            _ =>
+                ++plans == 1
+                    ? ExploreModel.Step("Found " + value, "Check that " + value + " is hidden")
+                    : ExploreModel.Finish("Done with " + value + "."),
+            call =>
+                call.Turn == 1
+                    ? ExploreModel.ReportFinding(
+                        new
+                        {
+                            title = "Counter shows " + value,
+                            kind = "issue",
+                            severity = 3,
+                            expected = "No " + value,
+                            actual = "Output " + value,
+                            reproduction = new[] { "Open " + value },
+                        }
+                    )
+                    : ExploreModel.Done("passed", "Saw " + value)
+        );
+        var root = TempRoot();
+        var outcome = await Explorer.ExploreAsync(
+            Options(
+                root,
+                model.Model,
+                [],
+                goal: "Explore the home page",
+                maxSteps: 1,
+                config: ExploreHarness.Config(root, "\"secrets\": { \"probe\": \"" + value + "\" }")
+            )
+        );
+
+        var step = outcome.Explore.Steps[0];
+        Assert.Equal("Found <secret:probe>", step.Title);
+        Assert.Equal("Check that <secret:probe> is hidden", step.Instruction);
+        Assert.Equal("Saw <secret:probe>", step.Summary);
+        var finding = outcome.Explore.Findings[0];
+        Assert.Equal("Counter shows <secret:probe>", finding.Title);
+        Assert.Equal("No <secret:probe>", finding.Expected);
+        Assert.Equal("Output <secret:probe>", finding.Actual);
+        Assert.Equal(["Open <secret:probe>"], finding.Reproduction);
+        Assert.Equal("Done with <secret:probe>.", outcome.Explore.Summary);
+        Assert.Contains(
+            "Check that <secret:probe> is hidden",
+            Everything([model.LoopCalls.First()]),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(value, JsonSerializer.Serialize(outcome.Explore), StringComparison.Ordinal);
+        Assert.DoesNotContain(value, Everything(model.LoopCalls), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            value,
+            await File.ReadAllTextAsync(Assert.Single(Files(root), file => Path.GetFileName(file) == "report.json")),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Gives_a_tool_factory_the_configs_services_while_it_explores()
     {
         var plans = 0;

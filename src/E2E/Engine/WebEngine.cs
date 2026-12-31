@@ -3268,6 +3268,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         handles = await MatchAsync().ConfigureAwait(false);
                     }
 
+                    var base64 = Transfer.PrefersBase64Transfer(_options.BrowserName);
                     // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
                     json =
                         handles is null
@@ -3275,7 +3276,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 .WithinAsync(
                                     reading.EvaluateAllAsync<System.Text.Json.JsonElement>(
                                         ReadSelector.TakeReadsFunction,
-                                        new { token = read.Token }
+                                        new { token = read.Token, base64 }
                                     )
                                 )
                                 .ConfigureAwait(false)
@@ -3291,20 +3292,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                             token = read.Token,
                                             testIdAttribute = _testIdAttribute,
                                             elements = handles,
+                                            base64,
                                         },
-                                    new { token = read.Token, testIdAttribute = _testIdAttribute }
+                                    new
+                                    {
+                                        token = read.Token,
+                                        testIdAttribute = _testIdAttribute,
+                                        base64,
+                                    }
                                 )
                             )
                             .ConfigureAwait(false);
                 }
 
-                WebNode?[] taken =
-                    json.ValueKind == System.Text.Json.JsonValueKind.Array
-                        ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(
-                            json,
-                            JsonDefaults.ObservationOptions
-                        )!
-                        : [];
+                WebNode?[] taken = json.ValueKind
+                    is System.Text.Json.JsonValueKind.Array
+                        or System.Text.Json.JsonValueKind.String
+                    ? Transfer.DecodeJsonTransfer<WebNode?[]>(json, JsonDefaults.ObservationOptions)!
+                    : [];
 
                 if (taken.Any(raw => raw is null))
                 {
@@ -3326,7 +3331,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     handles = null;
                 }
 
-                DropReferenceTags(reads, true);
+                // As for an observation: only a structured answer is tagged, so a page attribute named `$id` stays in a JSON text one.
+                DropReferenceTags(reads, json.ValueKind != System.Text.Json.JsonValueKind.String);
                 foreach (var raw in reads)
                 {
                     if (frame.Hidden)
@@ -15027,7 +15033,7 @@ internal static partial class WebErrors
         if (action is LocatorAction.Fill fill && sensitive && fill.Value.Length > 0)
         {
             // The message can quote the value in any spelling or cut short.
-            text = Redactor.ForValue(fill.Value).RedactFragments(text);
+            text = Redactor.ForValue(fill.Value).Redact(text);
         }
 
         var cause = sensitive ? null : rawCause;

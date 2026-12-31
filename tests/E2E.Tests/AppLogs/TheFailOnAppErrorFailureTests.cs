@@ -82,10 +82,11 @@ public sealed class TheFailOnAppErrorFailureTests
     }
 
     [Fact]
-    public void Redacts_with_what_the_attempt_knows_when_it_fails_a_secret_that_spans_the_name_and_message_too()
+    public void Quotes_a_failure_with_its_secrets_redacted_one_that_spans_the_name_and_message_too()
     {
-        var known = new HashSet<string>(StringComparer.Ordinal);
-        var attempt = AppLogsAttempt.Open(redact: AppLogsAttempt.Redactor(known));
+        var attempt = AppLogsAttempt.Open(
+            redact: AppLogsAttempt.Redactor(new HashSet<string>(StringComparer.Ordinal) { "hunter2", "Token: abc" })
+        );
         attempt.Report(
             new AppLogEntry(
                 AppLogSource.Error,
@@ -98,9 +99,6 @@ public sealed class TheFailOnAppErrorFailureTests
             new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, "x", Error: new ErrorParts("Token", "abc: def", ""))
         );
 
-        // Learned after both errors arrived.
-        known.Add("hunter2");
-        known.Add("Token: abc");
         Assert.StartsWith(
             "the app threw 2 errors nothing caught, and failOnAppError is on: \"Error: [secret] failed\"; \"[secret]: def\".",
             AppErrors.UncaughtAppErrorFailure([attempt.Steps.AppLogs])?.Message,

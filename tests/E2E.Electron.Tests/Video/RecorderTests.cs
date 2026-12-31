@@ -39,7 +39,7 @@ public sealed class RecorderTests : IDisposable
         var one = new FakePage();
         var two = new FakePage();
         var startOne = one.Hold("Page.startScreencast");
-        var recorder = new Recorder(encoder, directory, "video.webm", _ => true);
+        var recorder = new Recorder(encoder, directory, "video.webm");
         recorder.Follow(one.Page);
         recorder.Follow(two.Page);
         var stopping = recorder.StopAsync();
@@ -88,7 +88,7 @@ public sealed class RecorderTests : IDisposable
         }
 
         var clock = new FakeTimeProvider();
-        var recorder = new Recorder(encoder, directory, "video.webm", _ => true, clock);
+        var recorder = new Recorder(encoder, directory, "video.webm", clock);
         try
         {
             recorder.Follow(new FakePage().Page);

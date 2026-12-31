@@ -31,8 +31,8 @@ internal static partial class ArtifactPaths
     /// <summary>Characters of the test file's name a result's segment keeps.</summary>
     private const int MaxFileSlugChars = 40;
 
-    /// <summary>Cap on the extra scan enabled by provider keys alone. Upstream's <c>MAX_PROVIDER_KEY_DOWNLOAD_BYTES</c>.</summary>
-    private const int MaxProviderKeyDownloadBytes = 16 * 1024 * 1024;
+    /// <summary>The largest text download scanned for secrets. Upstream's <c>MAX_REDACTED_DOWNLOAD_BYTES</c>.</summary>
+    private const int MaxRedactedDownloadBytes = 16 * 1024 * 1024;
 
     /// <summary>Characters of the title's first words a result's segment keeps.</summary>
     private const int MaxTitleSlugChars = 32;
@@ -488,7 +488,11 @@ internal static partial class ArtifactPaths
 
         // Accents come off first, so `café` reads `cafe`, not words split at each accent.
         var plain = new StringBuilder();
-        foreach (var letter in string.Join(' ', titlePath).Normalize(NormalizationForm.FormKD).ToLowerInvariant())
+        foreach (
+            var letter in JavaScriptNormalize
+                .Normalize(string.Join(' ', titlePath), NormalizationForm.FormKD)
+                .ToLowerInvariant()
+        )
         {
             if (
                 CharUnicodeInfo.GetUnicodeCategory(letter)
@@ -595,71 +599,36 @@ internal static partial class ArtifactPaths
     }
 
     /// <summary>
-    /// Rewrites a text-like download through the session's ledger, and returns the redaction the record can claim: <c>Complete</c> once
-    /// every app secret is gone from it, changed or not (a ledger holding provider keys alone scans up to 16 MiB and never vouches), and <c>Incomplete</c> when the file contains NUL bytes, is not UTF-8 text,
-    /// or cannot be read or written, in which case it is left as served. A leading byte order mark is kept as part of the text, so a
-    /// rewritten file starts the way it was served. Upstream's <c>redactDownload</c>.
+    /// Rewrites the exact secret values in a text-like download the ledger knows, and returns the redaction the record can claim:
+    /// <c>Complete</c> once every app secret is gone from it, changed or not, and <c>Incomplete</c> for a ledger holding provider keys
+    /// alone, which never vouches, or a file that cannot be read or written. Null when nothing was scanned (no value known, a file over
+    /// 16 MiB, or bytes that are not UTF-8 text): the file is left as served. A leading byte order mark is kept as part of the text.
+    /// Upstream's <c>redactDownload</c>.
     /// </summary>
-    public static ArtifactRedaction RedactDownload(string absolute, Redactor ledger)
+    public static ArtifactRedaction? RedactDownload(string absolute, Redactor ledger)
     {
         try
         {
-            // Read once: a session beside this one can register an app secret meanwhile, and the label must match the scan done.
-            var hasAppSecrets = ledger.HasAppSecrets;
-            byte[] bytes;
-            if (hasAppSecrets)
+            if (!ledger.RedactsAnything || new FileInfo(absolute).Length > MaxRedactedDownloadBytes)
             {
-                bytes = File.ReadAllBytes(absolute);
-            }
-            else
-            {
-                // Provider keys alone: a bounded scan. Read one byte past the cap to catch growth after the size check.
-                if (new FileInfo(absolute).Length > MaxProviderKeyDownloadBytes)
-                {
-                    return ArtifactRedaction.Incomplete;
-                }
-
-                using var stream = new FileStream(absolute, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                bytes = new byte[(int)Math.Min(new FileInfo(absolute).Length, MaxProviderKeyDownloadBytes) + 1];
-                var read = 0;
-                int count;
-                while (read < bytes.Length && (count = stream.Read(bytes, read, bytes.Length - read)) > 0)
-                {
-                    read += count;
-                }
-
-                if (read > MaxProviderKeyDownloadBytes)
-                {
-                    return ArtifactRedaction.Incomplete;
-                }
-
-                bytes = bytes[..read];
-            }
-
-            // BOM-less UTF-16 can pass UTF-8 decoding while NULs keep its secrets from matching.
-            if (bytes.AsSpan().Contains((byte)0))
-            {
-                return ArtifactRedaction.Incomplete;
+                return null;
             }
 
             // GetString keeps a leading byte order mark as U+FEFF, as upstream's ignoreBOM does.
-            var text = new UTF8Encoding(false, true).GetString(bytes);
-            var redacted = ledger.RedactFragments(text);
+            var text = new UTF8Encoding(false, true).GetString(File.ReadAllBytes(absolute));
+            var redacted = ledger.Redact(text);
             if (!string.Equals(redacted, text, StringComparison.Ordinal))
             {
                 AtomicWrite.WriteFileAtomic(absolute, redacted);
             }
 
-            // Only a scan that had an app secret to look for can vouch for the download.
-            return hasAppSecrets ? ArtifactRedaction.Complete : ArtifactRedaction.Incomplete;
+            return ledger.HasAppSecrets ? ArtifactRedaction.Complete : ArtifactRedaction.Incomplete;
         }
-        catch (Exception ex)
-            when (ex
-                    is IOException
-                        or UnauthorizedAccessException
-                        or DecoderFallbackException
-                        or RegexMatchTimeoutException
-            )
+        catch (DecoderFallbackException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return ArtifactRedaction.Incomplete;
         }
@@ -733,13 +702,6 @@ internal sealed class AttemptArtifactsOptions
 
     /// <summary>How long each store call may take; null is five minutes. Only tests shorten it (upstream's <c>storeTimeoutMs</c>).</summary>
     public TimeSpan? StoreTimeout { get; init; }
-
-    /// <summary>
-    /// The ledger of the session the attempt runs on, read when a download is registered; null (no session open yet) leaves every download
-    /// as served. While it holds a value (<c>Secrecy.RedactsDownloads</c>), a text-like download is rewritten through it before it is hashed
-    /// or stored.
-    /// </summary>
-    public Func<Redactor?>? Ledger { get; init; }
 
     /// <summary>Report identity handed to the store with each artifact.</summary>
     public ArtifactIdentity? Identity { get; init; }
@@ -851,7 +813,6 @@ internal sealed class AttemptArtifacts
             var startedAt = registration?.StartedAt;
             var mediaType = ArtifactPaths.MediaTypeFor(canonical);
             var reportPath = string.Join('/', [.. options.Segments, canonical]);
-            var ledger = kind == ArtifactKind.Download ? options.Ledger?.Invoke() : null;
             int index;
             string id;
             lock (owner._gate)
@@ -884,21 +845,11 @@ internal sealed class AttemptArtifacts
 
             if (kind == ArtifactKind.Download)
             {
-                options.OnDownload?.Invoke(new SessionDownload(absolute, canonical, stepId));
+                options.OnDownload?.Invoke(new SessionDownload(absolute, canonical, stepId, registration?.Redaction));
             }
 
             owner.Track(
-                owner.RunAsync(
-                    index,
-                    kind,
-                    absolute,
-                    reportPath,
-                    mediaType,
-                    stepId,
-                    startedAt,
-                    ledger,
-                    registration?.Redaction
-                )
+                owner.RunAsync(index, kind, absolute, reportPath, mediaType, stepId, startedAt, registration?.Redaction)
             );
             return id;
         }
@@ -950,23 +901,13 @@ internal sealed class AttemptArtifacts
         string mediaType,
         string? stepId,
         DateTimeOffset? startedAt,
-        Redactor? ledger,
         ArtifactRedaction? producerRedaction
     )
     {
         var token = _options.CancellationToken;
-        // A producer that scanned the download before writing it hands the sink the label its scan earned; the sink keeps it and
-        // does not read the file again (upstream's `registration.redaction`).
+        // A producer that scanned the download before writing it hands the sink the label its scan earned (upstream's
+        // `registration.redaction`).
         var redaction = producerRedaction ?? ArtifactPaths.RedactionByKind(kind);
-        if (
-            producerRedaction is null
-            && ledger is not null
-            && Secrecy.RedactsDownloads(ledger)
-            && ArtifactPaths.IsTextLike(mediaType)
-        )
-        {
-            redaction = ArtifactPaths.RedactDownload(absolute, ledger);
-        }
 
         // The file is streamed for its size and digest, and a store reads it from its path, so no artifact is held in memory whole. A file
         // that never appeared stays without path, size, or digest, and keeps its incomplete redaction.

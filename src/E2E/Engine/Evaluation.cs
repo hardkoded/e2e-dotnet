@@ -265,20 +265,20 @@ internal static class Evaluation
 
     /// <summary>
     /// Options that read an evaluation result into a caller's type. A .NET-only concern: JavaScript strings are UTF-16 and may hold a
-    /// lone surrogate, which <c>System.Text.Json</c> refuses to read as a <see cref="string"/>, so strings are read leniently.
+    /// lone surrogate, which <c>System.Text.Json</c> refuses to read as a <see cref="string"/>, so strings and dictionary keys are read leniently.
     /// A result nests as deep as the page allows, like upstream's JSON, so these options read it without a depth limit.
     /// </summary>
     public static readonly JsonSerializerOptions ResultOptions = new(JsonDefaults.Options)
     {
         MaxDepth = int.MaxValue,
-        Converters = { new LoneSurrogateStringConverter() },
+        Converters = { new LoneSurrogateStringConverter(), new LoneSurrogateDictionaryConverter() },
     };
 
     /// <summary>Options that read an evaluation result into a typed target, bounded at <see cref="MaxTypedDepth"/>.</summary>
     public static readonly JsonSerializerOptions TypedResultOptions = new(JsonDefaults.Options)
     {
         MaxDepth = MaxTypedDepth,
-        Converters = { new LoneSurrogateStringConverter() },
+        Converters = { new LoneSurrogateStringConverter(), new LoneSurrogateDictionaryConverter() },
     };
 
     /// <summary>Whether <paramref name="targetType"/> reads a result as JSON, without a depth limit.</summary>

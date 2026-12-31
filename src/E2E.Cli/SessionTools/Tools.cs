@@ -101,15 +101,15 @@ internal static partial class Tools
     };
 
     // .NET-only: System.Text.Json reads and writes 64 levels by default, where a catalog tool's schema (upstream's JSON has no
-    // such limit) is read and written down to the depth the agent's schema walk reads (ToolDefinitions.MaxDepth).
+    // such limit) is read and written down to the depth a model request writes (ModelHttp.SchemaDepth).
     private static readonly JsonDocumentOptions SchemaDocumentOptions = new()
     {
-        MaxDepth = E2E.ToolDefinitions.MaxDepth,
+        MaxDepth = E2E.Internal.ModelHttp.SchemaDepth,
     };
 
     private static readonly JsonSerializerOptions SchemaWriterOptions = new(Json)
     {
-        MaxDepth = E2E.ToolDefinitions.MaxDepth,
+        MaxDepth = E2E.Internal.ModelHttp.SchemaDepth,
     };
 
     public static CallToolResult TextResult(string text)
@@ -247,191 +247,8 @@ internal static partial class Tools
             redact(signature),
             readOnly,
             project,
-            RedactSchema(schema, redact) is JsonNode redacted
-                ? JsonSerializer.SerializeToElement(redacted, SchemaWriterOptions)
-                : JsonSerializer.SerializeToElement(schema, SchemaWriterOptions)
+            JsonSerializer.SerializeToElement(schema, SchemaWriterOptions)
         );
-    }
-
-    private static readonly HashSet<string> SchemaMaps = new(
-        [
-            "properties",
-            "patternProperties",
-            "$defs",
-            "definitions",
-            "dependentSchemas",
-            "dependentRequired",
-            "dependencies",
-        ],
-        StringComparer.Ordinal
-    );
-
-    private static readonly HashSet<string> SchemaValues = new(
-        ["default", "const", "enum", "examples", "example"],
-        StringComparer.Ordinal
-    );
-
-    private static readonly HashSet<string> SchemaKeywords = new(
-        [
-            "$id",
-            "$ref",
-            "$schema",
-            "type",
-            "title",
-            "description",
-            "format",
-            "pattern",
-            "required",
-            "items",
-            "additionalItems",
-            "contains",
-            "additionalProperties",
-            "propertyNames",
-            "allOf",
-            "anyOf",
-            "oneOf",
-            "not",
-            "if",
-            "then",
-            "else",
-            "minimum",
-            "maximum",
-            "exclusiveMinimum",
-            "exclusiveMaximum",
-            "multipleOf",
-            "minLength",
-            "maxLength",
-            "minItems",
-            "maxItems",
-            "uniqueItems",
-            "minProperties",
-            "maxProperties",
-            "readOnly",
-            "writeOnly",
-            "contentEncoding",
-            "contentMediaType",
-            "nullable",
-        ],
-        StringComparer.Ordinal
-    );
-
-    private static readonly HashSet<string> JsonSchemaTypes = new(
-        ["string", "number", "integer", "boolean", "object", "array", "null"],
-        StringComparer.Ordinal
-    );
-
-    private static bool IsSchemaTypeToken(JsonNode? value)
-    {
-        if (value is JsonValue scalar && scalar.TryGetValue<string>(out var type))
-        {
-            return JsonSchemaTypes.Contains(type);
-        }
-
-        return value is JsonArray array
-            && array.All(item =>
-                item is JsonValue member && member.TryGetValue<string>(out var part) && JsonSchemaTypes.Contains(part)
-            );
-    }
-
-    /// <summary>Redacts literal data inside a schema (<c>default</c>, <c>const</c>, <c>enum</c>, <c>examples</c>, custom <c>x-*</c> extensions), including numeric PINs.</summary>
-    private static JsonNode? RedactSchemaData(JsonNode? value, Func<string, string> redact)
-    {
-        switch (value)
-        {
-            case JsonValue scalar when scalar.TryGetValue<string>(out var text):
-                return JsonValue.Create(redact(text));
-            case JsonValue scalar when scalar.TryGetValue<decimal>(out _) || scalar.TryGetValue<double>(out _):
-                var numberText = scalar.ToJsonString();
-                var redactedNumber = redact(numberText);
-                return redactedNumber == numberText ? scalar.DeepClone() : JsonValue.Create(redactedNumber);
-            case JsonArray array:
-                var mapped = new JsonArray();
-                foreach (var item in array)
-                {
-                    mapped.Add(RedactSchemaData(item, redact));
-                }
-
-                return mapped;
-            case JsonObject obj:
-                var redactedObject = new JsonObject();
-                foreach (var property in obj)
-                {
-                    redactedObject[redact(property.Key)] = RedactSchemaData(property.Value, redact);
-                }
-
-                return redactedObject;
-            default:
-                return value?.DeepClone();
-        }
-    }
-
-    /// <summary>
-    /// Redacts user-defined strings, property names, and literal data inside a JSON Schema while keeping standard keywords and
-    /// <c>type</c> tokens intact. Numeric constraint keywords matching a secret are omitted rather than turned into invalid strings.
-    /// Upstream's <c>redactSchema</c>.
-    /// </summary>
-    public static JsonNode? RedactSchema(JsonNode? value, Func<string, string> redact)
-    {
-        ArgumentNullException.ThrowIfNull(redact);
-        switch (value)
-        {
-            case JsonValue scalar when scalar.TryGetValue<string>(out var text):
-                return JsonValue.Create(redact(text));
-            case JsonArray array:
-                var items = new JsonArray();
-                foreach (var item in array)
-                {
-                    items.Add(RedactSchema(item, redact));
-                }
-
-                return items;
-            case JsonObject obj:
-                var result = new JsonObject();
-                foreach (var property in obj)
-                {
-                    var key = property.Key;
-                    var child = property.Value;
-                    if (key == "type" && IsSchemaTypeToken(child))
-                    {
-                        result[key] = child?.DeepClone();
-                    }
-                    else if (SchemaMaps.Contains(key) && child is JsonObject mappedChild)
-                    {
-                        var mapped = new JsonObject();
-                        foreach (var entry in mappedChild)
-                        {
-                            mapped[redact(entry.Key)] = RedactSchema(entry.Value, redact);
-                        }
-
-                        result[key] = mapped;
-                    }
-                    else if (SchemaValues.Contains(key))
-                    {
-                        result[key] = RedactSchemaData(child, redact);
-                    }
-                    else if (SchemaKeywords.Contains(key))
-                    {
-                        if (
-                            child is JsonValue number
-                            && (number.TryGetValue<decimal>(out _) || number.TryGetValue<double>(out _))
-                            && redact(number.ToJsonString()) != number.ToJsonString()
-                        )
-                        {
-                            continue;
-                        }
-
-                        result[key] = RedactSchema(child, redact);
-                    }
-                    else
-                    {
-                        result[redact(key)] = RedactSchemaData(child, redact);
-                    }
-                }
-
-                return result;
-            default:
-                return value?.DeepClone();
-        }
     }
 
     private const string SafeImageMimePattern = @"^image/[a-z0-9][a-z0-9.+-]*\z";

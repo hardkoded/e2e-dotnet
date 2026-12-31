@@ -270,7 +270,7 @@ internal static class HostTestFilters
 
         var excluded = new Dictionary<string, string>(StringComparer.Ordinal);
         var results = new List<ReportResult>();
-        // An unplaced setup test has a pair per target, and is left out only when none of them runs it.
+        // The tests that run: the ids of the tests with at least one pair with disposition run.
         var running = filtered
             .Selection.Pairs.Where(pair => pair.Disposition == Disposition.Run)
             .Select(pair => pair.Test.Id)
@@ -278,14 +278,8 @@ internal static class HostTestFilters
         // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it;
         // every (test, target) pair left out has a result, as upstream reports every pair, except a setup test: upstream's runner drops setup
         // tests from the non-run results (run/runner.ts: only a pair whose test is not a setup test and does not run is reported). A test that
-        // still runs on another target is left out on this one alone, which needs its fixture to have been placed: an unplaced test's instance
-        // may run on any target, so it is left out only on all.
-        foreach (
-            var pair in filtered.Selection.Pairs.Where(pair =>
-                pair.Skip is { Cause: "filtered" or "fixme" }
-                && (pair.Test.FixtureTargets is not null || !running.Contains(pair.Test.Id))
-            )
-        )
+        // still runs on another target is left out on this one alone.
+        foreach (var pair in filtered.Selection.Pairs.Where(pair => pair.Skip is { Cause: "filtered" or "fixme" }))
         {
             var key = keys[pair.Test.Id];
             _ = excluded.TryAdd(
@@ -742,8 +736,8 @@ internal static class HostTestFilters
             throw new ArgumentException(rawError, nameof(raw));
         }
 
-        var normalized = raw.Normalize(NormalizationForm.FormC);
-        var title = Redactor.For(secrets).Redact(raw).Normalize(NormalizationForm.FormC);
+        var normalized = JavaScriptNormalize.Normalize(raw, NormalizationForm.FormC);
+        var title = JavaScriptNormalize.Normalize(Redactor.For(secrets).Redact(raw), NormalizationForm.FormC);
         if (title != normalized && Ids.ValidateTitle(title) is { } error)
         {
             throw new ArgumentException(error + " once secret values are redacted", nameof(raw));
@@ -762,6 +756,7 @@ internal static class HostTestFilters
     )
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var redactor = Redactor.For(secrets);
         var tests = new List<CollectedTest>();
         // A test placed on several targets comes once for each (upstream pairs one collected test with each of its targets).
         var placements = discovered.GroupBy(test => test.Key, StringComparer.Ordinal).ToList();
@@ -807,6 +802,8 @@ internal static class HostTestFilters
                 [test.Title]
             );
             keys[id] = test.Key;
+            var declared = test.Tags;
+            var tags = declared.Select(tag => Registry.RedactTag(tag, redactor)).ToList();
             tests.Add(
                 new CollectedTest
                 {
@@ -819,7 +816,10 @@ internal static class HostTestFilters
                     Title = test.Title,
                     TitlePath = [test.TypeName, test.Title],
                     DeclarationIndex = tests.Count,
-                    Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
+                    Tags = [.. tags.Distinct(StringComparer.Ordinal)],
+                    MatchesOriginalTag = tags.SequenceEqual(declared, StringComparer.Ordinal)
+                        ? null
+                        : tag => declared.Contains(tag, StringComparer.Ordinal),
                     File = file,
                     Source = test.Source,
                     Id = id,

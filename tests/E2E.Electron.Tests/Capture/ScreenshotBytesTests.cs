@@ -80,26 +80,12 @@ public sealed class ScreenshotBytesTests
     }
 
     [Fact]
-    public async Task Withholds_the_screenshot_when_a_window_leaves_the_app_during_capture()
-    {
-        var left = false;
-        var window = WindowWith(_ => left = true);
-
-        var denied = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, () => left ? "the window left the app" : null)
-        );
-
-        Assert.Equal("POLICY_DENIED", denied.Code);
-        Assert.Equal("the window left the app", denied.Message);
-    }
-
-    [Fact]
     public async Task Withholds_the_screenshot_when_a_window_loads_another_document_during_capture()
     {
         var window = WindowWith(page => page.DocumentChanged());
 
         var denied = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, () => null)
+            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window)
         );
 
         Assert.Equal("POLICY_DENIED", denied.Code);
@@ -117,7 +103,6 @@ public sealed class ScreenshotBytesTests
         await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             touchWindow,
-            () => null,
             new EngineScreenshotOptions(FullPage: true)
         );
         Assert.True(
@@ -127,7 +112,7 @@ public sealed class ScreenshotBytesTests
 
         var viewportMethods = new List<string>();
         var viewportWindow = WindowWith(_ => { }, emulatesTouch: true, methods: viewportMethods);
-        await ElectronCapture.ScreenshotBytesAsync(new DevTools(), viewportWindow, () => null);
+        await ElectronCapture.ScreenshotBytesAsync(new DevTools(), viewportWindow);
         Assert.DoesNotContain("Emulation.setTouchEmulationEnabled", viewportMethods);
 
         var mouseMethods = new List<string>();
@@ -135,7 +120,6 @@ public sealed class ScreenshotBytesTests
         await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             mouseWindow,
-            () => null,
             new EngineScreenshotOptions(FullPage: true)
         );
         Assert.DoesNotContain("Emulation.setTouchEmulationEnabled", mouseMethods);
@@ -148,7 +132,6 @@ public sealed class ScreenshotBytesTests
         await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             refusing,
-            () => null,
             new EngineScreenshotOptions(FullPage: true)
         );
         Assert.NotNull(refusing.Page.TouchEmulationError);
@@ -165,12 +148,7 @@ public sealed class ScreenshotBytesTests
             refused: ["Page.captureScreenshot", "Emulation.setTouchEmulationEnabled"]
         );
         var error = await Assert.ThrowsAsync<ProtocolError>(() =>
-            ElectronCapture.ScreenshotBytesAsync(
-                new DevTools(),
-                failing,
-                () => null,
-                new EngineScreenshotOptions(FullPage: true)
-            )
+            ElectronCapture.ScreenshotBytesAsync(new DevTools(), failing, new EngineScreenshotOptions(FullPage: true))
         );
         Assert.Contains("Page.captureScreenshot: Internal error", error.Message, StringComparison.Ordinal);
     }

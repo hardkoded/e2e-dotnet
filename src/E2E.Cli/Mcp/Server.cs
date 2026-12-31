@@ -49,7 +49,7 @@ internal sealed class ServeOptions
     /// <summary>Diagnostics for the operator, normally stderr.</summary>
     public required Action<string> Log { get; init; }
 
-    /// <summary>What user code in this process prints: held while a config loads, and its unfinished lines released once no tool call is in flight.</summary>
+    /// <summary>What user code in this process prints: its unfinished lines are released once no tool call is in flight.</summary>
     public SessionOutput? Output { get; init; }
 
     /// <summary>Every secret value the process knows; the one <see cref="Output"/> redacts with.</summary>
@@ -98,9 +98,6 @@ internal static class Server
                 DefaultTarget = options.Target,
                 MaxSessions = options.MaxSessions,
                 Secrets = options.Secrets,
-                WithholdOutput = options.Output is { } output
-                    ? load => output.WithholdDuringAsync(load)
-                    : static load => load(),
                 TrackWork = options.Output is { } trackedOutput ? trackedOutput.TrackWork : null,
                 Log = (level, message) => Log(server, options, ParseLevel(level), message),
             }

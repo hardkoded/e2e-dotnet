@@ -34,7 +34,7 @@ internal sealed record StepScreen
 }
 
 /// <summary>What <see cref="StepScreens.TraceScreen(Observation, TraceScreenOptions)"/> redacts with and bounds by. Upstream's <c>TraceScreenOptions</c>.</summary>
-internal sealed record TraceScreenOptions(Redactor Redactor, int MaxBytes, string? AppOrigin, string? AppBase = null);
+internal sealed record TraceScreenOptions(Redactor Redactor, int MaxBytes, string? AppOrigin);
 
 /// <summary>
 /// How the screen changed from one step to the next, for the trace (upstream <c>run/step-screens.ts</c>). Each step keeps the last
@@ -175,12 +175,6 @@ internal static class StepScreens
         TraceScreenOptions options
     )
     {
-        // A file app that left the directory of its file keeps no screen.
-        if (Urls.LeftFileApp(location, options.AppBase) is not null)
-        {
-            return null;
-        }
-
         var lines = new List<ScreenLine>();
         var bytes = 0;
         bool Walk(SemanticNode node)

@@ -26,57 +26,6 @@ public sealed class SessionOutputTests
     }
 
     [Fact]
-    public async Task Holds_what_is_printed_during_a_load_and_releases_it_redacted_with_the_secrets_the_load_registered()
-    {
-        var (output, ledger, text) = Output();
-        await output.WithholdDuringAsync(() =>
-        {
-            output.Write(OutputStream.Stdout, $"config: {Token}\n");
-            Assert.Equal("", text());
-            ledger.Add([Secret.Create("apiToken", Token)]);
-            return Task.FromResult(0);
-        });
-        Assert.Equal("config: <secret:apiToken>\n", text());
-    }
-
-    [Fact]
-    public async Task Withholds_everything_printed_while_a_load_that_failed_was_in_flight_other_loads_included()
-    {
-        var (output, ledger, text) = Output();
-        var finishOther = new TaskCompletionSource<int>();
-        var other = output.WithholdDuringAsync(() => finishOther.Task);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            output.WithholdDuringAsync<int>(() =>
-            {
-                output.Write(OutputStream.Stderr, $"broken: {Token}\n");
-                throw new InvalidOperationException("config refuses to load");
-            })
-        );
-        Assert.Equal("config refuses to load", failure.Message);
-        ledger.Add([Secret.Create("other", "other-secret-value")]);
-        finishOther.SetResult(0);
-        await other;
-        Assert.DoesNotContain(Token, text());
-        Assert.Contains("withheld", text());
-
-        output.Write(OutputStream.Stdout, "after the loads\n");
-        Assert.Contains("after the loads\n", text());
-    }
-
-    [Fact]
-    public void Withholds_output_held_for_a_load_still_in_flight_at_shutdown_a_report_of_an_uncaught_error_included()
-    {
-        var (output, _, text) = Output();
-        _ = output.WithholdDuringAsync(() => new TaskCompletionSource<int>().Task);
-        output.Write(OutputStream.Stdout, $"mid-load: {Token}\n");
-        output.Report($"e2e mcp: [error] uncaught: Error: {Token}");
-        Assert.Equal("", text());
-        output.End();
-        Assert.DoesNotContain(Token, text());
-        Assert.Contains("withheld", text());
-    }
-
-    [Fact]
     public async Task Releases_a_held_tail_redacted_once_no_tool_call_is_in_flight()
     {
         var (output, ledger, text) = Output();
@@ -108,18 +57,12 @@ public sealed class SessionOutputTests
 
     // .NET-only: ReportFatal has no upstream counterpart (the process dies in the handler, so nothing releases a held line later).
     [Fact]
-    public void Writes_a_fatal_report_redacted_at_once_and_withholds_it_while_a_load_is_in_flight()
+    public void Writes_a_fatal_report_redacted_at_once()
     {
         var (output, ledger, text) = Output();
         ledger.Add([Secret.Create("apiToken", Token)]);
         output.ReportFatal($"e2e mcp: [error] uncaught: {Token}");
         Assert.Equal("e2e mcp: [error] uncaught: <secret:apiToken>\n", text());
-
-        var (loading, _, loadingText) = Output();
-        _ = loading.WithholdDuringAsync(() => new TaskCompletionSource<int>().Task);
-        loading.ReportFatal($"e2e mcp: [error] uncaught: {Token}");
-        Assert.DoesNotContain(Token, loadingText());
-        Assert.Contains("withheld", loadingText());
     }
 
     [Fact]

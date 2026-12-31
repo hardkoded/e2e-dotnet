@@ -974,29 +974,16 @@ public sealed partial class Agent
         {
             // Upstream's judgment look asks the pixel fallback unless vision is off (`pixelFallback: vision !== false`), so a screen whose tree
             // cannot be read still answers with its pixels, and its listing says the tree is unavailable instead of listing nothing.
-            // A file app's pixels can show a frame of another local file, which no tree lists and no rule can place.
-            var fileApp = _scope.IsFileApp;
-            if (fileApp && vision == VisionMode.Only)
-            {
-                throw new TestException(
-                    "POLICY_DENIED",
-                    api
-                        + " was called with Vision = VisionMode.Only, but no screenshot of an app opened from a file is sent to a model"
-                );
-            }
-
             var seen = await Phases
                 .RetryingObserveAsync(
                     () =>
-                        vision == VisionMode.Off || fileApp
+                        vision == VisionMode.Off
                             ? _scope.ObserveTargetAsync(null, token)
                             : _scope.ObserveTargetAsync(JudgmentLook, token),
                     guard,
                     token
                 )
                 .ConfigureAwait(false);
-
-            Urls.CheckObservedLocation(seen.Location, _scope.BaseUrl);
 
             // Where the screen is, as the judgment reads it: the whole address off the app's origin, its path on it. An engine that reports no location reads its route.
             var judgedLocation = seen.Location is null
@@ -1069,7 +1056,7 @@ public sealed partial class Agent
         var withhold = vision == VisionMode.Only;
 
         // Only the pixels the call sends are part of the prompt's observation, so the prompt describes the image the model gets.
-        if (vision == VisionMode.Off || _scope.IsFileApp)
+        if (vision == VisionMode.Off)
         {
             return new Look(tree, null, prepared with { Pixels = null }, withhold, shape);
         }
@@ -1163,8 +1150,7 @@ public sealed partial class Agent
     // Best effort, never fails the step: none from an engine that captures none. Upstream's `captureEvidence` (`agent/index.ts`).
     private async Task<string?> KeepEvidenceAsync(CancellationToken token, CancellationToken cancellationToken)
     {
-        // Nothing checks where a second capture is taken, and a file app's page can leave its directory in between.
-        if (_scope.Artifacts is not { } artifacts || _scope.IsFileApp)
+        if (_scope.Artifacts is not { } artifacts)
         {
             return null;
         }
@@ -1460,11 +1446,6 @@ public sealed partial class Agent
             );
         }
 
-        // The caller's schema (`agent.extract`) is read by the model like the prompt, so its descriptions go through the same ledger. A
-        // schema too deep to mask fails before the call is counted.
-        schema = schema is { } responseSchema
-            ? ToolDefinitions.MaskSchemaDescriptions(responseSchema, _scope.Redactor.Redact, "the response schema")
-            : null;
         // Upstream's consumeModelCall: the call counts before the model runs, so a call that throws still leaves the adapter's
         // provenance and its count on the step.
         _scope.ModelCalls++;
@@ -1587,18 +1568,13 @@ public sealed partial class Agent
     // No upstream equivalent: upstream redacts each node field once, when it builds the observation (redactNode).
     // The port keeps the raw nodes, since the engine reads a node's name, role, and test id as the page wrote them
     // (WebEngineAdapter.RequireNoNewTwinAsync), so each place that shows or records a field redacts it.
-    internal static string? RedactField(string? text, int limit, Redactor redactor)
+    internal static string? RedactField(string? text, Redactor redactor)
     {
-        return text is null ? null : AgentObservation.RedactText(text, redactor, limit);
+        return text is null ? null : AgentObservation.RedactText(text, redactor);
     }
 
-    // The label as LabelOf reads it, redacted for the limit of the field it came from.
-    internal static string? RedactLabel(SemanticNode node, Redactor redactor)
-    {
-        return node.Name is not null
-            ? RedactField(node.Name, ObservationLimits.Name, redactor)
-            : RedactField(LabelOf(node), ObservationLimits.Text, redactor);
-    }
+    // The label as LabelOf reads it, redacted.
+    internal static string? RedactLabel(SemanticNode node, Redactor redactor) => RedactField(LabelOf(node), redactor);
 
     // The name the snapshot shows: the accessible name, else the text of a node that has none.
     // The model names a target by it, and the cache records it.
@@ -1627,7 +1603,7 @@ public sealed partial class Agent
 
     private static void CheckInstruction(string instruction)
     {
-        var bytes = Encoding.UTF8.GetByteCount(instruction.Normalize(NormalizationForm.FormC));
+        var bytes = Encoding.UTF8.GetByteCount(JavaScriptNormalize.Normalize(instruction, NormalizationForm.FormC));
         if (bytes > MaxInstructionBytes)
         {
             throw new TestException(
@@ -2353,9 +2329,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>The base URL a navigate action resolves against, under the same URL rule as <c>app.open</c>.</summary>
     public string? BaseUrl { get; init; }
 
-    /// <summary>Whether the app is a file the browser opens from disk (upstream's <c>isFileApp</c>): no pixels of it reach a model or a report.</summary>
-    public bool IsFileApp => Urls.IsFileAppUrl(BaseUrl);
-
     /// <summary>The origin of <see cref="BaseUrl"/>, which a link target on it shows without.</summary>
     public string? AppOrigin =>
         Uri.TryCreate(BaseUrl, UriKind.Absolute, out var url) ? url.GetLeftPart(UriPartial.Authority) : null;
@@ -2558,7 +2531,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     Report = Report,
                     ProjectRoot = ProjectRoot,
                     Redact = text => Redactor.Redact(text),
-                    RedactCut = text => Redactor.RedactCut(text),
                     AiTrace = AttemptTrace,
                     Signal = () => Token(),
                     Reason = Reason,
@@ -2652,7 +2624,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         OnRecordingLink = OnRecordingLink,
                         OnDownload = OnDownload,
                         Store = ArtifactStore,
-                        Ledger = () => Redactor,
                         Identity = new ArtifactIdentity(
                             AttemptReport.RunId,
                             Ids.TestId(TestFile ?? "", [TestTitle]),
@@ -2671,39 +2642,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// The records of the files fixtures kept for the attempt, such as a download, in registration order (upstream's <c>records</c> of
     /// <c>createAttemptArtifacts</c>). Settle the artifacts first for their size and digest.
     /// </summary>
-    public IReadOnlyList<ArtifactRecord> Attached
-    {
-        get
-        {
-            if (CreatedArtifacts is not { } artifacts)
-            {
-                return [];
-            }
-
-            // .NET-only: reports must use the final ledger, including values a later fill registered, so a download is scanned again.
-            var records = artifacts.Records;
-            if (ArtifactsDir is { } directory && Secrecy.RedactsDownloads(Redactor))
-            {
-                var redactor = Redactor;
-                var root = ResultsRootOf(directory);
-                records =
-                [
-                    .. records.Select(record =>
-                        record.Kind == ArtifactKind.Download
-                        && record.Path is { } path
-                        && ArtifactPaths.IsTextLike(record.MediaType)
-                            ? record with
-                            {
-                                Redaction = ArtifactPaths.RedactDownload(Path.Combine(root, path), redactor),
-                            }
-                            : record
-                    ),
-                ];
-            }
-
-            return records;
-        }
-    }
+    public IReadOnlyList<ArtifactRecord> Attached => CreatedArtifacts?.Records ?? [];
 
     // The results directory the report paths are relative to: above the test's directory, which is above the rerun's in a rerun.
     private string ResultsRootOf(string directory)

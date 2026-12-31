@@ -23,26 +23,23 @@ public sealed class ASecretTheObservedScreenShowsTests
     };
 
     [Fact]
-    public async Task Reaches_no_observation_text_executor_tree_cache_entry_or_report_whole_or_as_the_part_a_cut_field_keeps()
+    public async Task Reaches_no_observation_text_executor_tree_cache_entry_or_report_as_written_or_with_its_whitespace_widened()
     {
         var directory = TempCache();
         const string probe = "probeKqZrTmWxpLdsNvbHcjFgyQaeUoiRktYwzXnu";
         const string lead = "leadqzrtmwxplkdsnvbhcjfg";
         const string tail = "tailyqaeuoirktywzxnumbvcxzlkjhgfdsapoiuytrewqmnbvcxzlkj";
-        const string multiline = lead + "\r\n\t" + tail;
-        const string collapsed = lead + " " + tail;
-        var cutName = new string('x', ObservationLimits.Name - collapsed.Length + 20) + " " + collapsed;
-        cutName = cutName[..ObservationLimits.Name];
-        var cutText = "Output revealed".PadRight(ObservationLimits.Text - collapsed.Length + 30, 'y') + " " + collapsed;
-        cutText = cutText[..ObservationLimits.Text];
-        static DocumentWorld World(string cutName, string cutText, string probe) =>
+        const string phrase = lead + " " + tail;
+        const string shownName = "Reveal " + phrase;
+        const string shownText = "Output revealed " + lead + "\n\t" + tail;
+        static DocumentWorld World(string shownName, string shownText, string probe) =>
             new DocumentWorld().Map("/reveal", page =>
             {
                 page.Roots.Add(
                     new DocumentElement
                     {
                         Role = "button",
-                        Name = cutName,
+                        Name = shownName,
                         TestId = probe,
                         OnTap = () =>
                         {
@@ -50,8 +47,8 @@ public sealed class ASecretTheObservedScreenShowsTests
                                 new DocumentElement
                                 {
                                     Role = "status",
-                                    Name = cutName,
-                                    Text = cutText,
+                                    Name = shownName,
+                                    Text = shownText,
                                     TestId = probe,
                                 }
                             );
@@ -104,12 +101,12 @@ public sealed class ASecretTheObservedScreenShowsTests
             await Expect.That(ctx.Screen.GetByRole("status")).ToBeVisibleAsync();
         }
 
-        var secrets = new[] { Secret.Create("probe", probe), Secret.Create("multiline", multiline) };
+        var secrets = new[] { Secret.Create("probe", probe), Secret.Create("phrase", phrase) };
         using var recordedReport = new ReportDirectory();
         using var replayedReport = new ReportDirectory();
         var recorded = await RunAsync(
             Body,
-            World(cutName, cutText, probe),
+            World(shownName, shownText, probe),
             cacheDirectory: directory,
             report: recordedReport,
             executor: executor,
@@ -120,7 +117,7 @@ public sealed class ASecretTheObservedScreenShowsTests
         // The redacted checks still match the redacted screen, so the replay finishes on its own.
         var replayed = await RunAsync(
             Body,
-            World(cutName, cutText, probe),
+            World(shownName, shownText, probe),
             cacheDirectory: directory,
             report: replayedReport,
             executor: executor,
@@ -137,7 +134,7 @@ public sealed class ASecretTheObservedScreenShowsTests
         Assert.Single(entries);
         Assert.Contains("reveal the {field} for <secret:probe>", entries[0], StringComparison.Ordinal);
         Assert.DoesNotContain("private-output-name", entries[0], StringComparison.Ordinal);
-        Assert.Contains("<secret:multiline>", entries[0], StringComparison.Ordinal);
+        Assert.Contains("<secret:phrase>", entries[0], StringComparison.Ordinal);
 
         // The observation text is every screen the executor read, in its text and tree.
         Assert.Contains("<secret:probe>", string.Join('\n', seen), StringComparison.Ordinal);
@@ -150,7 +147,7 @@ public sealed class ASecretTheObservedScreenShowsTests
             .Append(File.ReadAllText(Path.Combine(replayedReport.Output, "report.json")))
             .Append(JsonSerializer.Serialize(results, Relaxed))
             .Append(JsonSerializer.Serialize(new[] { recorded, replayed }, Relaxed));
-        foreach (var fragment in new[] { probe, multiline, collapsed, lead[..12], tail[..8] })
+        foreach (var fragment in new[] { probe, lead, tail })
         {
             foreach (var text in written)
             {

@@ -38,8 +38,7 @@ internal sealed record AppNetworkEvent(
     DateTimeOffset? StartedAt = null,
     string? ContentType = null,
     long? ResponseBytes = null,
-    string? ResponseBody = null,
-    bool UrlCut = false
+    string? ResponseBody = null
 )
 {
     /// <summary>Whether the request failed or got an error status (upstream's <c>isNetworkErrorOrWarning</c>).</summary>
@@ -169,46 +168,21 @@ internal sealed partial class AppLogRoute
 
     /// <summary>
     /// <paramref name="entry"/> with each text field cut by <see cref="CutField"/>, so a held entry is no larger than the one <c>app.Logs</c>
-    /// keeps, and the fields it cut in <see cref="AppLogEntry.Cut"/> (upstream's <c>cutEntry</c>). It arrives redacted, and a field is cut after
-    /// that: a secret cut first would leave its head behind.
+    /// keeps (upstream's <c>cutEntry</c>). It arrives redacted, and a field is cut after that: a secret cut first would leave its head behind.
     /// </summary>
-    private static AppLogEntry CutEntry(AppLogEntry entry)
-    {
-        List<AppLogField> cut = [];
-        string CutText(AppLogField field, string text)
+    private static AppLogEntry CutEntry(AppLogEntry entry) =>
+        entry with
         {
-            var result = CutField(text);
-            if (!string.Equals(result, text, StringComparison.Ordinal))
-            {
-                cut.Add(field);
-            }
-
-            return result;
-        }
-
-        return entry with
-        {
-            Text = CutText(AppLogField.Text, entry.Text),
-            Location = entry.Location is null
-                ? null
-                : entry.Location with
-                {
-                    Url = CutText(AppLogField.Url, entry.Location.Url),
-                },
+            Text = CutField(entry.Text),
+            Location = entry.Location is null ? null : entry.Location with { Url = CutField(entry.Location.Url) },
             Error = entry.Error is null
                 ? null
                 : new ErrorParts(
-                    CutText(AppLogField.Name, entry.Error.Name),
-                    CutText(AppLogField.Message, entry.Error.Message),
-                    CutText(AppLogField.Stack, entry.Error.Stack)
+                    CutField(entry.Error.Name),
+                    CutField(entry.Error.Message),
+                    CutField(entry.Error.Stack)
                 ),
-            Cut = cut.Count == 0 ? null : cut,
         };
-    }
-
-    /// <summary>The marker <see cref="CutField"/> ends a cut field with, as found at the end of a text (upstream's <c>CUT_MARKER</c>).</summary>
-    internal static Regex CutMarker { get; } =
-        new(@"…\[cut: \d+ more characters\]\z", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// <paramref name="text"/> cut to at most <see cref="MaxAppLogFieldChars"/> with a marker saying how much it left out, never inside a
@@ -499,8 +473,7 @@ internal sealed partial class AppLogRoute
             network.StartedAt,
             NonEmpty(network.ContentType),
             NonNegative(network.ResponseBytes),
-            status >= 400 && !string.IsNullOrEmpty(network.ResponseBody) ? network.ResponseBody : null,
-            url != network.Url.Trim()
+            status >= 400 && !string.IsNullOrEmpty(network.ResponseBody) ? network.ResponseBody : null
         );
     }
 

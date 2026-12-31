@@ -303,7 +303,7 @@ public sealed class ControlsPageTests : TestbedTest
     }
 
     [Fact]
-    public async Task Withholds_a_window_that_left_the_app_for_a_local_file_from_screenshots_and_observations()
+    public async Task Reads_and_screenshots_a_window_that_left_the_app_for_a_local_file()
     {
         var outside = Path.Combine(Path.GetTempPath(), $"e2e-electron-outside-{Environment.ProcessId}.txt");
         await File.WriteAllTextAsync(outside, "outside the app");
@@ -313,11 +313,8 @@ public sealed class ControlsPageTests : TestbedTest
                 "({ BrowserWindow }, file) => BrowserWindow.getAllWindows()[0]?.loadFile(file)",
                 outside
             );
-            // A test's own locator still reads what its app shows.
             await Expect.That(Screen.GetByText("outside the app")).ToBeVisibleAsync();
-            var refused = await RefusedAsync(() => Screen.ScreenshotAsync("outside"));
-            Assert.Equal("POLICY_DENIED", refused.Code);
-            Assert.Matches(new Regex(@"left the app's directory"), refused.ToString());
+            Assert.True(File.Exists(await Screen.ScreenshotAsync("outside")));
         }
         finally
         {

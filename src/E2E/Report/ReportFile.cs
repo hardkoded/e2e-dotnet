@@ -248,7 +248,7 @@ internal static class ReportFile
 
     /// <summary><c>FinishedRun.Redact</c>: the config's fixed secret values; a run whose config never loaded declared none. Upstream's <c>redactStaticSecrets</c>.</summary>
     private static Func<string, string> RedactStaticSecrets(ResolvedConfig? config) =>
-        config is null ? static text => text : Secrecy.StaticOutputLedger(config.AllSecrets).RedactFragments;
+        config is null ? static text => text : Secrecy.StaticOutputLedger(config.AllSecrets).Redact;
 
     /// <summary>
     /// Adds the test in <paramref name="report"/> (the single result <see cref="RunReport.Add"/> returned, with every attempt the test has had) to the

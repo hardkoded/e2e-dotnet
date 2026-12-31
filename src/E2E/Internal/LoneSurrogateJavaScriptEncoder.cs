@@ -136,7 +136,7 @@ internal sealed class LoneSurrogateJavaScriptEncoder(JavaScriptEncoder inner) : 
         return true;
     }
 
-    private static int IndexOfLoneSurrogate(ReadOnlySpan<char> text)
+    internal static int IndexOfLoneSurrogate(ReadOnlySpan<char> text)
     {
         var start = text.IndexOfAnyInRange('\ud800', '\udfff');
         if (start < 0)

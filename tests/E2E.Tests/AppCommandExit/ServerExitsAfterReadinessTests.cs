@@ -104,7 +104,12 @@ public sealed class ServerExitsAfterReadinessTests
             var queuedRan = false;
             var outcome = await RunAsync(
                 project,
-                ConfigOf(("managed-app", "managed-app")),
+                ConfigOf(("managed-app", "managed-app"))
+                    .Replace(
+                        "\"cache\": \"off\",",
+                        "\"cache\": \"off\", \"secrets\": { \"appSecret\": \"" + Secret + "\" },",
+                        StringComparison.Ordinal
+                    ),
                 new Dictionary<string, Service>
                 {
                     ["managed-app"] = AppServer(AppProgram.FreePort(), mode, "", Secret),
@@ -132,9 +137,8 @@ public sealed class ServerExitsAfterReadinessTests
             Assert.Equal(E2E.Reports.ErrorCategory.Infrastructure, error.Category);
             Assert.Contains("service \"managed-app\": the server " + detail, error.Message);
             Assert.Contains("app output 29", error.Message);
-            Assert.Contains("app exiting intentionally: <secret:APP_SECRET>", error.Message);
-            Assert.Contains("app output 0\n", error.Message);
-            Assert.DoesNotContain("[startup output omitted]", error.Message);
+            Assert.Contains("app exiting intentionally: <secret:appSecret>", error.Message);
+            Assert.DoesNotContain("app output 0\n", error.Message);
             Assert.DoesNotContain(Secret, outcome.Document!.ToJsonString());
             Assert.False(queuedRan);
             Assert.Equal(

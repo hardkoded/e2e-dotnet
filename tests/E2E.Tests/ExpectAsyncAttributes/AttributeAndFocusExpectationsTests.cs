@@ -31,13 +31,13 @@ public sealed class AttributeAndFocusExpectationsTests
     }
 
     [Fact]
-    public async Task Refuses_to_judge_an_attribute_of_a_secure_field_whose_value_attribute_is_withheld_negated_or_not()
+    public async Task Refuses_only_the_value_attribute_of_a_secure_field_negated_or_not_and_answers_for_the_others()
     {
         var secure = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "textbox",
             Name: "Password",
-            Attributes: new Dictionary<string, string> { ["type"] = "password" },
+            Attributes: new Dictionary<string, string> { ["type"] = "password", ["class"] = "field wide" },
             States: new SemanticNodeStates(Secure: true)
         );
         var locator = ScreenFixture.Create(secure).GetByRole("textbox");
@@ -46,7 +46,8 @@ public sealed class AttributeAndFocusExpectationsTests
         await ToHaveValueTests.Denied(() => Expect.That(locator).Not.ToHaveAttributeAsync("value"));
         await ToHaveValueTests.Denied(() => Expect.That(locator).ToHaveAttributeAsync("value", "synthetic"));
         await ToHaveValueTests.Denied(() => Expect.That(locator).Not.ToHaveAttributeAsync("value", "synthetic"));
-        await ToHaveValueTests.Denied(() => Expect.That(locator).ToHaveAttributeAsync("type", "password"));
+        Assert.Equal("password", await locator.GetAttributeAsync("type"));
+        await Expect.That(locator).ToHaveAttributeAsync("type", "password");
     }
 
     [Fact]

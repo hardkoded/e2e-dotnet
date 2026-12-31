@@ -88,7 +88,9 @@ public sealed class ScriptedEngineLocatorReadsAndQueriesTests
         {
             ("textContent on a secure field is denied", () => screen.GetByLabel("Password").TextContentAsync()),
             ("inputValue on a secure field is denied", () => screen.GetByLabel("Password").InputValueAsync()),
-            ("getAttribute on a secure field is denied", () => screen.GetByLabel("Password").GetAttributeAsync("type")),
+            ("getAttribute on a secure field is denied", () =>
+                screen.GetByLabel("Password").GetAttributeAsync("value")
+            ),
             ("allTextContents over a secure field is denied", () => screen.GetByRole("textbox").AllTextContentsAsync()),
         };
 

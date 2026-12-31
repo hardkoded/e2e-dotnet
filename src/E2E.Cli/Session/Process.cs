@@ -63,7 +63,7 @@ internal sealed class SessionProcessGuard : IDisposable
     }
 
     // .NET would print an uncaught error straight to stderr past redaction and exit with apps still running. Log it redacted,
-    // held like user output while a config loads, and shut down cleanly.
+    // and shut down cleanly.
     private void OnUncaught(object? cause)
     {
         _crashed = true;
@@ -156,7 +156,6 @@ internal static class SessionProcess
             LoadConfig = path => Task.Run(() => E2EConfig.Load(path)),
             LoadEngineConfig = session =>
                 Task.Run(() => Config.LoadEngineConfig(options.Cwd, options.ConfigPath, session, options.Gateway)),
-            WithholdOutput = output is null ? static load => load() : load => output.WithholdDuringAsync(load),
             TrackWork = output is null ? null : output.TrackWork,
             Secrets = options.Secrets,
             Headed = options.Headed,

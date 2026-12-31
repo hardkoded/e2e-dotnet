@@ -42,15 +42,6 @@ public sealed class AppLogFilesRun : IAsyncLifetime
             {
                 Tests =
                 [
-                    // First: a value a context learns stays known to the worker's later attempts (`LaunchSharing`), where upstream's workers start each
-                    // test with none, and this one needs the value unknown when its entry arrives.
-                    new InMemoryTest("logs a value cut at the field limit before a context learns it", async session =>
-                    {
-                        await session.Screen.NavigateAsync("/long-echo");
-                        var made = await session.LaunchAsync(new TestLaunchOptions { Name = "learner" });
-                        await made.Screen.NavigateAsync("/sibling");
-                        await made.Screen.GetByLabel("Field").FillAsync(NewSibling());
-                    }),
                     new InMemoryTest("first member", async session => await session.Screen.NavigateAsync("/one"))
                     {
                         Scopes = [members],
@@ -69,6 +60,7 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                         var made = await session.LaunchAsync(new TestLaunchOptions { Name = "made" });
                         await made.Screen.NavigateAsync("/sibling");
                         await made.Screen.GetByLabel("Field").FillAsync(NewSibling());
+                        await made.Screen.NavigateAsync("/sibling-echo");
                         await made.CloseAsync();
                         await session.Screen.NavigateAsync("/echo");
                     }),
@@ -83,13 +75,6 @@ public sealed class AppLogFilesRun : IAsyncLifetime
                         await session.Screen.NavigateAsync("/own");
                         throw new InvalidOperationException("planted");
                     }) { Trace = RecordingMode.RetainOnFailure },
-                    new InMemoryTest("logs a value before a context learns it", async session =>
-                    {
-                        await session.Screen.NavigateAsync("/echo");
-                        var made = await session.LaunchAsync(new TestLaunchOptions { Name = "learner" });
-                        await made.Screen.NavigateAsync("/sibling");
-                        await made.Screen.GetByLabel("Field").FillAsync(NewSibling());
-                    }),
                     new InMemoryTest("passes but never saves its session", async session =>
                         await session.Screen.NavigateAsync("/own")
                     )
@@ -156,10 +141,17 @@ public sealed class AppLogFilesTests(AppLogFilesRun run) : IClassFixture<AppLogF
             Assert.Matches("^[0-9a-f]{64}$", file.Sha256 ?? "");
         }
 
-        var made = Assert.Single(ReadLines(run.Project, files[0].Path));
-        Assert.Equal("log", made.GetProperty("kind").GetString());
-        Assert.Equal("info", made.GetProperty("level").GetString());
-        Assert.Equal("context has <secret:sibling>", made.GetProperty("text").GetString());
+        Assert.Equal(
+            [("log", "warning", "opened /sibling"), ("log", "info", "context has <secret:sibling>")],
+            ReadLines(run.Project, files[0].Path)
+                .Select(line =>
+                    (
+                        line.GetProperty("kind").GetString()!,
+                        line.GetProperty("level").GetString()!,
+                        line.GetProperty("text").GetString()!
+                    )
+                )
+        );
         var own = ReadLines(run.Project, files[1].Path);
         Assert.Equal(
             [("log", "warning", "opened /own"), ("log", "warning", "echo <secret:sibling>")],
@@ -206,37 +198,6 @@ public sealed class AppLogFilesTests(AppLogFilesRun run) : IClassFixture<AppLogF
             Assert.Contains($"logs/{names[index]}", page, StringComparison.Ordinal);
             Assert.DoesNotContain($"logs/{names[1 - index]}", page, StringComparison.Ordinal);
         }
-    }
-
-    [Fact]
-    public void Redacts_a_value_the_test_logged_before_a_context_learned_it_in_the_file_the_trace_page_and_the_report()
-    {
-        var result = RunProject.ResultByTitle(run.Outcome, "logs a value before a context learns it");
-        Assert.Equal(R.ResultStatus.Passed, result.Status);
-        var attempt = result.Attempts[0];
-        var own = attempt.Artifacts.First(artifact => artifact.Kind == ArtifactKind.Log && artifact.Actor is null);
-        var line = Assert.Single(ReadLines(run.Project, own.Path));
-        Assert.Equal("warning", line.GetProperty("level").GetString());
-        Assert.Equal("echo <secret:sibling>", line.GetProperty("text").GetString());
-        Assert.Equal(["echo <secret:sibling>"], attempt.AppLog?.Select(record => record.Text));
-        Assert.Contains(
-            "echo <secret:sibling>",
-            TracePage("logs a value before a context learns it"),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public void Redacts_the_part_of_a_value_a_fields_cut_kept_when_a_context_learned_the_value_after_the_entry_arrived()
-    {
-        var attempt = RunProject
-            .ResultByTitle(run.Outcome, "logs a value cut at the field limit before a context learns it")
-            .Attempts[0];
-        var own = attempt.Artifacts.First(artifact => artifact.Kind == ArtifactKind.Log && artifact.Actor is null);
-        Assert.Equal(ArtifactRedaction.Complete, own.Redaction);
-        var line = Assert.Single(ReadLines(run.Project, own.Path));
-        Assert.Matches(@"x<secret:sibling>…\[cut: 134494 more characters\]$", line.GetProperty("text").GetString());
-        Assert.DoesNotContain(Sibling[..8], line.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]

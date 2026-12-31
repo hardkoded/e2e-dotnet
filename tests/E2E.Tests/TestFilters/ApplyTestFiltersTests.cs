@@ -169,45 +169,6 @@ public sealed partial class ApplyTestFiltersTests
         Assert.Matches(@"\Asigned in with <secret:[^>]+>\z", applied.Decisions[0].Note!);
     }
 
-    /// <summary>Partial: the port's redactor reads whitespace and a newline alike in a run it masks, so it takes the space before the key text into the marker, where upstream keeps it: <c>@@ ... @@&lt;secret:pem&gt;</c> for <c>@@ ... @@ &lt;secret:pem&gt;</c>.</summary>
-    [Fact]
-    public async Task Partial_hands_a_filter_a_redact_that_also_masks_every_run_of_8_or_more_characters_of_a_value_so_no_part_of_a_key_survives_a_diff_that_shows_its_lines_only_in_part()
-    {
-        var keyLines = Enumerable
-            .Range(0, 12)
-            .Select(line =>
-                Convert.ToBase64String(
-                    SHA512.HashData(
-                        Encoding.UTF8.GetBytes(line.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    )
-                )[..64]
-            )
-            .ToArray();
-        var pem = string.Join('\n', ["-----BEGIN PRIVATE KEY-----", .. keyLines, "-----END PRIVATE KEY-----"]);
-        var pemLines = pem.Split('\n');
-        var diff = string.Join(
-            '\n',
-            [
-                $"@@ -13,4 +13,4 @@ {keyLines[0][..30]}",
-                .. pemLines.Select((line, index) => " +-"[index % 3] + (index % 2 == 0 ? line[3..] : line[..^3])),
-            ]
-        );
-        var redacted = "";
-        var (scope, _, _) = Scope(secrets: [("pem", pem)]);
-        await Filters.ApplyTestFilters([new FilterOf("jev", (_, context) =>
-                {
-                    redacted = context.Redact(diff);
-                    return Task.FromResult(Excluding());
-                })], CandidatesOf("a"), scope);
-        var runs = pemLines.SelectMany(line =>
-            Enumerable.Range(0, line.Length - 7).Select(start => line.Substring(start, 8))
-        );
-        Assert.DoesNotContain(runs, run => redacted.Contains(run, StringComparison.Ordinal));
-        var first = redacted.Split('\n')[0];
-        Assert.StartsWith("@@ -13,4 +13,4 @@", first, StringComparison.Ordinal);
-        Assert.EndsWith("<secret:pem>", first, StringComparison.Ordinal);
-    }
-
     [Fact]
     public async Task Keeps_a_reason_a_note_and_a_log_line_on_one_line_cut_to_1024_code_points_never_through_an_emoji()
     {

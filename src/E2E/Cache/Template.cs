@@ -134,7 +134,8 @@ internal static partial class CacheKeys
     /// <summary>Upstream's <c>inputMatcher</c>: whether a text spells one of the step's fresh values, ignoring case and Unicode composition.</summary>
     public static Func<string?, bool> InputMatcher(IReadOnlyList<ParamTemplate> templates)
     {
-        static string Fold(string text) => FormC(text).ToLowerInvariant();
+        static string Fold(string text) =>
+            JavaScriptNormalize.Normalize(text, System.Text.NormalizationForm.FormC).ToLowerInvariant();
         var variants = Spellings(templates).Select(spelling => Fold(spelling.Text)).ToList();
         return text =>
         {
@@ -146,19 +147,6 @@ internal static partial class CacheKeys
             var literal = Fold(text);
             return variants.Any(form => literal.Contains(form, StringComparison.Ordinal));
         };
-    }
-
-    // .NET's Normalize throws on an unpaired surrogate, which JavaScript's leaves as it is.
-    private static string FormC(string text)
-    {
-        try
-        {
-            return text.Normalize(System.Text.NormalizationForm.FormC);
-        }
-        catch (ArgumentException)
-        {
-            return text;
-        }
     }
 
     /// <summary>

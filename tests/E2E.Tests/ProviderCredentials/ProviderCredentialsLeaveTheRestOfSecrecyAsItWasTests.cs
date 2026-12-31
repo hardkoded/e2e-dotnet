@@ -11,16 +11,6 @@ namespace E2E.Tests.ProviderCredentials;
 public sealed class ProviderCredentialsLeaveTheRestOfSecrecyAsItWasTests : ProviderEnvironment
 {
     [Fact]
-    public void Turns_on_download_rewriting_a_config_can_give_the_app_a_key()
-    {
-        var key = FakeKey();
-        StubEnv("OPENAI_API_KEY", key);
-        var ledger = NewLedger();
-        Assert.Equal("<secret:OPENAI_API_KEY>", ledger.Redactor.Redact(key));
-        Assert.True(Secrecy.RedactsDownloads(ledger.Redactor));
-    }
-
-    [Fact]
     public void Still_rewrites_downloads_once_the_session_holds_a_secret_of_the_run()
     {
         StubEnv("OPENAI_API_KEY", FakeKey());

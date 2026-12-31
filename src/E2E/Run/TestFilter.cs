@@ -25,7 +25,7 @@ public interface ITestFilter
 /// <param name="Id">Stable test id (<c>&lt;file&gt;::&lt;titles&gt;</c>), the report's <c>testId</c>, and the key <c>Exclude</c> takes.</param>
 /// <param name="File">Project-relative POSIX path of the test file.</param>
 /// <param name="TitlePath">The describe titles, then the test title.</param>
-/// <param name="Tags">The describe chain's tags, outermost first, then the test's own.</param>
+/// <param name="Tags">The describe chain's tags, outermost first, then the test's own, with registered secrets masked.</param>
 /// <param name="SetupFile">Project-relative POSIX path of the setup test file that saves the test's session; null when the test uses none.</param>
 /// <param name="SetupFiles">Project-relative POSIX paths of the setup test files that save the sessions the test starts contexts from: the one of its session first, then those of its <c>sessions</c>. Null when the test uses none.</param>
 public sealed record TestFilterCandidate(
@@ -69,7 +69,7 @@ public sealed class TestFilterContext
     /// <summary>Prints one progress line as a run notice.</summary>
     public required Action<string> Log { get; init; }
 
-    /// <summary>Replaces every fixed-value secret and credential password in the text, and any run of 8 or more consecutive characters of one.</summary>
+    /// <summary>Replaces every fixed-value secret and credential password in the text.</summary>
     public required Func<string, string> Redact { get; init; }
 }
 

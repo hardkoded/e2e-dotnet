@@ -102,7 +102,9 @@ protected virtual string CacheTitle(TestContext test)
 The test's title: its cache identity, and the `Test:` line every prompt's context opens with.
 The default is the class and method name, with every argument in full, so each test and
 each data row keeps its own replay. The TUnit display name is not used, because a display name
-can be changed by an attribute or shortened for long arguments.
+can be changed by an attribute or shortened for long arguments. A generic class is written
+with its type arguments by simple name, as NUnit writes it, so a new assembly version does
+not change the title.
 
 **Parameters**
 

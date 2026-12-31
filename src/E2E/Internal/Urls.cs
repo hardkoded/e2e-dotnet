@@ -218,36 +218,6 @@ public static partial class Urls
         baseUrl is not null && Uri.TryCreate(baseUrl, UriKind.Absolute, out var app) && app.Scheme == "file";
 
     /// <summary>
-    /// Why the screen at <paramref name="location"/> is not one a file app may show, or null when it is: a link or a script in a local page can
-    /// take the browser to any file the user can read, where a typed URL cannot. Every sink that keeps or sends a screen on its own asks this: a
-    /// model's observation (<see cref="CheckObservedLocation"/>), the trace's step screens, and the evidence of a failure. Any other location,
-    /// and any other app, passes. Upstream's <c>leftFileApp</c>; the app is its URL, where upstream passes the normalized base.
-    /// </summary>
-    internal static string? LeftFileApp(string? location, string? baseUrl)
-    {
-        if (
-            location is null
-            || !IsFileAppUrl(baseUrl)
-            || !Uri.TryCreate(location, UriKind.Absolute, out var url)
-            || url.Scheme != "file"
-        )
-        {
-            return null;
-        }
-
-        return FileScopeProblem(url, new Uri(baseUrl!, UriKind.Absolute), "a file app");
-    }
-
-    /// <summary>Refuses the location an observation taken for a model was at when a file app has left the directory of its file; see <see cref="LeftFileApp"/>. Upstream's <c>checkObservedLocation</c>.</summary>
-    internal static void CheckObservedLocation(string? location, string? baseUrl)
-    {
-        if (LeftFileApp(location, baseUrl) is { } problem)
-        {
-            throw new TestException("POLICY_DENIED", problem);
-        }
-    }
-
-    /// <summary>
     /// The path a <c>file:</c> URL names on this machine, or null when it names none: a host, or a form with an encoded path separator, which a
     /// browser decodes into a path the URL's own segments do not show. Upstream's <c>localFile</c>.
     /// </summary>

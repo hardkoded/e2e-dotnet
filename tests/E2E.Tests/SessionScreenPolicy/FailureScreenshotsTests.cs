@@ -16,7 +16,7 @@ public sealed class FailureScreenshotsTests
     [Fact]
     public async Task Takes_no_screenshot_when_observation_is_denied()
     {
-        var run = await CaptureAsync(new ConfigurationException("POLICY_DENIED", "outside the app"));
+        var run = await CaptureAsync(new ConfigurationException("POLICY_DENIED", "withheld"));
         Assert.Equal(1, run.Observed);
         Assert.Null(run.Evidence);
         Assert.Equal(0, run.Shots);
@@ -25,18 +25,7 @@ public sealed class FailureScreenshotsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Takes_no_screenshot_after_an_error_on_a_file_app(bool timedOut)
-    {
-        var run = await CaptureAsync(Failure(timedOut), fileApp: true);
-        Assert.Equal(1, run.Observed);
-        Assert.Null(run.Evidence);
-        Assert.Equal(0, run.Shots);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Still_captures_a_failure_screenshot_after_an_error_on_any_other_app(bool timedOut)
+    public async Task Still_captures_a_failure_screenshot_after_an_error(bool timedOut)
     {
         var run = await CaptureAsync(Failure(timedOut));
         Assert.NotNull(run.Evidence?.Screenshot);
@@ -57,10 +46,7 @@ public sealed class FailureScreenshotsTests
             ? new EngineException("OPERATION_TIMEOUT", "observation timed out", false)
             : new InvalidOperationException("page crashed");
 
-    private static async Task<(Evidence? Evidence, int Observed, int Shots)> CaptureAsync(
-        Exception failure,
-        bool fileApp = false
-    )
+    private static async Task<(Evidence? Evidence, int Observed, int Shots)> CaptureAsync(Exception failure)
     {
         var observed = 0;
         var shots = 0;
@@ -85,7 +71,6 @@ public sealed class FailureScreenshotsTests
                     },
                     Error = new ConfigurationException("ASSERTION_FAILED", "failed"),
                     Redactor = Redactor.For(Array.Empty<(string, string)>()),
-                    AppBase = fileApp ? "file:///tmp/site/index.html" : "https://shop.test/",
                     AttemptDir = directory,
                 }
             );

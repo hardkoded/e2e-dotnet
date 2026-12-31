@@ -59,21 +59,20 @@ public sealed class AcpToolsTests : IDisposable
     }
 
     [Fact]
-    public async Task Partial_Lists_a_tool_schema_with_a_counting_getter_and_a_proxy_without_running_their_code_and_fails_deep_schemas_with_POLICY_DENIED()
+    public async Task Lists_a_deeply_nested_tool_schema_as_written()
     {
-        var tool = new AgentTool("Deep", DeepSchema(257), mutates: false, (_, _) => Task.FromResult("done"));
+        var schema = DeepSchema(100);
+        var tool = new AgentTool("Deep", schema, mutates: false, (_, _) => Task.FromResult("done"));
         var agent = Scripted(_directory, Turns([Pass]));
         var extended = agent.Executor.Extend(
             new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["Deep"] = tool } }
         )!;
         await using var session = await StartAsync(extended, new TodoPage().World());
-        var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
-        Assert.Equal("POLICY_DENIED", error.Code);
-        Assert.Contains(
-            "the input schema of tool \"Deep\" is nested too deep to mask the secret values in its descriptions, so it was not sent: flatten it, or move the nested part into $defs",
-            error.Message,
-            StringComparison.Ordinal
-        );
+
+        await session.Agent.ActAsync("add a todo");
+
+        var listed = Assert.Single(agent.Sessions())["session"]!["schemas"]!["Deep"];
+        Assert.True(JsonNode.DeepEquals(DeepSchema(100), listed));
     }
 
     [Fact]

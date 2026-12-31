@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Tests.Select;
+using Filters = E2E.TestFilters;
+
 namespace E2E.Tests.TestFilters;
 
 /// <summary>
@@ -39,6 +42,65 @@ public sealed class TestFiltersOnARunTests
             [],
             Repeat: repeat
         );
+
+    private const string TagValue = "synthetic-tag-value";
+
+    private sealed class Recording(string keep) : ITestFilter
+    {
+        public List<IReadOnlyList<TestFilterCandidate>> Calls { get; } = [];
+
+        public string Name => "areas";
+
+        public Task<TestFilterResult> FilterAsync(IReadOnlyList<TestFilterCandidate> tests, TestFilterContext context)
+        {
+            Calls.Add(tests);
+            return new KeepOnly(Name, keep).FilterAsync(tests, context);
+        }
+    }
+
+    // Upstream lists with `tags: [value]`; the port's runner takes no tag filter, so the selection is made as it makes one.
+    private static (Recording Filter, Selection Selection) SelectByTag(params (string Name, string Value)[] secrets)
+    {
+        var tagged = new DiscoveredTest(
+            "E2E.Tests.TestFilters.TaggedTests.alpha",
+            "E2E.Tests.TestFilters",
+            "TaggedTests",
+            "alpha",
+            ["smoke", TagValue]
+        );
+        var filter = new Recording("alpha");
+        var selection = Selector.Select(
+            HostTestFilters.Collect([tagged], [], secrets, out _),
+            SelectKit.ConfigOf() with
+            {
+                AllSecrets = secrets,
+            },
+            new SelectionFilters { Tags = [TagValue] }
+        );
+        return (filter, selection);
+    }
+
+    [Fact]
+    public async Task Passes_masked_tags_to_a_change_filter_after_selecting_by_the_original_tag()
+    {
+        var (filter, selection) = SelectByTag(("probe", TagValue));
+        await filter.FilterAsync(Filters.FilterCandidates(selection), null!);
+        Assert.Equal(["smoke", "<secret:probe>"], filter.Calls[0][0].Tags);
+        Assert.Equal(Disposition.Run, selection.Pairs[0].Disposition);
+    }
+
+    [Fact]
+    public async Task Checks_even_a_known_marker_for_a_second_secret_before_passing_tags_to_a_filter()
+    {
+        var (filter, selection) = SelectByTag(
+            ("qa,prod", TagValue),
+            ("qa%2Cprod", "another-synthetic-value"),
+            ("other", "qa%2Cprod")
+        );
+        await filter.FilterAsync(Filters.FilterCandidates(selection), null!);
+        Assert.Equal(["smoke", "…"], filter.Calls[0][0].Tags);
+        Assert.Equal(["smoke", "…"], selection.Pairs[0].Test.Tags);
+    }
 
     [Fact]
     public async Task Repeats_only_what_the_filters_kept_after_they_decided_and_records_a_left_out_test_once()
