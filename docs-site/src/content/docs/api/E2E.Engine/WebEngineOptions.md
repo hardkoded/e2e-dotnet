@@ -186,6 +186,7 @@ scheme, host, and port of the session's base URL) or one in
 on the same host, a sibling subdomain, a CDN) goes without them. Each redirect is
 checked again, so a redirect from the app to an identity provider does not carry
 them there; add a redirect target that needs them to [CredentialOrigins](#E2E_Engine_WebEngineOptions_CredentialOrigins).
+The check is enforced on Chromium; Firefox and WebKit cannot enforce it.
 Names are case-insensitive and replace a header the page already sends under the same name.
 Routing every request turns the browser's HTTP cache off.
 A header the browser sets itself, such as Cookie, Referer, Origin, Host, Proxy-*, or Sec-*, is rejected

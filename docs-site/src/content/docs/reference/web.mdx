@@ -674,7 +674,7 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 - `Headers` go only to requests the browser sends to the app's origin or one
   in `CredentialOrigins`, and turn the browser HTTP cache off. Each redirect is
   checked again: a redirect that leaves the allowed origins drops the headers,
-  and a redirect that lands on an allowed origin gets them. `app.basicAuth` (set on the target's app, not on the engine) answers
+  and a redirect that lands on an allowed origin gets them, enforced on Chromium (Firefox and WebKit cannot). `app.basicAuth` (set on the target's app, not on the engine) answers
   a `401` from the same origins, and turns the cache off too. `CredentialOrigins` needs `Headers` or `app.basicAuth`. `Locale` and an `accept-language` header
   together are `INVALID_CONFIG`, as is a header the browser sets itself, such
   as `Cookie`, `Referer`, `Origin`, `Host`, `Proxy-*`, or `Sec-*`.

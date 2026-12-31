@@ -215,7 +215,12 @@ of either cancels the other, is a run error, and no test runs.
   `ContinueAsync` sent with headers into a GET, e2e drops the unchanged
   `Content-Type`, `Content-Encoding`, `Content-Language`, and `Content-Location`
   headers copied from `route.Request.Headers`; new or changed values and the
-  configured `Headers` stay. After a local Chromium crash,
+  configured `Headers` stay. The configured `Headers` are scoped to the app's
+  origin or the `CredentialOrigins`: each redirect is checked again, a
+  redirect that leaves the allowed origins drops them, and a redirect that
+  lands on an allowed origin gets them. A header the browser sets itself,
+  such as Cookie, Referer, Origin, Host, Proxy-*, or Sec-*, is rejected;
+  Sec-GPC and Accept-Encoding are allowed. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
   `performance.mark` and `measure` are timed on the clock.

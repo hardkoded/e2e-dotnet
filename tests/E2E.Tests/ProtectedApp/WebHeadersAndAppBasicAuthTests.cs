@@ -75,7 +75,7 @@ public sealed class WebHeadersAndAppBasicAuthTests
     }
 
     [Fact]
-    public async Task Sends_the_headers_on_the_redirect_hops_that_land_on_an_allowed_origin_and_no_other()
+    public async Task Partial_Sends_the_headers_on_the_redirect_hops_that_land_on_an_allowed_origin_and_no_other()
     {
         using var app = await StartAsync();
         using var otherPort = await StartAsync();

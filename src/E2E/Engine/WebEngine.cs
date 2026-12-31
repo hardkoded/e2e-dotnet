@@ -275,6 +275,7 @@ public sealed class WebEngineOptions
     /// on the same host, a sibling subdomain, a CDN) goes without them. Each redirect is
     /// checked again, so a redirect from the app to an identity provider does not carry
     /// them there; add a redirect target that needs them to <see cref="CredentialOrigins"/>.
+    /// The check is enforced on Chromium; Firefox and WebKit cannot enforce it.
     /// Names are case-insensitive and replace a header the page already sends under the same name.
     /// Routing every request turns the browser's HTTP cache off.
     /// A header the browser sets itself, such as Cookie, Referer, Origin, Host, Proxy-*, or Sec-*, is rejected
@@ -2277,7 +2278,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// context route that falls back to the network. Registered before any test route,
     /// so it runs last: a test route's fallback reaches it, and a continue, which skips
     /// it, merges the same headers itself. Each redirect hop is checked again, so a redirect that leaves the
-    /// allowed origins does not carry them there.
+    /// allowed origins does not carry them there. The hop check is enforced on Chromium, where the listener edits
+    /// the hops; Firefox and WebKit cannot enforce it.
     /// </summary>
     private async Task InstallConfiguredHeadersAsync(IBrowserContext context, IReadOnlySet<string> origins)
     {
@@ -2304,7 +2306,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         route.Request.Url,
                         route.Request.Method,
                         merged,
-                        headers
+                        headers,
+                        origins
                     );
                     try
                     {

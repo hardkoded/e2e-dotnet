@@ -161,7 +161,8 @@ internal static partial class Network
             string url,
             string method,
             IEnumerable<KeyValuePair<string, string>> sent,
-            IReadOnlyDictionary<string, string>? configured
+            IReadOnlyDictionary<string, string>? configured,
+            IReadOnlySet<string>? origins = null
         )
         {
             method = method.ToUpperInvariant();
@@ -172,8 +173,7 @@ internal static partial class Network
             }
 
             if (
-                (method is "GET" or "HEAD" or "OPTIONS" && add.Count == 0)
-                || browser is null
+                browser is null
                 || !s_browsers.TryGetValue(browser, out var attached)
                 || !attached.IsValueCreated
                 || !attached.Value.IsCompletedSuccessfully
@@ -198,14 +198,9 @@ internal static partial class Network
                 }
             }
 
-            if (drop.Count == 0 && add.Count == 0)
-            {
-                return;
-            }
-
             lock (listener._lock)
             {
-                listener._continued.Add((method, Normalize(url), new Edits(drop, add)));
+                listener._continued.Add((method, Normalize(url), new Edits(drop, add, origins ?? listener._origins)));
                 if (listener._continued.Count > Kept)
                 {
                     listener._continued.RemoveAt(0);
@@ -417,18 +412,17 @@ internal static partial class Network
                 {
                     // Kept for every later hop, as upstream keeps its redirects: Playwright replays the headers on each.
                     arguments["interceptResponse"] = true;
-                    if (edits.Add.Count > 0 || method == "GET")
-                    {
-                        arguments["headers"] = Edited(request, method == "GET" ? edits.Drop : null, edits.Add);
-                    }
+                    arguments["headers"] = Edited(
+                        request,
+                        method == "GET" ? edits.Drop : null,
+                        edits.Add,
+                        edits.Origins
+                    );
                 }
                 else if (Remember(networkId, method, request) is { } first)
                 {
                     arguments["interceptResponse"] = true;
-                    if (first.Add.Count > 0)
-                    {
-                        arguments["headers"] = Edited(request, null, first.Add);
-                    }
+                    arguments["headers"] = Edited(request, null, first.Add, first.Origins);
                 }
             }
 
@@ -441,7 +435,8 @@ internal static partial class Network
         private Dictionary<string, object>[] Edited(
             JsonElement request,
             IReadOnlyDictionary<string, string>? drop,
-            IReadOnlyDictionary<string, string> add
+            IReadOnlyDictionary<string, string> add,
+            IReadOnlySet<string>? origins
         )
         {
             var headers = request
@@ -457,7 +452,7 @@ internal static partial class Network
                 .Concat(add.Select(header => (Name: header.Key, header.Value)))
                 .ToArray();
 
-            return Scoped(request, headers)
+            return Scoped(request, headers, origins)
                 .Select(header => new Dictionary<string, object> { ["name"] = header.Name, ["value"] = header.Value })
                 .ToArray();
         }
@@ -465,9 +460,13 @@ internal static partial class Network
         // Upstream's scope: a configured header rides a hop only when the hop's origin is one of the allowed origins.
         // Otherwise a configured value the hop's request does not carry itself is dropped, and a header the hop's
         // request carries itself stays.
-        private List<(string Name, string Value)> Scoped(JsonElement request, (string Name, string Value)[] headers)
+        private List<(string Name, string Value)> Scoped(
+            JsonElement request,
+            (string Name, string Value)[] headers,
+            IReadOnlySet<string>? origins
+        )
         {
-            if (_configured is not { } configured || _origins is null)
+            if (_configured is not { } configured || origins is null)
             {
                 return [.. headers];
             }
@@ -478,7 +477,7 @@ internal static partial class Network
                 origin = ProtectedApp.OriginOf(hopUri);
             }
 
-            if (origin is null || _origins.Contains(origin))
+            if (origin is null || origins.Contains(origin))
             {
                 // The hop's origin is allowed: the configured headers apply, and a configured
                 // value replaces the hop's own value for the same name.
@@ -501,12 +500,13 @@ internal static partial class Network
                 return outHeaders;
             }
 
+            var own = OwnHeaderNames(request);
             var kept = new List<(string Name, string Value)>();
             foreach (var (name, value) in headers)
             {
-                if (ConfiguredValue(configured, name) is { } configuredValue && value == configuredValue)
+                // A configured header is dropped unless the hop's request carries it itself.
+                if (ConfiguredValue(configured, name) is { } && !own.Contains(name))
                 {
-                    // A configured value the hop does not carry itself is dropped.
                     continue;
                 }
 
@@ -514,6 +514,21 @@ internal static partial class Network
             }
 
             return kept;
+        }
+
+        // The header names the request carries itself.
+        private static HashSet<string> OwnHeaderNames(JsonElement request)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (request.TryGetProperty("headers", out var headers) && headers.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var header in headers.EnumerateObject())
+                {
+                    names.Add(header.Name);
+                }
+            }
+
+            return names;
         }
 
         // The origin of a hop's request, or null when it does not name one.
@@ -593,6 +608,10 @@ internal static partial class Network
             }
         }
 
-        private sealed record Edits(IReadOnlyDictionary<string, string> Drop, IReadOnlyDictionary<string, string> Add);
+        private sealed record Edits(
+            IReadOnlyDictionary<string, string> Drop,
+            IReadOnlyDictionary<string, string> Add,
+            IReadOnlySet<string>? Origins
+        );
     }
 }

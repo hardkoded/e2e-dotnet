@@ -56,7 +56,7 @@ Playwright .NET has no config file: a test class overrides `ContextOptions()`, a
 | `ViewportSize` | `WebEngineOptions.Viewport`, default 1280 by 720 |
 | `Playwright.Selectors.SetTestIdAttribute` | `WebEngineOptions.TestIdAttribute` |
 | `HttpCredentials` | `BasicAuth = new EngineBasicAuth(username, password)` on the target's app, answered for the app's origin only; `WebEngineOptions.CredentialOrigins` adds more |
-| `ExtraHTTPHeaders` | `WebEngineOptions.Headers`, sent on requests that start at the app's origin; `CredentialOrigins` adds more |
+| `ExtraHTTPHeaders` | `WebEngineOptions.Headers`, sent on requests to the app's origin or one in `CredentialOrigins`; each redirect hop is checked again, so a hop that leaves the allowed origins drops them |
 | `BrowserType.ConnectOverCDPAsync(url)` | `WebEngineOptions.Connect = new WebConnectOptions { CdpEndpoint = ct => ... }`, Chromium only |
 | `StorageState`, a setup test that saves it | `[E2ESetup("title", Saves = ["admin"])]` with `SaveSessionAsync("admin")`, then `[E2ESession("admin")]` on a test; no file |
 | `StorageState` with fixed cookies | `WebContext.SetCookiesAsync(cookies)` in a `[SetUp]` |
