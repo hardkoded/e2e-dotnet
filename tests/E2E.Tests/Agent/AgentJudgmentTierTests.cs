@@ -363,6 +363,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Agent.WaitForAsync("the Late arrival button exists");
             },
             judge: judge,
+            context: Context,
             report: report
         );
 
@@ -375,6 +376,8 @@ public sealed class AgentJudgmentTierTests
         Assert.Equal(1, (int?)judged["metrics"]!["modelCalls"]);
         Assert.Equal(0, (int?)judged["metrics"]!["actionSteps"]);
         Assert.True((int)judged["metrics"]!["observationBytes"]! > 0);
+        // Upstream's project configures this context for every one of its steps.
+        Assert.All(agentSteps, step => Assert.Equal(Context.Length, (int?)step!["metrics"]!["contextBytes"]));
         var model = judged["model"]!;
         Assert.Equal("fake", (string?)model["provider"]);
         Assert.Equal("judge", (string?)model["model"]);
@@ -386,7 +389,7 @@ public sealed class AgentJudgmentTierTests
         Assert.Contains(judged["events"]!.AsArray(), each => (string?)each!["kind"] == "model");
     }
 
-    // Upstream also checks the policy version the system prompt names, which the port does not have.
+    // Upstream's "never exposes application-authored instructions as policy" checks the policy version the system prompt names.
     [Fact]
     public async Task Puts_application_authored_instructions_after_the_policy_in_a_context_block()
     {
@@ -405,6 +408,11 @@ public sealed class AgentJudgmentTierTests
         var system = judge.Requests[0].System;
         var block = "<project-context>\n" + Context + "\n</project-context>";
         Assert.EndsWith(block, system, StringComparison.Ordinal);
+        Assert.Contains("policy-0.3", system, StringComparison.Ordinal);
+        Assert.True(
+            system.IndexOf("policy-0.3") < system.IndexOf(Context),
+            "the policy version comes before the application context"
+        );
         Assert.True(system.Length > block.Length, "the policy comes first");
     }
 
