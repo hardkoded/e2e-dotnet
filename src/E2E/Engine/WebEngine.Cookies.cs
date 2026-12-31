@@ -425,33 +425,12 @@ public sealed partial class WebEngineAdapter
             budget.ThrowIfExpired();
             cancellationToken.ThrowIfCancellationRequested();
             var page = context.Pages.FirstOrDefault(open => !open.IsClosed && !Crashed(open));
-            if (page is not null)
+            if (
+                page is not null
+                && await TryDeleteOnPageAsync(page, selected, budget, cancellationToken).ConfigureAwait(false)
+            )
             {
-                try
-                {
-                    var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
-                    try
-                    {
-                        budget.ThrowIfExpired();
-                        cancellationToken.ThrowIfCancellationRequested();
-                        await Task.WhenAll(
-                                selected.Select(cookie =>
-                                    session.SendAsync("Network.deleteCookies", DeleteParams(cookie))
-                                )
-                            )
-                            .ConfigureAwait(false);
-                        return;
-                    }
-                    finally
-                    {
-                        // Not awaited: a detach does not answer while the page holds a paused request.
-                        _ = DetachQuietlyAsync(session);
-                    }
-                }
-                catch (PlaywrightException) when (page.IsClosed)
-                {
-                    // The page closed under the call: the browser session below does not need one.
-                }
+                return;
             }
 
             var expired = selected.Select(ExpiredParams).ToArray();
@@ -464,6 +443,42 @@ public sealed partial class WebEngineAdapter
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Deletes <paramref name="cookies"/> on a session of <paramref name="page"/>. False when the page closed under the
+        /// call, as upstream's <c>isDetached</c> check: the browser session needs no page.
+        /// </summary>
+        private async Task<bool> TryDeleteOnPageAsync(
+            IPage page,
+            IReadOnlyList<JsonElement> cookies,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            try
+            {
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                try
+                {
+                    budget.ThrowIfExpired();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await Task.WhenAll(
+                            cookies.Select(cookie => session.SendAsync("Network.deleteCookies", DeleteParams(cookie)))
+                        )
+                        .ConfigureAwait(false);
+                    return true;
+                }
+                finally
+                {
+                    // Not awaited: a detach does not answer while the page holds a paused request.
+                    _ = DetachQuietlyAsync(session);
+                }
+            }
+            catch (PlaywrightException) when (page.IsClosed)
+            {
+                return false;
+            }
         }
 
         private static Dictionary<string, object> ExpiredParams(JsonElement cookie)
