@@ -596,22 +596,10 @@ public sealed class ValueExpectation<T>
         if (allowBigInt && actual is BigInteger big)
         {
             // Upstream's ordering matchers compare a bigint value as a number, as JavaScript does.
-            return BigIntToDouble(big);
+            return (double)big;
         }
 
         throw Failure($"{name} requires a number, got {ValueFormat.Of(actual)}");
-    }
-
-    private static double BigIntToDouble(BigInteger value)
-    {
-        try
-        {
-            return (double)value;
-        }
-        catch (OverflowException)
-        {
-            return value > 0 ? double.PositiveInfinity : double.NegativeInfinity;
-        }
     }
 
     private string TextOf(string name)
