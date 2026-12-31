@@ -71,8 +71,12 @@ internal static partial class Network
         // Whether the session pauses requests of every resource type, not only those that carry a body.
         private bool _everyResource;
 
-        // The configured headers and the origins they are scoped to: upstream's headers and credentialScope settings.
-        private (IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins)? _scope;
+        // Each context's configured headers and the origins they are scoped to: upstream's headers and credentialScope
+        // settings. Per context, since sessions of different apps share one browser.
+        private readonly Dictionary<
+            IBrowserContext,
+            (IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins)
+        > _scopes = [];
 
         private RedirectHeaders(IBrowser browser, ICDPSession session)
         {
@@ -118,7 +122,7 @@ internal static partial class Network
                     {
                         lock (listener._lock)
                         {
-                            listener._scope = (configured, origins);
+                            listener._scopes[context] = (configured, origins);
                         }
 
                         await listener.PauseEveryResourceAsync().ConfigureAwait(false);
@@ -152,18 +156,17 @@ internal static partial class Network
         /// Notes a request about to be continued with <paramref name="sent"/>: the body headers that only repeat the request's own
         /// are dropped when a redirect makes it a GET. A header the decision changed, or one of <paramref name="configured"/>, stays.
         /// The <paramref name="configured"/> headers Playwright withholds are put on the request and its hops, and so are those
-        /// of <paramref name="sent"/>. A hop outside <paramref name="origins"/> goes back to <paramref name="beneath"/>, the headers a
+        /// of <paramref name="sent"/>. A redirect hop outside the context's allowed origins goes back to <paramref name="beneath"/>, the headers a
         /// test route gave, or else the request's own.
         /// </summary>
         public static void Continued(
-            IBrowser? browser,
+            IBrowserContext? context,
             IRequest request,
             string url,
             string method,
             IEnumerable<KeyValuePair<string, string>> sent,
             IReadOnlyDictionary<string, string>? configured,
-            IReadOnlySet<string>? origins = null,
-            IEnumerable<KeyValuePair<string, string>>? beneath = null
+            IReadOnlyDictionary<string, string>? beneath = null
         )
         {
             method = method.ToUpperInvariant();
@@ -174,7 +177,7 @@ internal static partial class Network
             }
 
             if (
-                browser is null
+                context?.Browser is not { } browser
                 || !s_browsers.TryGetValue(browser, out var attached)
                 || !attached.IsValueCreated
                 || !attached.Value.IsCompletedSuccessfully
@@ -199,13 +202,23 @@ internal static partial class Network
                 }
             }
 
+            var under = new Dictionary<string, string>(beneath ?? request.Headers, StringComparer.OrdinalIgnoreCase);
+            // As upstream, the request's own Authorization does not return on a redirect; one a test route set does.
+            if (
+                request.Headers.TryGetValue("authorization", out var authorization)
+                && under.GetValueOrDefault("authorization") == authorization
+            )
+            {
+                under.Remove("authorization");
+            }
+
             lock (listener._lock)
             {
                 var edits = new Edits(
                     drop,
                     add,
-                    beneath is null ? request.Headers : new Dictionary<string, string>(beneath),
-                    configured is not null && origins is not null ? (configured, origins) : null
+                    under,
+                    listener._scopes.TryGetValue(context, out var scope) ? scope : null
                 );
                 listener._continued.Add((method, Normalize(url), edits));
                 if (listener._continued.Count > Kept)
@@ -380,6 +393,7 @@ internal static partial class Network
             lock (_lock)
             {
                 _contexts.Remove(context);
+                _scopes.Remove(context);
                 if (_contexts.Count > 0 || _detached)
                 {
                     return;
@@ -415,19 +429,24 @@ internal static partial class Network
                 {
                     // Kept for every later hop, as upstream keeps its redirects: Playwright replays the headers on each.
                     arguments["interceptResponse"] = true;
-                    arguments["headers"] = Edited(request, method == "GET" ? tracked.Drop : null, tracked);
+                    arguments["headers"] = Edited(
+                        request,
+                        method == "GET" ? tracked.Drop : null,
+                        tracked,
+                        redirected: true
+                    );
                 }
-                else if (
-                    (
-                        paused.TryGetProperty("redirectedRequestId", out _)
-                            ? Redirected(networkId, request)
-                            : Remember(networkId, method, request)
-                    ) is
-                    { } first
-                )
+                else
                 {
-                    arguments["interceptResponse"] = true;
-                    arguments["headers"] = Edited(request, null, first);
+                    var redirected = paused.TryGetProperty("redirectedRequestId", out _);
+                    if (
+                        (redirected ? Redirected(networkId, request) : Remember(networkId, method, request)) is
+                        { } first
+                    )
+                    {
+                        arguments["interceptResponse"] = true;
+                        arguments["headers"] = Edited(request, null, first, redirected);
+                    }
                 }
             }
 
@@ -438,37 +457,31 @@ internal static partial class Network
         }
 
         // A hop of a request that was never continued, which gains the configured headers once it lands on an allowed
-        // origin. A configured name with another value is the request's own.
+        // origin. The pause does not name its context, so it gains them only while every context has the same scope.
         private Edits? Redirected(string networkId, JsonElement request)
         {
-            if (Scope() is not { } scope)
-            {
-                return null;
-            }
-
-            var own = HeadersOf(request)
-                .Where(header =>
-                    !scope.Headers.Any(configured =>
-                        configured.Key.Equals(header.Key, StringComparison.OrdinalIgnoreCase)
-                        && configured.Value == header.Value
-                    )
-                )
-                .ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase);
+            var own = HeadersOf(request);
+            own.Remove("authorization");
             var none = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var edits = new Edits(none, none, own, null);
             lock (_lock)
             {
+                if (_scopes.Count == 0)
+                {
+                    return null;
+                }
+
+                var scope = _scopes.Values.First();
+                if (
+                    _scopes.Count != _contexts.Count
+                    || _scopes.Values.Any(other => !other.Origins.SetEquals(scope.Origins))
+                )
+                {
+                    return null;
+                }
+
+                var edits = new Edits(none, none, own, scope);
                 Track(networkId, edits);
-            }
-
-            return edits;
-        }
-
-        private (IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins)? Scope()
-        {
-            lock (_lock)
-            {
-                return _scope;
+                return edits;
             }
         }
 
@@ -485,7 +498,8 @@ internal static partial class Network
         private Dictionary<string, object>[] Edited(
             JsonElement request,
             IReadOnlyDictionary<string, string>? drop,
-            Edits edits
+            Edits edits,
+            bool redirected
         )
         {
             var headers = HeadersOf(request);
@@ -505,8 +519,7 @@ internal static partial class Network
                 headers[name] = value;
             }
 
-            // The scope of the session that continued the request, when it named one.
-            if ((edits.Scope ?? Scope()) is { } scope)
+            if (edits.Scope is { } scope)
             {
                 // Upstream's scope, hop by hop: the configured headers ride only a hop to an allowed origin.
                 if (
@@ -526,7 +539,12 @@ internal static partial class Network
                 }
                 else
                 {
-                    WithoutConfigured(headers, scope.Headers, edits.Beneath);
+                    // The first hop is as it was continued: only a configured value leaves it.
+                    WithoutConfigured(
+                        headers,
+                        scope.Headers,
+                        redirected ? edits.Beneath : new Dictionary<string, string>(headers)
+                    );
                 }
             }
 
@@ -535,7 +553,8 @@ internal static partial class Network
                 .ToArray();
         }
 
-        // Upstream's withoutConfigured: a configured name goes back to what was beneath it, except an Authorization.
+        // Upstream's withoutConfigured: a configured name goes back to what was beneath it, unless that is the configured
+        // value itself.
         private static void WithoutConfigured(
             Dictionary<string, string> carried,
             IReadOnlyDictionary<string, string> configured,
@@ -544,11 +563,11 @@ internal static partial class Network
         {
             foreach (var name in configured.Keys)
             {
-                var own = name.Equals("authorization", StringComparison.OrdinalIgnoreCase)
-                    ? null
-                    : beneath.FirstOrDefault(pair => pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+                var own = beneath
+                    .FirstOrDefault(pair => pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    .Value;
                 carried.Remove(name);
-                if (own is not null)
+                if (own is not null && own != configured[name])
                 {
                     carried[name] = own;
                 }

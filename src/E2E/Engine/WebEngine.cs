@@ -2301,13 +2301,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     Network.RedirectHeaders.Continued(
-                        context.Browser,
+                        context,
                         route.Request,
                         route.Request.Url,
                         route.Request.Method,
                         merged,
-                        headers,
-                        origins
+                        headers
                     );
                     try
                     {
@@ -12032,7 +12031,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 _seams.FetchRoute,
                 NoteRouteAbort,
                 NoteRouteContinue,
-                _context?.Browser
+                _context
             );
             try
             {
@@ -14062,7 +14061,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private readonly Action<IRequest> _noteAbort;
         private readonly Action<IRequest> _noteContinue;
-        private readonly IBrowser? _browser;
+        private readonly IBrowserContext? _context;
 
         public PlaywrightRoute(
             IRoute route,
@@ -14070,10 +14069,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> fetch,
             Action<IRequest> noteAbort,
             Action<IRequest> noteContinue,
-            IBrowser? browser
+            IBrowserContext? context
         )
         {
-            _browser = browser;
+            _context = context;
             _route = route;
             _configuredHeaders = configuredHeaders;
             _fetch = fetch;
@@ -14125,6 +14124,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             // route included, so it merges those headers itself.
             var site = _configuredHeaders(overrides.Url ?? Request.Url);
             Dictionary<string, string>? headers = null;
+            // The headers beneath the site's: what a redirect off the allowed origins goes back to.
+            Dictionary<string, string>? given = null;
             if (overrides.Headers is not null || overrides.DropHeaders is { Count: > 0 } || site is not null)
             {
                 headers = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -14139,6 +14140,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     headers.Remove(name.ToLowerInvariant());
                 }
 
+                given = new(headers, StringComparer.Ordinal);
                 foreach (var (name, value) in site ?? Enumerable.Empty<KeyValuePair<string, string>>())
                 {
                     headers[name] = value;
@@ -14147,17 +14149,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             return DecideAsync("route.continue", async () =>
             {
-                await Network.RedirectHeaders.WatchAsync(_browser, headers).ConfigureAwait(false);
+                await Network.RedirectHeaders.WatchAsync(_context?.Browser, headers).ConfigureAwait(false);
                 if (headers is not null)
                 {
                     Network.RedirectHeaders.Continued(
-                        _browser,
+                        _context,
                         _route.Request,
                         overrides.Url ?? Request.Url,
                         overrides.Method ?? Request.Method,
                         headers,
                         site,
-                        beneath: overrides.Headers
+                        given
                     );
                 }
 
