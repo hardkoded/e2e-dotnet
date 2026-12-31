@@ -949,8 +949,8 @@ public sealed partial class Agent
     private static readonly ObserveOptions JudgmentLook = new() { Pixels = true, PixelFallback = true };
 
     /// <summary>
-    /// Captures one fresh look. A capture the engine cannot make and masking the engine cannot prove
-    /// each degrade the call to the tree alone, except under <see cref="VisionMode.Only"/>, which fails.
+    /// Captures one fresh look. A capture the engine cannot make degrades the call to the tree alone,
+    /// except under <see cref="VisionMode.Only"/>, which fails.
     /// </summary>
     private async Task<Look> LookAsync(
         string api,
