@@ -7904,9 +7904,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var budget = Budget("clearCookies", cancellationToken);
+                // A filter with no field set clears everything, as no filter does (upstream's clearCookies).
+                var filtered = options is { Name: not null } or { Domain: not null } or { Path: not null };
                 return budget.WithinAsync(
-                    options is not null && IsChromium
-                        ? ClearCookiesOverCdpAsync(options, cancellationToken)
+                    filtered && IsChromium
+                        ? ClearCookiesOverCdpAsync(options!, budget, cancellationToken)
                         : RequireContext().ClearCookiesAsync(options is null ? null : ClearOptions(options))
                 );
             });

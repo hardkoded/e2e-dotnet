@@ -86,12 +86,78 @@ public sealed class DirectChromiumServicesTests
         Assert.Equal("id", (string?)stores[1]!["keyPath"]);
         Assert.Equal("""["topic","title"]""", stores[1]!["indexes"]![0]!["keyPathArray"]!.ToJsonString());
 
+        Assert.Equal("""[{"value":{"topic":"news","title":"one","id":1}}]""", stores[1]!["records"]!.ToJsonString());
+        Assert.Equal("k", (string?)Assert.Single(stores[0]!["records"]!.AsArray())!["key"]);
+
+        foreach (
+            var (text, message) in new[]
+            {
+                ("bad", "not JSON"),
+                ("{}", "unsupported"),
+                (
+                    """{"format":"playwright-storage-state","version":3,"state":{"cookies":[],"origins":[]}}""",
+                    "unsupported"
+                ),
+                (
+                    """{"format":"playwright-storage-state","version":1,"state":"secret"}""",
+                    "not a storage-state object"
+                ),
+            }
+        )
+        {
+            var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                session.RestoreStateAsync(
+                    new EngineStorageData(Blob.FromBytes(Encoding.UTF8.GetBytes(text))),
+                    CancellationToken.None
+                )
+            );
+            Assert.Equal("SESSION_INVALID", error.Code);
+            Assert.Contains(message, error.Message, StringComparison.Ordinal);
+        }
+
         var before = hits.Count(path => path == "/");
         await session.RestoreStateAsync(saved, CancellationToken.None);
         Assert.Equal(before, hits.Count(path => path == "/"));
         await session.OpenAsync(site.Url, CancellationToken.None);
         var restored = await StateAsync(await session.CaptureStateAsync(CancellationToken.None));
         Assert.Equal(state.ToJsonString(), restored.ToJsonString());
+    }
+
+    /// <summary>
+    /// Partial: upstream hands <c>clearCookies</c> the session of a closed target. The port picks the page itself, so the tab is
+    /// closed and no page is left.
+    /// </summary>
+    [Fact]
+    public async Task Partial_clears_filtered_cookies_after_the_page_session_it_was_given_detaches()
+    {
+        using var site = await TinySite.StartAsync(Page);
+        await using var session = await StartAsync(site.Url);
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var browser = Assert.IsAssignableFrom<IBrowserSession>(session);
+        await browser.SetCookiesAsync(
+            [
+                new BrowserCookie
+                {
+                    Name = "gone",
+                    Value = "1",
+                    Domain = "example.test",
+                    Path = "/My App",
+                },
+                new BrowserCookie
+                {
+                    Name = "kept",
+                    Value = "1",
+                    Domain = "example.test",
+                },
+            ],
+            CancellationToken.None
+        );
+        await WebEngineAdapter.SurfaceOf(session)!.Page().CloseAsync();
+
+        await browser.ClearCookiesAsync(new CookieFilter { Name = "gone" }, CancellationToken.None);
+
+        var left = await browser.GetCookiesAsync(null, CancellationToken.None);
+        Assert.Equal(["kept"], left.Select(cookie => cookie.Name));
     }
 
     private static async Task<JsonObject> StateAsync(EngineStorageData data) =>

@@ -396,19 +396,16 @@ public sealed partial class WebEngineAdapter
         /// <summary>
         /// Upstream's <c>clearCookies</c> of <c>chromium/cookies.ts</c> with a filter: each matching cookie is deleted by its
         /// stored name, domain, path, and partition, on a page's session. Playwright expires it through a URL instead, which
-        /// escapes the path, so a cookie of a path such as <c>/My App</c> stays. With no open page, Playwright's clear is all
-        /// there is.
+        /// escapes the path, so a cookie of a path such as <c>/My App</c> stays. With no usable page, each is expired on the
+        /// browser session, as upstream does.
         /// </summary>
-        private async Task ClearCookiesOverCdpAsync(CookieFilter options, CancellationToken cancellationToken)
+        private async Task ClearCookiesOverCdpAsync(
+            CookieFilter options,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
         {
             var context = RequireContext();
-            var page = context.Pages.FirstOrDefault(open => !open.IsClosed);
-            if (page is null)
-            {
-                await context.ClearCookiesAsync(ClearOptions(options)).ConfigureAwait(false);
-                return;
-            }
-
             var result = await WithBrowserSessionAsync(SendStorageGetCookies, cancellationToken).ConfigureAwait(false);
             var selected = result!
                 .Value.GetProperty("cookies")
@@ -424,26 +421,66 @@ public sealed partial class WebEngineAdapter
                 return;
             }
 
-            try
+            // A call that already failed deletes nothing.
+            budget.ThrowIfExpired();
+            cancellationToken.ThrowIfCancellationRequested();
+            var page = context.Pages.FirstOrDefault(open => !open.IsClosed && !Crashed(open));
+            if (page is not null)
             {
-                var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
                 try
                 {
-                    await Task.WhenAll(
-                            selected.Select(cookie => session.SendAsync("Network.deleteCookies", DeleteParams(cookie)))
-                        )
-                        .ConfigureAwait(false);
+                    var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                    try
+                    {
+                        budget.ThrowIfExpired();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await Task.WhenAll(
+                                selected.Select(cookie =>
+                                    session.SendAsync("Network.deleteCookies", DeleteParams(cookie))
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        return;
+                    }
+                    finally
+                    {
+                        // Not awaited: a detach does not answer while the page holds a paused request.
+                        _ = DetachQuietlyAsync(session);
+                    }
                 }
-                finally
+                catch (PlaywrightException) when (page.IsClosed)
                 {
-                    // Not awaited: a detach does not answer while the page holds a paused request.
-                    _ = DetachQuietlyAsync(session);
+                    // The page closed under the call: the browser session below does not need one.
                 }
             }
-            catch (PlaywrightException) when (page.IsClosed)
+
+            var expired = selected.Select(ExpiredParams).ToArray();
+            await WithBrowserSessionAsync(
+                    (cdp, contextId) =>
+                    {
+                        budget.ThrowIfExpired();
+                        return cdp.SendAsync("Storage.setCookies", StorageCallParams(expired, contextId));
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        private static Dictionary<string, object> ExpiredParams(JsonElement cookie)
+        {
+            var args = new Dictionary<string, object> { ["expires"] = 1 };
+            foreach (
+                var field in (ReadOnlySpan<string>)
+                    ["name", "value", "domain", "path", "secure", "httpOnly", "partitionKey"]
+            )
             {
-                await context.ClearCookiesAsync(ClearOptions(options)).ConfigureAwait(false);
+                if (cookie.TryGetProperty(field, out var value))
+                {
+                    args[field] = value;
+                }
             }
+
+            return args;
         }
 
         private static bool Selects(TextMatch? filter, string value) =>
