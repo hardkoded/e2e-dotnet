@@ -40,11 +40,22 @@ jobs:
             10.0.x
             11.0.x
 
-      # Before every test step: `doctor` tests of the first one are slow when they are what starts CoreSimulator.
+      # The first `simctl` call of a runner starts CoreSimulator, which can take longer than the minute a `doctor` test gives it.
+      # Only start it here: a booted simulator would load the runner while the timing tests below run.
+      - name: Start CoreSimulator
+        timeout-minutes: 10
+        run: xcrun simctl list devices available >/dev/null
+
+      - name: Test on macOS
+        run: >-
+          dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName!~Core.IosSim"
+          --blame-hang-timeout 10m --logger "console;verbosity=normal"
+
       # The first boot of a runner's simulator migrates its data for minutes. A test that waits for it runs out of time, and
       # one that drives it right after finds services, such as the clipboard, that do not answer yet. `bootstatus -b` boots
       # the device and waits until it is done, as upstream's mobile.yml does before its iOS suites.
       - name: Boot a simulator
+        if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -55,12 +66,6 @@ jobs:
               | .value[] | select(.name | startswith("iPhone"))]
             | first.udid')
           xcrun simctl bootstatus "$udid" -b
-
-      - name: Test on macOS
-        if: ${{ !cancelled() }}
-        run: >-
-          dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName!~Core.IosSim"
-          --blame-hang-timeout 10m --logger "console;verbosity=normal"
 
       # Apart from the others: the boot of a simulator takes several times as long beside them.
       - name: Test the iOS simulator backend
