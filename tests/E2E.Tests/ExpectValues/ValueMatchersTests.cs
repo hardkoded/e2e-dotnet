@@ -212,8 +212,45 @@ public sealed class ValueMatchersTests
             "^items: toHaveLength requires a value with a numeric length, got null$"
         );
         FailsWith(
+            () => Expect.That(new { }, "items").ToHaveLength(1),
+            "^items: toHaveLength requires a value with a numeric length, got "
+        );
+        FailsWith(
+            () => Expect.That(new { ok = true }, "payload").ToHaveProperty(""),
+            "^payload: toHaveProperty takes a dotted path or an array of keys, got \"\"$"
+        );
+        FailsWith(
+            () => Expect.That("abc", "banner").ToContain(42),
+            "^banner: toContain on a string requires a string, got 42$"
+        );
+        FailsWith(
             () => Expect.That(42, "tags").ToContain('a'),
             "^tags: toContain requires a string or collection, got 42$"
+        );
+        FailsWith(
+            () => Expect.That(42, "tags").ToContainEqual('a'),
+            "^tags: toContainEqual requires a collection, got 42$"
+        );
+        FailsWith(() => Expect.That(42, "handler").ToThrow(), "^handler: toThrow requires a function, got 42$");
+        FailsWith(
+            () => Expect.That(42, "heading").ToMatch(new Regex("ok")),
+            "^heading: toMatch requires a string, got 42$"
+        );
+        FailsWith(
+            () => Expect.That("60", "total").ToBeCloseTo(60),
+            "^total: toBeCloseTo requires a number, got \"60\"$"
+        );
+        FailsWith(
+            () => Expect.That(60, "total").ToBeCloseTo(60, -1),
+            "^total: toBeCloseTo digits must be a non-negative integer, got -1$"
+        );
+        FailsWith(
+            () => Expect.That("x", "score").ToBeGreaterThan(2),
+            "^score: toBeGreaterThan requires a number, got \"x\"$"
+        );
+        FailsWith(
+            () => Expect.That((object?)null, "order response").Not.ToMatchObject(new { ok = true }),
+            "^order response: toMatchObject requires an object, got null$"
         );
     }
 
