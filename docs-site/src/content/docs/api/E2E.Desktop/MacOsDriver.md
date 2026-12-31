@@ -1,6 +1,6 @@
 ---
 title: "MacOsDriver"
-description: "The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through P/Invoke into the system framework..."
+description: "The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through the Makomatic package, which is another C# port of the e2e-desktop-napi crate..."
 editUrl: false
 prev: false
 next: false
@@ -19,17 +19,17 @@ public sealed class MacOsDriver : IDesktopDriver
 ```
 
 
-The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through
-P/Invoke into the system frameworks. Port of the `e2e-desktop-napi` crate (`lib.rs`), which upstream loads into Node
-through NAPI-RS. Every call that talks to another process runs on a pool thread, in an autorelease pool, and answers an
-`Envelope<T>` (`{ ok, data }` or `{ ok, error }`), never an exception, so the engine maps each failure onto
-its error contract. Constructing it on any other operating system throws [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception).
+The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process
+through the Makomatic package, which is another C# port of the `e2e-desktop-napi` crate. Every call that talks to
+another process runs on a thread of its own and answers an `Envelope<T>` (`{ ok, data }` or
+`{ ok, error }`), never an exception, so the engine maps each failure onto its error contract. Constructing it
+on any other operating system throws [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 **Implements:** [IDesktopDriver](/api/E2E.Desktop/IDesktopDriver/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/MacOs/MacOsDriver.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/MacOsDriver.cs)
 
 ## Constructors
 
@@ -44,7 +44,7 @@ public MacOsDriver(string? version = null)
 ```
 
 
-Creates the driver. `version` is the version of the package it ships in, which the loader reads; the assembly's version by default.
+Creates the driver. `version` is the version of the package it ships in.
 
 **Parameters**
 

@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using E2E.Desktop.MacOs;
 using E2E.Engine;
 
 namespace E2E.Desktop;
@@ -129,7 +128,7 @@ internal static class DesktopDriverCalls
     /// <summary><see cref="LoadNativeDriver()"/> for a host the caller has already asked (.NET-only: tests answer for any host).</summary>
     internal static IDesktopDriver LoadNativeDriver(string platform, string arch)
     {
-        if (platform == "darwin")
+        if (platform == "darwin" && OperatingSystem.IsMacOS())
         {
             return new MacOsDriver();
         }
