@@ -316,7 +316,8 @@ internal sealed class HostRun : IDisposable
         IReadOnlyList<DiscoveredTest> discovered,
         IReadOnlyDictionary<string, string> excluded,
         string projectRoot,
-        HostSelection? selection = null
+        HostSelection? selection = null,
+        IReadOnlyList<Secret>? secrets = null
     )
     {
         ArgumentNullException.ThrowIfNull(discovered);
@@ -346,7 +347,9 @@ internal sealed class HostRun : IDisposable
             .Max();
         var total = plan.Sum(Repeats);
         RunEvents.Emit(new PlanEvent(total, files));
-        RunEvents.Emit(new CollectedEvent(total, files, repeatEach, CollectedOf(plan, projectRoot)));
+        RunEvents.Emit(
+            new CollectedEvent(total, files, repeatEach, CollectedOf(plan, projectRoot, Redactor.For(secrets ?? [])))
+        );
     }
 
     // The selection's pairs, by the key the adapter gave each test: upstream's `plannedFiles` and `collectedTests` read each pair's disposition.
@@ -399,7 +402,8 @@ internal sealed class HostRun : IDisposable
     // Upstream's `collectedTests`, from what reflection found.
     private static List<CollectedTestInfo> CollectedOf(
         IReadOnlyList<(DiscoveredTest Test, string Target, Disposition Disposition, string? Reason)> plan,
-        string projectRoot
+        string projectRoot,
+        Redactor redactor
     ) =>
         [
             .. plan.Select(entry => new CollectedTestInfo
@@ -410,7 +414,12 @@ internal sealed class HostRun : IDisposable
                 Kind = entry.Test.Saves is null ? TestKind.Test : TestKind.Setup,
                 Title = entry.Test.Title,
                 TitlePath = [entry.Test.TypeName, entry.Test.Title],
-                Tags = [.. entry.Test.Tags.Distinct(StringComparer.Ordinal)],
+                Tags =
+                [
+                    .. entry
+                        .Test.Tags.Select(tag => Registry.RedactTag(tag, redactor))
+                        .Distinct(StringComparer.Ordinal),
+                ],
                 Source = StepProgressWire.SourceOf(
                     BuildReport.ProjectSource(projectRoot, entry.Test.Source, FileOf(entry.Test))
                 ),

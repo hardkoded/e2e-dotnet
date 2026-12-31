@@ -59,8 +59,11 @@ internal sealed record CollectedTest
     /// <summary>The sessions a setup test saves.</summary>
     public IReadOnlyList<string> Sessions { get; init; } = [];
 
-    /// <summary>The tags the test declares, outermost describe first, each once; what <c>--tag</c> selects on.</summary>
+    /// <summary>The tags with registered secrets masked, outermost describe first, each once.</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>Whether the test declares a tag as written; null when masking changed none. What <c>--tag</c> selects on.</summary>
+    public Func<string, bool>? MatchesOriginalTag { get; init; }
 
     /// <summary>Normalized project-root-relative file path with <c>/</c> separators.</summary>
     public required string File { get; init; }

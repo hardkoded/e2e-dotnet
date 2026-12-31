@@ -232,7 +232,8 @@ public abstract class E2ERunFixture
                 discovered,
                 excluded,
                 config.ProjectRoot,
-                selection
+                selection,
+                config.AllSecrets
             );
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

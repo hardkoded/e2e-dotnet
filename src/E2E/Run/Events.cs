@@ -121,6 +121,7 @@ public sealed record CollectedTestInfo
     /// <summary>The describe titles, then the test title.</summary>
     public required IReadOnlyList<string> TitlePath { get; init; }
 
+    /// <summary>Declared tags with registered secrets masked.</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     /// <summary>Where the test is declared; null when it recorded none.</summary>

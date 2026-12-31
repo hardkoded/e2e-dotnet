@@ -247,7 +247,7 @@ internal static class ExploreBody
             {
                 var result = await loop
                     .Agent.ActAsync(
-                        step.Instruction,
+                        step.Charter,
                         new ActOptions
                         {
                             Timeout = Min(loop.StepTimeout, room),

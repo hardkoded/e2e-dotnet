@@ -4,12 +4,14 @@
 
 using System.Globalization;
 using System.Text;
-using E2E.Internal;
 
 namespace E2E;
 
 /// <summary>The step a finding was reported in, read when the tool started (upstream's <c>{ step }</c>).</summary>
 internal readonly record struct ReportedIn(int? Step);
+
+/// <summary>A step as <see cref="ExploreState.BeginStep"/> opened it, and the charter the agent runs (upstream's <c>OpenedStep &amp; { charter }</c>).</summary>
+internal sealed record BegunStep(int Index, string Title, string Instruction, string Charter);
 
 /// <summary>A finding as the tool reports it. The state assigns its identity, position, and time.</summary>
 internal sealed record FindingInput(
@@ -28,15 +30,15 @@ internal sealed record FindingInput(
 /// The record of one exploration: the goal, its budgets, the change it plans from, the steps the agent planned and ran, and the findings it reported.
 /// One instance is shared by the planner, the explorer's finding tool, the exploration body, and the progress listeners,
 /// and its snapshot is <see cref="ExploreOutcome.Explore"/>. The state is the report boundary: every free text is bounded
-/// to the report's ceilings here, and nowhere else. A finding's text comes from the model and may echo a secret value, so the
-/// redactor runs over it here, before it reaches the outcome, the report, a progress event, or the next step's parameters. Each change is announced to
+/// to the report's ceilings here, and nowhere else. Text from the model may echo a secret value, so it is redacted here, before
+/// it is cut, before it reaches the outcome, the report, a progress event, or the next step's parameters. Each change is announced to
 /// the listeners <see cref="Subscribe"/> registered, as <see cref="ExploreProgress"/>.
 /// </summary>
 internal sealed class ExploreState(
     string goal,
     ExploreBudgets budgets,
     TimeProvider? time = null,
-    Redactor? redactor = null,
+    Func<string, string>? redact = null,
     ReportExploreChange? change = null
 )
 {
@@ -52,7 +54,6 @@ internal sealed class ExploreState(
 
     private readonly object _gate = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly Redactor _redactor = redactor ?? Redactor.None;
     private readonly List<ReportExploreStep> _steps = [];
     private readonly List<ReportExploreFinding> _findings = [];
     private readonly List<ExploreListener> _listeners = [];
@@ -64,6 +65,9 @@ internal sealed class ExploreState(
     public string Goal { get; } = goal;
 
     public ExploreBudgets Budgets { get; } = budgets;
+
+    /// <summary>Replaces secret values in text the model wrote (upstream's <c>state.redact</c>).</summary>
+    public Func<string, string> Redact { get; } = redact ?? (static text => text);
 
     /// <summary>The code change it plans from, with <c>--changed-since</c>.</summary>
     public ReportExploreChange? Change { get; } = change;
@@ -138,8 +142,11 @@ internal sealed class ExploreState(
     /// <summary>Announces that the planner is deciding what comes next: a step, or the closing assessment.</summary>
     public void Planning(bool closing) => Notify(new ExploreProgress.Planning(closing));
 
-    /// <summary>Opens the next step. The index is one-based.</summary>
-    public OpenedStep BeginStep(string title, string instruction)
+    /// <summary>
+    /// Opens the next step. The index is one-based. The step comes back as the report records it, with the charter the agent
+    /// runs: the planned one whole when it fits the ceiling, else the recorded one.
+    /// </summary>
+    public BegunStep BeginStep(string title, string instruction)
     {
         lock (_gate)
         {
@@ -153,13 +160,19 @@ internal sealed class ExploreState(
             var now = Now();
             _open = new OpenStepRecord(
                 _steps.Count + 1,
-                Clip(_redactor.Redact(title), MaxTitleChars),
-                Clip(_redactor.Redact(instruction), MaxInstructionChars),
+                Clip(Redact(title), MaxTitleChars),
+                Clip(Redact(instruction), MaxInstructionChars),
                 now
             );
             var step = new OpenedStep(_open.Index, _open.Title, _open.Instruction);
             Notify(new ExploreProgress.StepStarted(step));
-            return step;
+            var planned = Clip(instruction, MaxInstructionChars);
+            return new BegunStep(
+                step.Index,
+                step.Title,
+                step.Instruction,
+                planned == instruction.Trim() ? planned : step.Instruction
+            );
         }
     }
 
@@ -177,7 +190,7 @@ internal sealed class ExploreState(
                 status,
                 open.StartedAt,
                 TimeSpan.FromMilliseconds(Math.Max(0, (Now() - open.StartedAt).Ticks / TimeSpan.TicksPerMillisecond)),
-                string.IsNullOrEmpty(summary) ? null : Clip(_redactor.Redact(summary), MaxSummaryChars),
+                string.IsNullOrEmpty(summary) ? null : Clip(Redact(summary), MaxSummaryChars),
                 errorCode
             );
             _steps.Add(step);
@@ -217,10 +230,10 @@ internal sealed class ExploreState(
     public ReportExploreFinding AddFinding(FindingInput input, ReportedIn? reportedIn = null)
     {
         // Redacted before the lock, so a slow match never holds the listeners up.
-        var title = _redactor.Redact(input.Title);
-        var expected = _redactor.Redact(input.Expected);
-        var actual = _redactor.Redact(input.Actual);
-        var reproduction = input.Reproduction.Take(MaxReproductionSteps).Select(_redactor.Redact).ToList();
+        var title = Redact(input.Title);
+        var expected = Redact(input.Expected);
+        var actual = Redact(input.Actual);
+        var reproduction = input.Reproduction.Take(MaxReproductionSteps).Select(Redact).ToList();
         lock (_gate)
         {
             if (_closed)
@@ -240,7 +253,7 @@ internal sealed class ExploreState(
                 Clip(actual, MaxDetailChars),
                 [.. reproduction.Select(entry => Clip(entry, MaxReproductionChars))],
                 now,
-                input.Path is null ? null : Clip(_redactor.Redact(input.Path), MaxPathChars),
+                input.Path is null ? null : Clip(Redact(input.Path), MaxPathChars),
                 input.ArtifactId,
                 input.ObservationRevision
             );
@@ -256,7 +269,7 @@ internal sealed class ExploreState(
         lock (_gate)
         {
             _ended = ended;
-            _summary = string.IsNullOrWhiteSpace(summary) ? null : Clip(_redactor.Redact(summary), MaxSummaryChars);
+            _summary = string.IsNullOrWhiteSpace(summary) ? null : Clip(Redact(summary), MaxSummaryChars);
             Notify(new ExploreProgress.Finished(ended, _summary));
         }
     }

@@ -322,7 +322,12 @@ public static class Explore
             notice("exploring with agent \"" + agentName + "\"");
         }
 
-        var state = new ExploreState(RedactGoal(goal, redactor), budgets, redactor: redactor, change: change?.Report);
+        var state = new ExploreState(
+            RedactGoal(goal, redactor),
+            budgets,
+            redact: text => Secrecy.Redact(redactor.Redact(text)),
+            change: change?.Report
+        );
         if (options.OnProgress is { } listener)
         {
             state.Subscribe(listener);

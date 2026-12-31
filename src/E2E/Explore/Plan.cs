@@ -39,7 +39,7 @@ internal sealed class SkippablePlanKindConverter()
 /// What the planner answers. A flat object with every field required rather than a union: OpenAI's strict structured output
 /// rejects a schema whose <c>required</c> omits a property, and every provider renders a flat object. Fields the decision does
 /// not use are empty strings. The shape is lenient on purpose: a model that puts the whole charter into <c>title</c> and leaves
-/// <c>instruction</c> empty (seen live) has still planned a step, and <see cref="ExplorePlan.RepairPlan(PlanAnswer)"/> derives the missing
+/// <c>instruction</c> empty (seen live) has still planned a step, and <see cref="ExplorePlan.RepairPlan(PlanAnswer, Func{string, string})"/> derives the missing
 /// field rather than spending the repair round on it. The schema <c>ExtractAsync</c> sends carries no field descriptions, so
 /// <see cref="ExplorePlan.PlanInstruction"/> says what each field holds. Upstream's <c>PLAN_SCHEMA</c>.
 /// </summary>
@@ -171,7 +171,7 @@ internal static class PlanSchema
     }
 }
 
-/// <summary>The planner's decision, after <see cref="ExplorePlan.RepairPlan(PlanAnswer)"/>.</summary>
+/// <summary>The planner's decision, after <see cref="ExplorePlan.RepairPlan(PlanAnswer, Func{string, string})"/>.</summary>
 internal abstract record PlanDecision
 {
     private PlanDecision() { }
@@ -303,10 +303,12 @@ internal static class ExplorePlan
             ? RepairPlan(
                 await agent
                     .ExtractAsync<SkippablePlanAnswer>(instruction, options, cancellationToken)
-                    .ConfigureAwait(false)
+                    .ConfigureAwait(false),
+                state.Redact
             )
             : RepairPlan(
-                await agent.ExtractAsync<PlanAnswer>(instruction, options, cancellationToken).ConfigureAwait(false)
+                await agent.ExtractAsync<PlanAnswer>(instruction, options, cancellationToken).ConfigureAwait(false),
+                state.Redact
             );
 
         // An answer that was only padding has no charter left: it counts as an answer outside the grammar.
@@ -329,21 +331,21 @@ internal static class ExplorePlan
     /// </list>
     /// Length is not repaired here: the grammar accepts long fields, and the state clips them to the report's ceilings when the step opens.
     /// </summary>
-    public static PlanDecision RepairPlan(PlanAnswer answer) =>
+    public static PlanDecision RepairPlan(PlanAnswer answer, Func<string, string> redact) =>
         answer.Decision == PlanKind.Finish
             ? new PlanDecision.Finish(Unpad(answer.Summary))
-            : RepairStep(answer.Title, answer.Instruction);
+            : RepairStep(answer.Title, answer.Instruction, redact);
 
-    /// <summary><see cref="RepairPlan(PlanAnswer)"/> for an answer of the grammar that offers <c>skip</c>.</summary>
-    public static PlanDecision RepairPlan(SkippablePlanAnswer answer) =>
+    /// <summary><see cref="RepairPlan(PlanAnswer, Func{string, string})"/> for an answer of the grammar that offers <c>skip</c>.</summary>
+    public static PlanDecision RepairPlan(SkippablePlanAnswer answer, Func<string, string> redact) =>
         answer.Decision switch
         {
             SkippablePlanKind.Finish => new PlanDecision.Finish(Unpad(answer.Summary)),
             SkippablePlanKind.Skip => new PlanDecision.Skip(Unpad(answer.Summary)),
-            _ => RepairStep(answer.Title, answer.Instruction),
+            _ => RepairStep(answer.Title, answer.Instruction, redact),
         };
 
-    private static PlanDecision RepairStep(string rawTitle, string rawInstruction)
+    private static PlanDecision RepairStep(string rawTitle, string rawInstruction, Func<string, string> redact)
     {
         var title = Unpad(rawTitle);
         var instruction = Unpad(rawInstruction);
@@ -351,7 +353,7 @@ internal static class ExplorePlan
 
         // A title that stood in for the charter is a heading only while it is short.
         var longest = instruction.Length == 0 ? DerivedTitleChars : ExploreState.MaxTitleChars;
-        var heading = title.Length > 0 && title.Length <= longest ? title : DeriveTitle(charter);
+        var heading = title.Length > 0 && title.Length <= longest ? title : DeriveTitle(redact(charter));
         return new PlanDecision.Step(heading, charter);
     }
 
@@ -496,12 +498,14 @@ internal static class ExplorePlan
         return string.Join('\n', header);
     }
 
+    // A redaction marker holds a ':', which ends no clause (upstream's FIRST_CLAUSE).
+    private const string FirstClause = @"\A(?:<secret:[^<>]*>|[^.:;\n])*";
+
     private static string Unpad(string text) => Regex.Replace(text, @"\s*[0-9]{20,}\s*", " ").Trim();
 
     private static string DeriveTitle(string charter)
     {
-        var end = charter.IndexOfAny(['.', ':', ';', '\n']);
-        var clause = (end < 0 ? charter : charter[..end]).Trim();
+        var clause = Regex.Match(charter, FirstClause, RegexOptions.None, TimeSpan.FromSeconds(2)).Value.Trim();
         var shortClause = clause.Length == 0 ? charter : clause;
         return shortClause.Length <= DerivedTitleChars ? shortClause : shortClause[..(DerivedTitleChars - 1)] + "…";
     }

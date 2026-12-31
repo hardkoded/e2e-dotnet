@@ -11,6 +11,8 @@ Text a model, a report, or a log would carry is redacted: a configured secret's 
 
 The whole value is matched, case-sensitive: as written, without surrounding whitespace, JSON-escaped, or URL-encoded. Text is redacted once, as it's captured, with the values known by then. A value a secret provider returns later isn't masked in text already recorded. Output is redacted a line at a time.
 
+Tags (the categories or traits of a test) are masked too, in the run's events, the report, what a test filter reads, and the `NO_TESTS` diagnostics. Selection with the framework's `--filter` matches the tags as written. A comma in a marker shows as `%2C`, and if the masked tag still holds a registered value, the whole tag shows as `…`. Different tags can look the same after masking. Keep tags free of secrets, and use a tag with no registered value for a rule in your own test filter: it sees the masked tags.
+
 The files `logs/*.jsonl` that [an attempt that keeps its trace writes](/reference/config/#app-log-files) hold what `App.Logs` and `App.Errors` kept, redacted when the attempt ends, and are labeled `redaction: "complete"`.
 
 Redaction matches strings, so these pass through:
