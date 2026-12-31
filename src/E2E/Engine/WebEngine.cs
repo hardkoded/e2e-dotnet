@@ -269,14 +269,17 @@ public sealed class WebEngineOptions
     public bool? Touchscreen { get; init; }
 
     /// <summary>
-    /// Headers added to every request the browser starts at the app's origin (the
+    /// Headers added to every request the browser sends to the app's origin (the
     /// scheme, host, and port of the session's base URL) or one in
-    /// <see cref="CredentialOrigins"/>. A request that starts at any other origin (another port
-    /// on the same host, a sibling subdomain, a CDN) goes without them. Playwright keeps a
-    /// request's headers through its redirects, so a redirect from the app to an identity
-    /// provider carries them there. Names are case-insensitive
-    /// and replace a header the page already sends under the same name.
+    /// <see cref="CredentialOrigins"/>. A request to any other origin (another port
+    /// on the same host, a sibling subdomain, a CDN) goes without them. Each redirect is
+    /// checked again, so a redirect from the app to an identity provider does not carry
+    /// them there; add a redirect target that needs them to <see cref="CredentialOrigins"/>.
+    /// The check is enforced on Chromium; Firefox and WebKit cannot enforce it.
+    /// Names are case-insensitive and replace a header the page already sends under the same name.
     /// Routing every request turns the browser's HTTP cache off.
+    /// A header the browser sets itself, such as Cookie, Referer, Origin, Host, Proxy-*, or Sec-*, is rejected
+    /// (<c>INVALID_CONFIG</c>); Sec-GPC and Accept-Encoding are allowed.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
 
@@ -1478,6 +1481,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     "headers: header \"" + name + "\" must not contain a control character."
                 );
             }
+
+            if (
+                ProtectedApp.BrowserOwned(name.ToLowerInvariant())
+                && !string.Equals(name, "accept-encoding", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                throw new EngineException(
+                    "INVALID_CONFIG",
+                    "app.headers cannot set \""
+                        + name
+                        + "\": the browser sets it on each request and drops a configured value"
+                );
+            }
         }
 
         if (options.CredentialOrigins is { } credentialOrigins)
@@ -2261,8 +2277,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// Adds the configured headers to every request bound for an allowed origin, through a
     /// context route that falls back to the network. Registered before any test route,
     /// so it runs last: a test route's fallback reaches it, and a continue, which skips
-    /// it, merges the same headers itself. Redirect hops are never routed: Playwright carries a routed request's headers
-    /// onto them, whatever origin they name, and a request that started elsewhere stays without them.
+    /// it, merges the same headers itself. Each redirect hop is checked again, so a redirect that leaves the
+    /// allowed origins does not carry them there. The hop check is enforced on Chromium, where the listener edits
+    /// the hops; Firefox and WebKit cannot enforce it.
     /// </summary>
     private async Task InstallConfiguredHeadersAsync(IBrowserContext context, IReadOnlySet<string> origins)
     {
@@ -2271,7 +2288,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
-        await Network.RedirectHeaders.AttachAsync(context, headers).ConfigureAwait(false);
+        await Network.RedirectHeaders.AttachAsync(context, headers, origins).ConfigureAwait(false);
         await context
             .RouteAsync(
                 url => ProtectedApp.ConfiguredHeadersFor(url, origins, headers) is not null,
@@ -2284,7 +2301,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     Network.RedirectHeaders.Continued(
-                        context.Browser,
+                        context,
                         route.Request,
                         route.Request.Url,
                         route.Request.Method,
@@ -12014,7 +12031,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 _seams.FetchRoute,
                 NoteRouteAbort,
                 NoteRouteContinue,
-                _context?.Browser
+                _context
             );
             try
             {
@@ -14044,7 +14061,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private readonly Action<IRequest> _noteAbort;
         private readonly Action<IRequest> _noteContinue;
-        private readonly IBrowser? _browser;
+        private readonly IBrowserContext? _context;
 
         public PlaywrightRoute(
             IRoute route,
@@ -14052,10 +14069,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> fetch,
             Action<IRequest> noteAbort,
             Action<IRequest> noteContinue,
-            IBrowser? browser
+            IBrowserContext? context
         )
         {
-            _browser = browser;
+            _context = context;
             _route = route;
             _configuredHeaders = configuredHeaders;
             _fetch = fetch;
@@ -14107,6 +14124,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             // route included, so it merges those headers itself.
             var site = _configuredHeaders(overrides.Url ?? Request.Url);
             Dictionary<string, string>? headers = null;
+            // The headers beneath the site's: what a redirect off the allowed origins goes back to.
+            Dictionary<string, string>? given = null;
             if (overrides.Headers is not null || overrides.DropHeaders is { Count: > 0 } || site is not null)
             {
                 headers = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -14121,6 +14140,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     headers.Remove(name.ToLowerInvariant());
                 }
 
+                given = new(headers, StringComparer.Ordinal);
                 foreach (var (name, value) in site ?? Enumerable.Empty<KeyValuePair<string, string>>())
                 {
                     headers[name] = value;
@@ -14129,16 +14149,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             return DecideAsync("route.continue", async () =>
             {
-                await Network.RedirectHeaders.WatchAsync(_browser, headers).ConfigureAwait(false);
+                await Network.RedirectHeaders.WatchAsync(_context?.Browser, headers).ConfigureAwait(false);
                 if (headers is not null)
                 {
                     Network.RedirectHeaders.Continued(
-                        _browser,
+                        _context,
                         _route.Request,
                         overrides.Url ?? Request.Url,
                         overrides.Method ?? Request.Method,
                         headers,
-                        site
+                        site,
+                        given
                     );
                 }
 

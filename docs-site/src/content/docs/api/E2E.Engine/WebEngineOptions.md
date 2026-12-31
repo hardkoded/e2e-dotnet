@@ -180,14 +180,17 @@ public IReadOnlyDictionary<string, string>? Headers { get; init; }
 ```
 
 
-Headers added to every request the browser starts at the app's origin (the
+Headers added to every request the browser sends to the app's origin (the
 scheme, host, and port of the session's base URL) or one in
-[CredentialOrigins](#E2E_Engine_WebEngineOptions_CredentialOrigins). A request that starts at any other origin (another port
-on the same host, a sibling subdomain, a CDN) goes without them. Playwright keeps a
-request's headers through its redirects, so a redirect from the app to an identity
-provider carries them there. Names are case-insensitive
-and replace a header the page already sends under the same name.
+[CredentialOrigins](#E2E_Engine_WebEngineOptions_CredentialOrigins). A request to any other origin (another port
+on the same host, a sibling subdomain, a CDN) goes without them. Each redirect is
+checked again, so a redirect from the app to an identity provider does not carry
+them there; add a redirect target that needs them to [CredentialOrigins](#E2E_Engine_WebEngineOptions_CredentialOrigins).
+The check is enforced on Chromium; Firefox and WebKit cannot enforce it.
+Names are case-insensitive and replace a header the page already sends under the same name.
 Routing every request turns the browser's HTTP cache off.
+A header the browser sets itself, such as Cookie, Referer, Origin, Host, Proxy-*, or Sec-*, is rejected
+(`INVALID_CONFIG`); Sec-GPC and Accept-Encoding are allowed.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

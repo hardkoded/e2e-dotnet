@@ -22,6 +22,8 @@ internal static partial class Network
     /// after Playwright's page session. The session is detached when the last context it serves closes.
     /// <para>Playwright also drops the headers it counts as the browser's own from an override, <c>Sec-GPC</c> and <c>DNT</c>
     /// among them, which upstream sends: the same session puts those on a request the engine noted, and on its hops.</para>
+    /// <para>With configured headers it also scopes them hop by hop, as upstream's <c>redirectHeaders</c> and
+    /// <c>withoutConfigured</c> do.</para>
     /// </summary>
     internal sealed class RedirectHeaders
     {
@@ -69,6 +71,9 @@ internal static partial class Network
         // Whether the session pauses requests of every resource type, not only those that carry a body.
         private bool _everyResource;
 
+        // Each context's scope: sessions of different apps share one browser.
+        private readonly Dictionary<IBrowserContext, Scope> _scopes = [];
+
         private RedirectHeaders(IBrowser browser, ICDPSession session)
         {
             _browser = browser;
@@ -84,11 +89,13 @@ internal static partial class Network
         /// <summary>
         /// Listens on the context's browser before Playwright routes on it. Documents loaded earlier take the listener after
         /// their <c>Fetch</c> domain is enabled once more. A browser that is not Chromium, or gives no CDP session, is left as is.
-        /// With <paramref name="configured"/> headers that Playwright withholds, requests of every resource type are paused.
+        /// With <paramref name="configured"/> headers, requests of every resource type are paused, since any of them can be
+        /// redirected out of <paramref name="origins"/>.
         /// </summary>
         public static async Task AttachAsync(
             IBrowserContext context,
-            IReadOnlyDictionary<string, string>? configured = null
+            IReadOnlyDictionary<string, string>? configured = null,
+            IReadOnlySet<string>? origins = null
         )
         {
             if (context.Browser is not { } browser || browser.BrowserType.Name != "chromium")
@@ -98,7 +105,7 @@ internal static partial class Network
 
             while (true)
             {
-                var attaching = s_browsers.GetValue(browser, static key => new(() => StartAsync(key)));
+                var attaching = s_browsers.GetValue(browser, key => new(() => StartAsync(key)));
                 if (await attaching.Value.ConfigureAwait(false) is not { } listener)
                 {
                     s_browsers.Remove(browser);
@@ -107,8 +114,13 @@ internal static partial class Network
 
                 if (listener.Serve(context))
                 {
-                    if (WithheldOf(configured).Count > 0)
+                    if (configured is { Count: > 0 } && origins is not null)
                     {
+                        lock (listener._lock)
+                        {
+                            listener._scopes[context] = new(configured, origins);
+                        }
+
                         await listener.PauseEveryResourceAsync().ConfigureAwait(false);
                     }
 
@@ -140,15 +152,17 @@ internal static partial class Network
         /// Notes a request about to be continued with <paramref name="sent"/>: the body headers that only repeat the request's own
         /// are dropped when a redirect makes it a GET. A header the decision changed, or one of <paramref name="configured"/>, stays.
         /// The <paramref name="configured"/> headers Playwright withholds are put on the request and its hops, and so are those
-        /// of <paramref name="sent"/>.
+        /// of <paramref name="sent"/>. A redirect hop outside the context's allowed origins goes back to <paramref name="beneath"/>, the headers a
+        /// test route gave, or else the request's own.
         /// </summary>
         public static void Continued(
-            IBrowser? browser,
+            IBrowserContext? context,
             IRequest request,
             string url,
             string method,
             IEnumerable<KeyValuePair<string, string>> sent,
-            IReadOnlyDictionary<string, string>? configured
+            IReadOnlyDictionary<string, string>? configured,
+            IReadOnlyDictionary<string, string>? beneath = null
         )
         {
             method = method.ToUpperInvariant();
@@ -159,8 +173,7 @@ internal static partial class Network
             }
 
             if (
-                (method is "GET" or "HEAD" or "OPTIONS" && add.Count == 0)
-                || browser is null
+                context?.Browser is not { } browser
                 || !s_browsers.TryGetValue(browser, out var attached)
                 || !attached.IsValueCreated
                 || !attached.Value.IsCompletedSuccessfully
@@ -185,14 +198,25 @@ internal static partial class Network
                 }
             }
 
-            if (drop.Count == 0 && add.Count == 0)
+            var under = new Dictionary<string, string>(beneath ?? request.Headers, StringComparer.OrdinalIgnoreCase);
+            // As upstream, the request's own Authorization does not return on a redirect; one a test route set does.
+            if (
+                request.Headers.TryGetValue("authorization", out var authorization)
+                && under.GetValueOrDefault("authorization") == authorization
+            )
             {
-                return;
+                under.Remove("authorization");
             }
 
             lock (listener._lock)
             {
-                listener._continued.Add((method, Normalize(url), new Edits(drop, add)));
+                var edits = new Edits(
+                    drop,
+                    add,
+                    under,
+                    listener._scopes.TryGetValue(context, out var scope) ? scope : null
+                );
+                listener._continued.Add((method, Normalize(url), edits));
                 if (listener._continued.Count > Kept)
                 {
                     listener._continued.RemoveAt(0);
@@ -365,6 +389,7 @@ internal static partial class Network
             lock (_lock)
             {
                 _contexts.Remove(context);
+                _scopes.Remove(context);
                 if (_contexts.Count > 0 || _detached)
                 {
                     return;
@@ -396,21 +421,27 @@ internal static partial class Network
                 {
                     Forget(networkId, paused);
                 }
-                else if (_redirects.TryGetValue(networkId, out var edits))
+                else if (_redirects.TryGetValue(networkId, out var tracked))
                 {
                     // Kept for every later hop, as upstream keeps its redirects: Playwright replays the headers on each.
                     arguments["interceptResponse"] = true;
-                    if (edits.Add.Count > 0 || method == "GET")
-                    {
-                        arguments["headers"] = Edited(request, method == "GET" ? edits.Drop : null, edits.Add);
-                    }
+                    arguments["headers"] = Edited(
+                        request,
+                        method == "GET" ? tracked.Drop : null,
+                        tracked,
+                        redirected: true
+                    );
                 }
-                else if (Remember(networkId, method, request) is { } first)
+                else
                 {
-                    arguments["interceptResponse"] = true;
-                    if (first.Add.Count > 0)
+                    var redirected = paused.TryGetProperty("redirectedRequestId", out _);
+                    if (
+                        (redirected ? Redirected(networkId, request) : Remember(networkId, method, request)) is
+                        { } first
+                    )
                     {
-                        arguments["headers"] = Edited(request, null, first.Add);
+                        arguments["interceptResponse"] = true;
+                        arguments["headers"] = Edited(request, null, first, redirected);
                     }
                 }
             }
@@ -421,24 +452,123 @@ internal static partial class Network
             );
         }
 
-        private static Dictionary<string, object>[] Edited(
-            JsonElement request,
-            IReadOnlyDictionary<string, string>? drop,
-            IReadOnlyDictionary<string, string> add
-        ) =>
+        // A hop of a request that was never continued, which gains the configured headers once it lands on an allowed
+        // origin. The pause does not name its context, so it gains them only while every context has the same scope.
+        private Edits? Redirected(string networkId, JsonElement request)
+        {
+            var own = HeadersOf(request);
+            own.Remove("authorization");
+            var none = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            lock (_lock)
+            {
+                if (_scopes.Count == 0)
+                {
+                    return null;
+                }
+
+                var scope = _scopes.Values.First();
+                if (
+                    _scopes.Count != _contexts.Count
+                    || _scopes.Values.Any(other => !other.Origins.SetEquals(scope.Origins))
+                )
+                {
+                    return null;
+                }
+
+                var edits = new Edits(none, none, own, scope);
+                Track(networkId, edits);
+                return edits;
+            }
+        }
+
+        private static Dictionary<string, string> HeadersOf(JsonElement request) =>
             request
                 .GetProperty("headers")
                 .EnumerateObject()
-                .Select(header => (header.Name, Value: header.Value.GetString()!))
-                // The network stack adds the cookies itself.
-                .Where(header =>
-                    !header.Name.Equals("cookie", StringComparison.OrdinalIgnoreCase)
-                    && !add.ContainsKey(header.Name)
-                    && !(drop is not null && drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value)
+                .ToDictionary(
+                    header => header.Name,
+                    header => header.Value.GetString()!,
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+        private Dictionary<string, object>[] Edited(
+            JsonElement request,
+            IReadOnlyDictionary<string, string>? drop,
+            Edits edits,
+            bool redirected
+        )
+        {
+            var headers = HeadersOf(request);
+            // The network stack adds the cookies itself.
+            headers.Remove("cookie");
+            foreach (var (name, value) in drop ?? new Dictionary<string, string>())
+            {
+                if (headers.GetValueOrDefault(name) == value)
+                {
+                    headers.Remove(name);
+                }
+            }
+
+            foreach (var (name, value) in edits.Add)
+            {
+                headers.Remove(name);
+                headers[name] = value;
+            }
+
+            if (edits.Scope is { } scope)
+            {
+                // Upstream's scope, hop by hop: the configured headers ride only a hop to an allowed origin.
+                if (
+                    ProtectedApp.ConfiguredHeadersFor(
+                        request.GetProperty("url").GetString()!,
+                        scope.Origins,
+                        scope.Headers
+                    ) is
+                    { } configured
                 )
-                .Concat(add.Select(header => (Name: header.Key, header.Value)))
-                .Select(header => new Dictionary<string, object> { ["name"] = header.Name, ["value"] = header.Value })
+                {
+                    foreach (var (name, value) in configured)
+                    {
+                        headers.Remove(name);
+                        headers[name] = value;
+                    }
+                }
+                else
+                {
+                    // The first hop is as it was continued: only a configured value leaves it.
+                    WithoutConfigured(
+                        headers,
+                        scope.Headers,
+                        redirected ? edits.Beneath : new Dictionary<string, string>(headers)
+                    );
+                }
+            }
+
+            return headers
+                .Select(header => new Dictionary<string, object> { ["name"] = header.Key, ["value"] = header.Value })
                 .ToArray();
+        }
+
+        // Upstream's withoutConfigured: a configured name goes back to what was beneath it, unless that is the configured
+        // value itself.
+        private static void WithoutConfigured(
+            Dictionary<string, string> carried,
+            IReadOnlyDictionary<string, string> configured,
+            IReadOnlyDictionary<string, string> beneath
+        )
+        {
+            foreach (var name in configured.Keys)
+            {
+                var own = beneath
+                    .FirstOrDefault(pair => pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    .Value;
+                carried.Remove(name);
+                if (own is not null && own != configured[name])
+                {
+                    carried[name] = own;
+                }
+            }
+        }
 
         // Upstream's forgetRequest. A redirect response ends its hop, not the request.
         private void Forget(string networkId, JsonElement paused)
@@ -455,39 +585,74 @@ internal static partial class Network
         private Edits? Remember(string networkId, string method, JsonElement request)
         {
             var url = Normalize(request.GetProperty("url").GetString()!);
-            var headers = request
-                .GetProperty("headers")
-                .EnumerateObject()
-                .ToDictionary(
-                    header => header.Name,
-                    header => header.Value.GetString(),
-                    StringComparer.OrdinalIgnoreCase
-                );
+            var headers = HeadersOf(request);
             lock (_lock)
             {
-                var index = _continued.FindIndex(entry =>
+                bool Matches((string Method, string Url, Edits Edits) entry) =>
                     entry.Method == method
                     && entry.Url == url
-                    && entry.Edits.Drop.All(pair => headers.GetValueOrDefault(pair.Key) == pair.Value)
-                );
+                    && entry.Edits.Drop.All(pair => headers.GetValueOrDefault(pair.Key) == pair.Value);
+                var index = _continued.FindIndex(Matches);
                 if (index < 0)
                 {
                     return null;
                 }
 
+                NarrowScopes(Matches);
+
                 var edits = _continued[index].Edits;
-                _redirects[networkId] = edits;
+                Track(networkId, edits);
                 _continued.RemoveAt(index);
-                _order.Enqueue(networkId);
-                while (_order.Count > Kept)
-                {
-                    _redirects.TryRemove(_order.Dequeue(), out _);
-                }
 
                 return edits;
             }
         }
 
-        private sealed record Edits(IReadOnlyDictionary<string, string> Drop, IReadOnlyDictionary<string, string> Add);
+        // Called under the lock. Contexts that request the same URL at once cannot be told apart by their pauses, so each
+        // of those requests keeps only the origins all of them allow.
+        private void NarrowScopes(Predicate<(string Method, string Url, Edits Edits)> matches)
+        {
+            var scopes = _continued.FindAll(matches).Select(entry => entry.Edits.Scope).OfType<Scope>().ToList();
+            if (scopes.Count < 2 || scopes.TrueForAll(scope => scope.Origins.SetEquals(scopes[0].Origins)))
+            {
+                return;
+            }
+
+            var common = scopes[0].Origins.ToHashSet(StringComparer.Ordinal);
+            foreach (var scope in scopes)
+            {
+                common.IntersectWith(scope.Origins);
+            }
+
+            for (var i = 0; i < _continued.Count; i++)
+            {
+                var (method, url, edits) = _continued[i];
+                if (edits.Scope is { } scope && matches(_continued[i]))
+                {
+                    _continued[i] = (method, url, edits with { Scope = scope with { Origins = common } });
+                }
+            }
+        }
+
+        // Called under the lock.
+        private void Track(string networkId, Edits edits)
+        {
+            _redirects[networkId] = edits;
+            _order.Enqueue(networkId);
+            while (_order.Count > Kept)
+            {
+                _redirects.TryRemove(_order.Dequeue(), out _);
+            }
+        }
+
+        // Upstream's headers and credentialScope settings, for one context.
+        private sealed record Scope(IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins);
+
+        private sealed record Edits(
+            IReadOnlyDictionary<string, string> Drop,
+            IReadOnlyDictionary<string, string> Add,
+            IReadOnlyDictionary<string, string> Beneath,
+            Scope? Scope
+        );
     }
 }
