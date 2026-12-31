@@ -446,16 +446,14 @@ internal sealed class HostRun : IDisposable
         var fallback = HostTestFilters.DefaultTarget(config);
         var pairs = discovered
             .Where(test =>
-                test.SkipReason is null
-                && !test.Fixme
-                && test.OffTarget is null
-                && !excluded.ContainsKey(test.Key)
-                && !excluded.ContainsKey(HostTestFilters.LeftOutKey(test.Key, (test.Target ?? fallback).Name))
+                test.SkipReason is null && !test.Fixme && test.OffTarget is null && !excluded.ContainsKey(test.Key)
             )
-            .SelectMany(test =>
+            .Select(test => (Test: test, Target: RunningTarget(test, config, fallback, excluded)))
+            .Where(entry => entry.Target is not null)
+            .SelectMany(entry =>
                 Enumerable.Repeat(
-                    ((test.Target ?? fallback).Trace.Mode, (test.Target ?? fallback).Video.Mode, test.Retries),
-                    test.Saves is null ? Math.Max(1, test.Repeat) : 1
+                    (entry.Target!.Trace.Mode, entry.Target.Video.Mode, entry.Test.Retries),
+                    entry.Test.Saves is null ? Math.Max(1, entry.Test.Repeat) : 1
                 )
             )
             .ToList();
@@ -581,6 +579,29 @@ internal sealed class HostRun : IDisposable
         {
             E2E.OutputCapture.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
         }
+    }
+
+    // The target the test is counted on; null when the filters left it out there. A test no fixture placed for sure may run on any target its
+    // [Targets] allow, so it is counted on the first of those it is not left out on, the planned one first.
+    private static TargetConfig? RunningTarget(
+        DiscoveredTest test,
+        E2EConfig config,
+        TargetConfig fallback,
+        IReadOnlyDictionary<string, string> excluded
+    )
+    {
+        var planned = test.Target ?? fallback;
+        IEnumerable<TargetConfig> targets =
+            test.Target is not null && !test.Estimated
+                ? [planned]
+                :
+                [
+                    planned,
+                    .. config.Targets.Where(each =>
+                        test.Scope?.Targets is not { } names || names.Contains(each.Name, StringComparer.Ordinal)
+                    ),
+                ];
+        return targets.FirstOrDefault(each => !excluded.ContainsKey(HostTestFilters.LeftOutKey(test.Key, each.Name)));
     }
 
     private static bool HasFailedErrors()

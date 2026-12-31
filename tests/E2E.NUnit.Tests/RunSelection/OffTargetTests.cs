@@ -298,6 +298,39 @@ public sealed class OffTargetTests
     }
 
     [Test]
+    public async Task Leaves_an_unplaced_test_out_on_the_target_it_passed_on_and_runs_it_on_the_other()
+    {
+        var fixture = typeof(UnplacedLeftOutFixture);
+        var title = nameof(UnplacedLeftOutFixture.Only_on_web);
+        // The previous run: the test passes on web and fails on other, even though the test is unplaced.
+        _ = NestedRun.RunAll(title);
+
+        var config = OffTargetResults.ReadingFrom(fixture);
+        var discovered = await Placed(fixture);
+        var selection = await HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            discovered,
+            _ => { },
+            CancellationToken.None,
+            lastFailed: true
+        );
+
+        // The unplaced test runs on other, so its web pair is left out on its own: a skipped result for that pair.
+        var key = discovered.Single(test => test.Title == title).Key;
+        Assert.That(selection.Excluded.Count, Is.EqualTo(1));
+        Assert.That(selection.Excluded.TryGetValue(HostTestFilters.LeftOutKey(key, "web"), out var reason), Is.True);
+        Assert.That(reason, Is.EqualTo("did not fail in the last run"));
+        Assert.That(selection.Results, Has.Count.EqualTo(1));
+        var result = selection.Results[0];
+        Assert.That(result.TargetId, Is.EqualTo("web"));
+        Assert.That(result.Status, Is.EqualTo(ResultStatus.Skipped));
+        Assert.That(result.Skip!.Reason, Is.EqualTo("did not fail in the last run"));
+        Assert.That(result.Selected, Is.False);
+    }
+
+    [Test]
     public void Reports_a_fixme_test_on_its_fixtures_target()
     {
         var verdict = NestedRun.Run(nameof(SecondTargetFixture.Fixme_here));
@@ -396,6 +429,14 @@ public sealed class OffTargetTests
     public async Task Leaves_a_test_unplaced_when_an_instance_cannot_be_built()
     {
         var discovered = await Placed(typeof(HalfReadableTargetFixture));
+
+        Assert.That(discovered.Select(test => test.Target?.Name), Is.EqualTo(new string?[] { null }));
+    }
+
+    [Test]
+    public async Task Leaves_an_unplaced_test_when_one_of_its_instances_cannot_be_built()
+    {
+        var discovered = await Placed(typeof(UnplacedLeftOutFixture));
 
         Assert.That(discovered.Select(test => test.Target?.Name), Is.EqualTo(new string?[] { null }));
     }

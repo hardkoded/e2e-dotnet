@@ -775,8 +775,8 @@ directories; each target a test is left out on (a filter, `--last-failed`,
 `[Fixme]`) keeps its own skipped row, with no attempts or artifacts, and only
 that target's instance skips, except a pair whose test is a setup test, which
 has no skipped row. A test that `--last-failed` passed on `web` and failed on
-`other` runs on `other` alone. A class whose target the plan cannot
-read (below) is skipped only when the test is left out on every target.
+`other` runs on `other` alone. The same holds for a class whose target
+the plan cannot read (below): each instance is judged on the target it runs on.
 
 An xUnit class, collection, or assembly fixture is not built a second time, and
 a TUnit data source's objects are not passed again: the constructor gets null
