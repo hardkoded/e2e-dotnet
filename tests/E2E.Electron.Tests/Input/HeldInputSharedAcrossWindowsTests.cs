@@ -2,8 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Electron.Cdp;
 using E2E.Electron.Tests.Support;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.Input;
 
@@ -251,7 +251,7 @@ public sealed class HeldInputSharedAcrossWindowsTests
     public async Task Forgets_a_held_key_that_a_native_press_released_sending_nothing()
     {
         var target = new InputRecorder();
-        var keyboard = new E2E.Electron.Cdp.Keyboard(target, new HeldInput());
+        var keyboard = new E2E.Engine.Cdp.Keyboard(target, new HeldInput());
         await keyboard.DownAsync("a");
         keyboard.Forget("a");
         Assert.Single(target.Events);

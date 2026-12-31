@@ -5,11 +5,11 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using E2E.Electron.Cdp;
-using E2E.Electron.InPage;
 using E2E.Engine;
+using E2E.Engine.Cdp;
+using E2E.Engine.InPage;
 using E2E.Internal;
-using PageFilePayload = E2E.Electron.InPage.FilePayload;
+using PageFilePayload = E2E.Engine.InPage.FilePayload;
 
 namespace E2E.Electron;
 
@@ -701,7 +701,7 @@ internal static class Actions
         // A date, time, color, or range input takes no typed text: its value is set, as a browser's own picker does.
         var set = await budget
             .SendAsync(() =>
-                devtools.CallOnAsync<InPage.Readiness?>(window.Page, backendNodeId, NodeOps.SetValue, value)
+                devtools.CallOnAsync<E2E.Engine.InPage.Readiness?>(window.Page, backendNodeId, NodeOps.SetValue, value)
             )
             .ConfigureAwait(false);
         if (set is not null)
@@ -1143,7 +1143,7 @@ internal static class Actions
         await Actionability.WaitReadyAsync(step, NodeOps.CheckSelect, option).ConfigureAwait(false);
         var outcome = await step
             .Budget.SendAsync(() =>
-                step.DevTools.CallOnAsync<InPage.Readiness>(
+                step.DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
                     step.Window.Page,
                     step.BackendNodeId,
                     NodeOps.SelectOption,
@@ -1283,7 +1283,12 @@ internal static class Actions
 
         await Actionability.WaitReadyAsync(step, NodeOps.CheckFileInput).ConfigureAwait(false);
         var takes = await step
-            .DevTools.CallOnAsync<InPage.Readiness>(step.Window.Page, step.BackendNodeId, NodeOps.TakesFiles, count)
+            .DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
+                step.Window.Page,
+                step.BackendNodeId,
+                NodeOps.TakesFiles,
+                count
+            )
             .ConfigureAwait(false);
         if (!takes!.Ok)
         {
@@ -2402,7 +2407,12 @@ internal static class Actions
                     Evaluate = async () =>
                     {
                         var state = await devtools
-                            .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, false)
+                            .CallOnAsync<E2E.Engine.InPage.Readiness>(
+                                window.Page,
+                                backendNodeId,
+                                NodeOps.CheckEnabled,
+                                false
+                            )
                             .ConfigureAwait(false);
                         if (!state!.Ok)
                         {
@@ -2462,7 +2472,7 @@ internal static class Actions
                         }
 
                         var hit = await devtools
-                            .CallOnAsync<InPage.Readiness>(
+                            .CallOnAsync<E2E.Engine.InPage.Readiness>(
                                 window.Page,
                                 backendNodeId,
                                 NodeOps.HitTest,
@@ -2519,7 +2529,7 @@ internal static class Actions
 
                         return (
                             await devtools
-                                .CallOnAsync<InPage.Readiness>(
+                                .CallOnAsync<E2E.Engine.InPage.Readiness>(
                                     window.Page,
                                     backendNodeId,
                                     NodeOps.HitTest,
@@ -2610,7 +2620,7 @@ internal static class Actions
                         }
 
                         var dropped = await devtools
-                            .CallOnAsync<InPage.Readiness>(window.Page, target, NodeOps.HitTest, to.X, to.Y)
+                            .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, target, NodeOps.HitTest, to.X, to.Y)
                             .ConfigureAwait(false);
                         if (!dropped!.Ok)
                         {
@@ -2619,7 +2629,13 @@ internal static class Actions
                         }
 
                         var still = await devtools
-                            .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.HitTest, from.X, from.Y)
+                            .CallOnAsync<E2E.Engine.InPage.Readiness>(
+                                window.Page,
+                                backendNodeId,
+                                NodeOps.HitTest,
+                                from.X,
+                                from.Y
+                            )
                             .ConfigureAwait(false);
                         if (!still!.Ok)
                         {
@@ -2629,7 +2645,12 @@ internal static class Actions
                         }
 
                         var enabled = await devtools
-                            .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, true)
+                            .CallOnAsync<E2E.Engine.InPage.Readiness>(
+                                window.Page,
+                                backendNodeId,
+                                NodeOps.CheckEnabled,
+                                true
+                            )
                             .ConfigureAwait(false);
                         if (!enabled!.Ok)
                         {

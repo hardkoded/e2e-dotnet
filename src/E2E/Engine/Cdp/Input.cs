@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-namespace E2E.Electron.Cdp;
+namespace E2E.Engine.Cdp;
 
 /// <summary>One of the modifier keys. Upstream's <c>Modifier</c>.</summary>
 public enum Modifier

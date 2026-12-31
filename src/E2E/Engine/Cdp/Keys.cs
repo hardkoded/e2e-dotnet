@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-namespace E2E.Electron.Cdp;
+namespace E2E.Engine.Cdp;
 
 /// <summary>One key as a key event describes it. Upstream's <c>KeyDescription</c>.</summary>
 public sealed record KeyDescription(

@@ -6,9 +6,9 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
-using E2E.Electron.InPage;
 using E2E.Engine;
+using E2E.Engine.Cdp;
+using E2E.Engine.InPage;
 using E2E.Internal;
 using AppWindows = E2E.Electron.Windows;
 using ElectronActions = E2E.Electron.Actions;
@@ -77,7 +77,7 @@ internal sealed class TouchWindow
     private readonly Dictionary<JsonObject, double> _times = new(ReferenceEqualityComparer.Instance);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly TouchTransport _transport;
-    private readonly E2E.Electron.Cdp.Connection _connection;
+    private readonly E2E.Engine.Cdp.Connection _connection;
     private readonly AppWindows _windows = new();
     private int _openChecks;
     private bool _hung;
@@ -86,7 +86,7 @@ internal sealed class TouchWindow
     {
         Options = options ?? new TouchWindowOptions();
         _transport = new TouchTransport(this);
-        _connection = new E2E.Electron.Cdp.Connection(_transport);
+        _connection = new E2E.Engine.Cdp.Connection(_transport);
         Page = new PageTarget("1", _connection.Session("S1"), "about:blank");
         Window = _windows.Add(Page) ?? new AppWindow(Page, 1);
         Page.EvaluateHook = EvaluateAsync;
@@ -444,8 +444,8 @@ internal sealed class TouchTransport : ITransport
 /// </summary>
 internal class TouchNodeOps : DevTools
 {
-    public Func<double, double, global::E2E.Electron.InPage.Readiness> Hit { get; init; } =
-        (_, _) => new global::E2E.Electron.InPage.Readiness { Ok = true };
+    public Func<double, double, global::E2E.Engine.InPage.Readiness> Hit { get; init; } =
+        (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true };
 
     public Func<Box?> Shown { get; init; } = () => null;
 

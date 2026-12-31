@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Internal;
 
-namespace E2E.Electron.Cdp;
+namespace E2E.Engine.Cdp;
 
 /// <summary>
 /// A protocol command's failure: the method that failed and the protocol's own error code. Port of upstream's <c>ProtocolError</c>

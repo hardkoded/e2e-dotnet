@@ -2,8 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Electron.Cdp;
 using E2E.Engine;
+using E2E.Engine.Cdp;
 using E2E.Internal;
 
 namespace E2E.Electron;

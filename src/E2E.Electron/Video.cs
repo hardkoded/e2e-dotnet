@@ -6,7 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using E2E.Engine;
-using CdpSession = E2E.Electron.Cdp.Session;
+using CdpSession = E2E.Engine.Cdp.Session;
 
 namespace E2E.Electron;
 

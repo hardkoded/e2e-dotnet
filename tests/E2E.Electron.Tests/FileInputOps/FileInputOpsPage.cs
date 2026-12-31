@@ -4,8 +4,8 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Electron.InPage;
 using E2E.Electron.Tests.Support;
+using E2E.Engine.InPage;
 
 namespace E2E.Electron.Tests.FileInputOps;
 
