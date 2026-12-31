@@ -211,28 +211,40 @@ public sealed class WebBrowserProviderTests
         };
         var attemptPrepared = await PreparedRemoteAsync(perAttempt);
         var attemptWorker = await StartAsync(attemptPrepared.Engine, attemptPrepared.Result.Workers![0]);
-        var handle = await OpenedAsync(attemptWorker);
-        var error = await Assert.ThrowsAsync<EngineException>(() => SessionOf(handle).ClearStateAsync(None));
-        Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
-        Assert.Equal(
-            "context.storage.clear() is unavailable with browser provider \"toy-cloud\" with scope \"attempt\": it replaces the browser context, and the context rides one persistent context; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test",
-            error.Message
-        );
-        await SessionOf(handle).RestartAsync(None);
-        await CloseAsync(handle);
-        await DisposeAsync(attemptWorker);
-        await attemptPrepared.DisposeAsync();
+        try
+        {
+            var handle = await OpenedAsync(attemptWorker);
+            var error = await Assert.ThrowsAsync<EngineException>(() => SessionOf(handle).ClearStateAsync(None));
+            Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
+            Assert.Equal(
+                "context.storage.clear() is unavailable with browser provider \"toy-cloud\" with scope \"attempt\": it replaces the browser context, and the context rides one persistent context; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test",
+                error.Message
+            );
+            await SessionOf(handle).RestartAsync(None);
+            await CloseAsync(handle);
+        }
+        finally
+        {
+            await DisposeAsync(attemptWorker, attemptPrepared);
+        }
+
         Assert.Equal(["lease-1"], perAttempt.ReleasedIds);
 
         // Worker scope replaces the context, and releases what it leased for.
         var perWorker = new ToyCloud { OnAcquire = (request, token) => Task.FromResult(Lease(remote)) };
         var prepared = await PreparedRemoteAsync(perWorker);
         var worker = await StartedAsync(prepared);
-        var second = await OpenedAsync(worker);
-        await SessionOf(second).ClearStateAsync(None);
-        await CloseAsync(second);
-        await DisposeAsync(worker);
-        await prepared.DisposeAsync();
+        try
+        {
+            var second = await OpenedAsync(worker);
+            await SessionOf(second).ClearStateAsync(None);
+            await CloseAsync(second);
+        }
+        finally
+        {
+            await DisposeAsync(worker, prepared);
+        }
+
         Assert.Equal(["lease-1"], perWorker.ReleasedIds);
     }
 

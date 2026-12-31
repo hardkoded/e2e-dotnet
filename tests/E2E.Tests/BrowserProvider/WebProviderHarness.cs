@@ -123,4 +123,17 @@ internal static class WebProviderHarness
     public static Task CloseAsync(EngineSessionHandle handle) => handle.Dispose!(new EngineDisposeOptions());
 
     public static Task DisposeAsync(EngineWorker worker) => worker.Dispose(new EngineDisposeOptions());
+
+    /// <summary>Disposes the worker, then releases what prepare leased, whether or not the worker's dispose failed.</summary>
+    public static async Task DisposeAsync(EngineWorker worker, Prepared preparation)
+    {
+        try
+        {
+            await DisposeAsync(worker);
+        }
+        finally
+        {
+            await preparation.DisposeAsync();
+        }
+    }
 }

@@ -14,9 +14,8 @@ namespace E2E.Tests.BrowserProvider;
 /// <c>Open</c> and dispose hooks. One difference from upstream is in the port's engine: it replaces a browser that drops while a handle
 /// rides it, not one that drops between handles. And its start runs on promises that already settled, so the lines two concurrent leases
 /// log arrive in the order the code runs them, where upstream's interleave.
-/// Not ported: "leases a replacement once when a restarted worker cannot reach the browser prepare leased", "finishes releasing the
-/// replacement before a worker start cancelled during %s returns" (the port's worker connects at its first open, not at its start) and
-/// "releases the replacement on dispose even when closing a handle failed".
+/// Not ported (#5028): "leases a replacement once when a restarted worker cannot reach the browser prepare leased", "finishes releasing the
+/// replacement before a worker start cancelled during %s returns" (the port's worker connects at its first open, not at its start).
 /// </summary>
 public sealed class WorkerScopeTests
 {
@@ -621,6 +620,26 @@ public sealed class WorkerScopeTests
         await DisposeAsync(worker);
         await preparation.DisposeAsync();
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
+    }
+
+    /// <summary>Partial: the port replaces a browser that drops while a handle rides it, not one that drops between handles as upstream does.</summary>
+    [Fact]
+    public async Task Releases_the_replacement_on_dispose_even_when_closing_a_handle_failed_PARTIAL_the_drop_is_seen_when_the_handle_closes_not_at_the_next_open()
+    {
+        var cloud = new ToyCloud();
+        var dialer = new Dialer();
+        var worker = await StartedAsync(await PreparedAsync(cloud, 1, dialer));
+        var first = await OpenedAsync(worker);
+        dialer.Browsers[0].Drop();
+        await CloseAsync(first);
+        await OpenedAsync(worker);
+        Assert.Equal(2, cloud.Acquired.Count);
+        dialer.Browsers[1].ContextCloseFailure = new InvalidOperationException("video flush failed");
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => DisposeAsync(worker));
+
+        Assert.Contains("video flush failed", error.Message, StringComparison.Ordinal);
+        Assert.Equal(["lease-1"], cloud.ReleasedIds);
     }
 
     /// <summary>Partial: the port replaces a browser that drops while a handle rides it, not one that drops between handles as upstream does.</summary>

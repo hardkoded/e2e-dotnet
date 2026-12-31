@@ -95,8 +95,14 @@ public sealed class PlaywrightProtocolTests
         }
         finally
         {
-            await DisposeAsync(worker);
-            await prepared.Dispose!(new EngineDisposeOptions());
+            try
+            {
+                await DisposeAsync(worker);
+            }
+            finally
+            {
+                await prepared.Dispose!(new EngineDisposeOptions());
+            }
         }
 
         // The lease goes back, and the grid itself is the provider's to end, not the engine's.

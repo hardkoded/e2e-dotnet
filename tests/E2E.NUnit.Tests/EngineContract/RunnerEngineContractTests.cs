@@ -36,6 +36,11 @@ public sealed class RunnerEngineContractTests
             results[nameof(InitFactsFixture.Taps_a_node)].Message
         );
         var info = InitFactsFixture.Starts.Single();
+        Assert.That(info.App?.Site, Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).Host));
+        Assert.That(
+            info.App?.Origin,
+            Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).GetLeftPart(UriPartial.Authority))
+        );
         Assert.That(info.Headed, Is.False);
         // Upstream hands no resource without a provider; the port's carries the run and target, and no lease.
         Assert.That(info.Worker?.Lease, Is.Null);

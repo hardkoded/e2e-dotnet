@@ -421,6 +421,9 @@ internal sealed class FakeBrowser
 
     public IBrowser Browser { get; }
 
+    /// <summary>What closing a context of an <see cref="Ordinary"/> browser fails with, as a close that could not flush its video does.</summary>
+    public Exception? ContextCloseFailure { get; set; }
+
     /// <summary>A browser that gives each attempt a context of its own.</summary>
     public static FakeBrowser Ordinary()
     {
@@ -432,7 +435,8 @@ internal sealed class FakeBrowser
         contextFake.Members["NewPageAsync"] = _ => Task.FromResult(page);
         contextFake.Members["AddInitScriptAsync"] = _ => Task.FromResult(FakeRemote.Registration);
         contextFake.Members["add_Page"] = _ => null;
-        contextFake.Members["CloseAsync"] = _ => Task.CompletedTask;
+        contextFake.Members["CloseAsync"] = _ =>
+            fake.ContextCloseFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
         browserFake.Members["NewContextAsync"] = _ => Task.FromResult(context);
         browserFake.Members["get_IsConnected"] = _ => fake._connected;
         browserFake.Members["CloseAsync"] = _ =>

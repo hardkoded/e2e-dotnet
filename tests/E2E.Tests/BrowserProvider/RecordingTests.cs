@@ -26,13 +26,25 @@ public sealed class RecordingTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        // Every disposal is attempted; the first failure is thrown once the browser is gone.
+        Exception? failure = null;
         foreach (var (preparation, worker) in _workers)
         {
-            await WebProviderHarness.DisposeAsync(worker);
-            await preparation.DisposeAsync();
+            try
+            {
+                await WebProviderHarness.DisposeAsync(worker, preparation);
+            }
+            catch (Exception cause)
+            {
+                failure ??= cause;
+            }
         }
 
         await _remote.DisposeAsync();
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
     }
 
     [Fact]
