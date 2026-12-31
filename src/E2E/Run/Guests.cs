@@ -806,8 +806,8 @@ internal sealed class AttemptGuestSessions
             mirror
         );
 
-    // Takes a file the app downloaded in a session. Copied for the reason a screenshot is, then registered on the attempt's sink, which scans a text
-    // download against the test's secret ledger, and attached to the mirrored step it came in.
+    // Takes a file the app downloaded in a session. Copied for the reason a screenshot is, then registered on the attempt's sink under the label the
+    // session's scan of it earned, and attached to the mirrored step it came in.
     private Task HoldDownloadAsync(string actor, string key, GuestMirror mirror, SessionDownload capture) =>
         HoldFileAsync(
             new Held(
@@ -818,7 +818,8 @@ internal sealed class AttemptGuestSessions
                 capture.RelativePath,
                 capture.StepId,
                 null,
-                false
+                false,
+                capture.Redaction
             ),
             actor,
             key,
@@ -951,6 +952,7 @@ internal sealed class AttemptGuestSessions
                     Actor = actor,
                     StepId = step?.Id,
                     StartedAt = held.StartedAt,
+                    Redaction = held.Redaction,
                 }
             );
             step?.AttachArtifact(id);
@@ -1008,7 +1010,8 @@ internal sealed class AttemptGuestSessions
         string RelativePath,
         string? StepId,
         DateTimeOffset? StartedAt,
-        bool Queued
+        bool Queued,
+        E2E.Reports.ArtifactRedaction? Redaction = null
     );
 
     // A video a session handed over: the attempt's own copy of a file, or a hosted link.

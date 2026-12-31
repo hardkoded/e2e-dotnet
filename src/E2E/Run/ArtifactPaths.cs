@@ -31,7 +31,7 @@ internal static partial class ArtifactPaths
     /// <summary>Characters of the test file's name a result's segment keeps.</summary>
     private const int MaxFileSlugChars = 40;
 
-    /// <summary>Cap on the extra scan enabled by provider keys alone. Upstream's <c>MAX_PROVIDER_KEY_DOWNLOAD_BYTES</c>.</summary>
+    /// <summary>The largest text download scanned for secrets. Upstream's <c>MAX_REDACTED_DOWNLOAD_BYTES</c>.</summary>
     private const int MaxRedactedDownloadBytes = 16 * 1024 * 1024;
 
     /// <summary>Characters of the title's first words a result's segment keeps.</summary>
@@ -841,7 +841,7 @@ internal sealed class AttemptArtifacts
 
             if (kind == ArtifactKind.Download)
             {
-                options.OnDownload?.Invoke(new SessionDownload(absolute, canonical, stepId));
+                options.OnDownload?.Invoke(new SessionDownload(absolute, canonical, stepId, registration?.Redaction));
             }
 
             owner.Track(

@@ -69,7 +69,7 @@ public sealed class TestFilterContext
     /// <summary>Prints one progress line as a run notice.</summary>
     public required Action<string> Log { get; init; }
 
-    /// <summary>Replaces every fixed-value secret and credential password in the text, and any run of 8 or more consecutive characters of one.</summary>
+    /// <summary>Replaces every fixed-value secret and credential password in the text.</summary>
     public required Func<string, string> Redact { get; init; }
 }
 

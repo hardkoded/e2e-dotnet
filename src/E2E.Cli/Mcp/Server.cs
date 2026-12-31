@@ -49,7 +49,7 @@ internal sealed class ServeOptions
     /// <summary>Diagnostics for the operator, normally stderr.</summary>
     public required Action<string> Log { get; init; }
 
-    /// <summary>What user code in this process prints: held while a config loads, and its unfinished lines released once no tool call is in flight.</summary>
+    /// <summary>What user code in this process prints: its unfinished lines are released once no tool call is in flight.</summary>
     public SessionOutput? Output { get; init; }
 
     /// <summary>Every secret value the process knows; the one <see cref="Output"/> redacts with.</summary>

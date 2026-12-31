@@ -64,7 +64,7 @@ The keys your model provider or coding agent signs in with are redacted from the
 | Length | A value shorter than 20 characters, such as the placeholder `ollama` for a local model server, is left alone. Name a shorter real key under `secrets`. |
 | When they're read | At the start of the run, after the config loads, and when a session opens. Pass a key a test loads later to `ProviderKeys.RegisterProviderKey`. |
 | Errors | When a step throws `MODEL_PROVIDER_FAILED`, `CONTEXT_OVERFLOW`, or `MODEL_OUTPUT_INVALID`, the caught error has redacted text and omits the provider SDK's raw cause. Match by `Code`. |
-| A key that is also a secret | A secret of the run that holds the key names it, and its fragments are redacted in downloads. |
+| A key that is also a secret | Shows under your secret's name. |
 
 ## Mobile session storage
 
@@ -85,7 +85,7 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | `e2e mcp` | Uses stdio and the same action authorization as a test run. A secret value never leaves the server: every output shows it as its marker. |
 | `e2e session` | Talks to a detached daemon over a user-private Unix socket or Windows named pipe, authenticated with a 256-bit bearer token, and uses the same action authorization and redaction as `e2e mcp`. |
 | `e2e explore` | Offers every configured credential to every step. The explorer sees account names and usernames. Passwords stay handles and are filled by secret. |
-| `e2e explore --changed-since` | Sends the commit messages, the changed files' names, and the committed patches since the base to the model, cut to fit its context. A file no commit changed, such as one CI wrote, and a committed file's later local edits go by name only, never read. Secret values the config gives as strings, and runs of 8 or more of their characters, are redacted. A secret provider's value, and a secret committed to the repository that the config doesn't name, reach the model. |
+| `e2e explore --changed-since` | Sends the commit messages, the changed files' names, and the committed patches since the base to the model, cut to fit its context. A file no commit changed, such as one CI wrote, and a committed file's later local edits go by name only, never read. Secret values the config gives as strings are redacted. A secret provider's value, and a secret committed to the repository that the config doesn't name, reach the model. |
 
 ### Session daemon
 

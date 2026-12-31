@@ -63,7 +63,7 @@ internal sealed class SessionProcessGuard : IDisposable
     }
 
     // .NET would print an uncaught error straight to stderr past redaction and exit with apps still running. Log it redacted,
-    // held like user output while a config loads, and shut down cleanly.
+    // and shut down cleanly.
     private void OnUncaught(object? cause)
     {
         _crashed = true;
