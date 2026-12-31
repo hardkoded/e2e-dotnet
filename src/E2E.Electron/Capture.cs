@@ -5,8 +5,8 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using E2E.Electron.InPage;
 using E2E.Engine;
+using E2E.Engine.InPage;
 
 namespace E2E.Electron;
 

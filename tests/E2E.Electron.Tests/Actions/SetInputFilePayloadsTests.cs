@@ -39,7 +39,7 @@ public sealed class SetInputFilePayloadsTests
                     _ => "{}",
                 }
         );
-        var page = new PageTarget("target", new Cdp.Connection(transport).Root, "file:///app/index.html");
+        var page = new PageTarget("target", new E2E.Engine.Cdp.Connection(transport).Root, "file:///app/index.html");
         var window = new AppWindow(page, 1);
         var budget = new ElectronBudget(
             new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromSeconds(1) },

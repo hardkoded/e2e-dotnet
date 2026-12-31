@@ -4,9 +4,9 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Electron.InPage;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
+using E2E.Engine.InPage;
 using ElectronActions = E2E.Electron.Actions;
 using ElectronBudget = E2E.Electron.Budget;
 using WindowRegistry = E2E.Electron.Windows;

@@ -14,7 +14,7 @@ public sealed class TheScriptsTheReaderDependsOnTests
     public void Holds_each_new_window_before_its_first_document_runs_a_script()
     {
         var transport = new FakeTransport();
-        var connection = new E2E.Electron.Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
         _ = DevTools.HoldNewWindowsAsync(connection.Root, null);
         var sent = Assert.Single(transport.Sent);
         Assert.True(
@@ -31,7 +31,7 @@ public sealed class TheScriptsTheReaderDependsOnTests
     public void Are_registered_before_the_held_window_is_let_go_with_no_answer_waited_for_in_between()
     {
         var transport = new FakeTransport();
-        var connection = new E2E.Electron.Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
         DevTools.StartWithReaderScripts(connection.Session("S1"));
         // No command was answered, and the release is out already: a held window answers nothing until it runs.
         var sources = E2E.Engine.DocumentScripts.ReaderInitScripts;

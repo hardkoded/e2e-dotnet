@@ -4,7 +4,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace E2E.Electron.InPage;
+namespace E2E.Engine.InPage;
 
 /// <summary>A box in viewport CSS pixels, as <c>inView</c> answers it. Upstream's <c>Rect</c> in <c>in-page/in-view.ts</c>.</summary>
 internal sealed record InViewRect

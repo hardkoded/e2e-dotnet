@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.Support;
 
@@ -178,7 +178,7 @@ internal sealed class ControlledPage
 
         Page = new PageTarget(
             id,
-            new Cdp.Connection(Transport).Session("S1"),
+            new E2E.Engine.Cdp.Connection(Transport).Session("S1"),
             $"file:///{id}.html",
             opener?.Page,
             held
@@ -191,7 +191,7 @@ internal sealed class ControlledPage
 
     public List<JsonObject> Events => Transport.Events;
 
-    public E2E.Electron.Cdp.Keyboard Keyboard => Page.Keyboard;
+    public E2E.Engine.Cdp.Keyboard Keyboard => Page.Keyboard;
 
     public Mouse Mouse => Page.Mouse;
 
