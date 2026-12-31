@@ -132,67 +132,57 @@ public sealed class SessionContractBreaksFixture : SessionFixtureBase
     public Task Restores_a_session_nobody_saved() => Task.CompletedTask;
 }
 
-/// <summary>The test of upstream's "hands init the harness-resolved facts" <c>it</c>: its engine keeps what its <c>Init</c> is given.</summary>
+/// <summary>The test of upstream's "hands start the harness-resolved facts" <c>it</c>: its engine keeps what its <c>Start</c> and <c>Open</c> are given.</summary>
 [Explicit("Run by RunnerEngineContractTests")]
 public sealed class InitFactsFixture : SessionFixtureBase
 {
-    public static List<EngineInitInfo> Inits { get; } = [];
+    public static List<EngineStartOptions<WebResource>> Starts { get; } = [];
 
-    /// <summary>What each attempt's context carried when the engine started it: its id, artifacts directory, and whether its signal was already cancelled.</summary>
-    public static List<(string AttemptId, string ArtifactsDir, bool Cancelled)> Attempts { get; } = [];
+    public static List<EngineOpenOptions> Opens { get; } = [];
 
     /// <summary>
     /// The <see cref="AppContext"/> key a driver that runs this fixture through <c>e2e mcp</c>'s host sets to a <see cref="List{T}"/> of
-    /// <see cref="EngineInitInfo"/>: the assembly loads again in a load context of its own on every open, so the copy that runs reaches the driver
-    /// through <see cref="AppContext"/> data, as upstream's fixtures reach it through <c>globalThis</c>.
+    /// <see cref="EngineStartOptions{TWorkerData}"/>: the assembly loads again in a load context of its own on every open, so the copy that runs
+    /// reaches the driver through <see cref="AppContext"/> data, as upstream's fixtures reach it through <c>globalThis</c>.
     /// </summary>
-    internal const string InitsKey = "e2e.init-facts.inits";
+    internal const string StartsKey = "e2e.init-facts.starts";
 
-    protected override IEngineDefinition? CreateEngineDefinition() => null;
-
-    protected override IEngine CreateEngine() =>
-        throw new InvalidOperationException("this fixture hands the runner an engine handle");
-
-    protected override EngineHandle? CreateEngineHandle()
+    protected override IEngineDefinition? CreateEngineDefinition()
     {
-        var engine = new WebEngineAdapter(new WebEngineOptions());
-        return EngineHandleAdapter.ToHandle(
-            engine,
-            context =>
+        var inner = WebEngine.Create();
+        return inner with
+        {
+            Start = async options =>
             {
-                lock (Attempts)
+                lock (Starts)
                 {
-                    Attempts.Add((context.AttemptId, context.ArtifactsDir, context.Signal.IsCancellationRequested));
+                    Starts.Add(options);
                 }
 
-                return engine.StartAsync(
-                    new EngineStartOptions { BaseUrl = E2E.Playground.Testbed.Url, TargetName = "fake" },
-                    context.Signal
-                );
-            },
-            spec =>
-                spec with
+                // A driver in another load context (e2e mcp's host) reads what its copy of this fixture was handed here.
+                if (AppContext.GetData(StartsKey) is List<EngineStartOptions<WebResource>> shared)
                 {
-                    Init = info =>
+                    lock (shared)
                     {
-                        lock (Inits)
-                        {
-                            Inits.Add(info);
-                        }
-
-                        // A driver in another load context (e2e mcp's host) reads what its copy of this fixture was handed here.
-                        if (AppContext.GetData(InitsKey) is List<EngineInitInfo> shared)
-                        {
-                            lock (shared)
-                            {
-                                shared.Add(info);
-                            }
-                        }
-
-                        return Task.CompletedTask;
-                    },
+                        shared.Add(options);
+                    }
                 }
-        );
+
+                var worker = await inner.Start!(options);
+                return worker with
+                {
+                    Open = open =>
+                    {
+                        lock (Opens)
+                        {
+                            Opens.Add(open);
+                        }
+
+                        return worker.Open(open);
+                    },
+                };
+            },
+        };
     }
 
     [Test]

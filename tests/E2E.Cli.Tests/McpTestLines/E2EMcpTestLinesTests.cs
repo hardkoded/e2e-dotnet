@@ -303,9 +303,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
         var replay = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = WebEngine.Create(new WebEngineOptions { Headless = true }).AsDefinition(),
                 TestTitle = "test lines frame replay",
                 CacheEnabled = false,
                 CacheMode = CacheMode.Off,
@@ -339,9 +337,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
         var direct = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
-                ),
+                Definition = WebEngine.Create(new WebEngineOptions { Headless = true }).AsDefinition(),
                 TestTitle = "test lines point tap",
                 CacheEnabled = false,
                 CacheMode = CacheMode.Off,

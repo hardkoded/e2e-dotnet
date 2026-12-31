@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.BrowserProvider;
 
@@ -10,7 +11,8 @@ namespace E2E.Tests.BrowserProvider;
 /// Ports the <c>it</c>s of <c>browser-provider.test.ts</c> that sit outside any <c>describe</c> (the CDP credentials), beside .NET-only tests that no upstream <c>it</c> covers.
 /// .NET-only: no upstream <c>it</c> covers the others. An engine started without a runner leases for the one attempt it starts (upstream
 /// runs that through <c>standalone.ts</c>, which has no unit test of its own), and <c>LeasedBrowsers.Downloads</c> is read by
-/// the browser fixture's <c>waitForDownload</c> upstream, which the port does not have.
+/// the browser fixture's <c>waitForDownload</c> upstream, which the port does not have. The attempts an engine leases for without a
+/// runner stay on <c>WebEngineAdapter.StartAsync</c>: the v2 engine refuses a start with no prepared worker, so they go with that code (#4828).
 /// </summary>
 public sealed class BrowserProviderTests
 {
@@ -86,49 +88,95 @@ public sealed class BrowserProviderTests
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud, [WebInitScript.FromPath("setup.js")]);
-        worker.Init(Runner.InitInfo(0, env));
-        var without = Directory.CreateTempSubdirectory("e2e-provider-root-").FullName;
-        var with = Directory.CreateTempSubdirectory("e2e-provider-root-").FullName;
+        var engine = EngineOf(
+            new WebEngineOptions
+            {
+                Browser = cloud,
+                Viewport = new WebViewport(320, 200),
+                InitScripts = [WebInitScript.FromPath("setup.js")],
+            },
+            dialer
+        );
+        var root = Directory.CreateTempSubdirectory("e2e-provider-root-").FullName;
+        var script = Path.Combine(root, "setup.js");
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(with, "setup.js"), "window.ready = true;", None);
+            await File.WriteAllTextAsync(script, "window.ready = true;", None);
+            var prepared = await engine.Prepare!(PrepareOptions(1) with { ProjectRoot = root });
+            var worker = await StartAsync(engine, prepared.Workers![0], projectRoot: root);
 
-            // The script is not under the first root, so the start fails before it asks for the endpoint.
-            await Assert.ThrowsAsync<EngineException>(() =>
-                worker.StartAsync(new EngineStartOptions { AttemptId = "a1", ProjectRoot = without }, None)
-            );
+            // The script is gone, so the open fails before it asks for the endpoint.
+            File.Delete(script);
+            await Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a1"));
             Assert.Empty(dialer.Endpoints);
-            await (
-                await worker.StartAsync(new EngineStartOptions { AttemptId = "a2", ProjectRoot = with }, None)
-            ).DisposeAsync();
+            await File.WriteAllTextAsync(script, "window.ready = true;", None);
+            await RunAttemptAsync(worker, "a2");
 
-            // Still the lease prepare made: a failed start that never attached did not call it dropped.
+            // Still the lease prepare made: a failed open that never attached did not call it dropped.
             Assert.Equal(["wss://0.example"], dialer.Endpoints);
             Assert.Single(cloud.Acquired);
+            await DisposeAsync(worker);
+            await prepared.Dispose!(new EngineDisposeOptions());
         }
         finally
         {
-            Directory.Delete(without, recursive: true);
-            Directory.Delete(with, recursive: true);
+            Directory.Delete(root, recursive: true);
         }
     }
 
+    /// <summary>The environment hand-off <see cref="LeasedBrowsers"/> still reads for a host that drives prepare and init, until #4828.</summary>
     [Fact]
-    public async Task Passes_the_launch_environment_to_the_browser_provider_of_an_in_tree_web_engine()
+    public async Task Fails_init_when_the_hand_off_is_unreadable_or_the_slot_is_outside_the_leases()
     {
         var cloud = new ToyCloud();
-        var dialer = new Dialer();
-        await using var context = await Launch.LaunchAsync(
-            dialer.Engine(cloud),
-            new LaunchOptions
-            {
-                App = new LaunchApp { Url = "http://127.0.0.1:1/" },
-                Env = new Dictionary<string, string?> { ["BROWSER_TOKEN"] = "launch-token" },
-            }
+        var prepared = await new LeasedBrowsers(cloud).PrepareAsync(Runner.PrepareInfo(1), None);
+        var variable = Runner.LeasesVariableIn(prepared.Env.Keys);
+        var bare = Assert.Throws<EngineException>(() => new LeasedBrowsers(cloud).Init(Runner.InitInfo(0)));
+        Assert.Equal("ENGINE_FAILURE", bare.Code);
+        Assert.Contains(
+            "browser provider \"toy-cloud\" prepared nothing for target \"web\"",
+            bare.Message,
+            StringComparison.Ordinal
         );
-        Assert.Equal("launch-token", Assert.Single(cloud.Acquired).Env["BROWSER_TOKEN"]);
+        foreach (
+            var raw in new[]
+            {
+                "not json",
+                "[]",
+                """{"slots":1,"leases":[{"id":"x"}]}""",
+                """{"slots":-1,"leases":[]}""",
+            }
+        )
+        {
+            var unreadable = Assert.Throws<EngineException>(() =>
+                new LeasedBrowsers(cloud).Init(Runner.InitInfo(0, new Dictionary<string, string?> { [variable] = raw }))
+            );
+            Assert.Contains("prepared nothing for target \"web\"", unreadable.Message, StringComparison.Ordinal);
+        }
+
+        var outside = Assert.Throws<EngineException>(() =>
+            new LeasedBrowsers(cloud).Init(Runner.InitInfo(1, Runner.Widen(prepared.Env)))
+        );
+        Assert.Contains(
+            "worker slot 1 is outside the 1 browser(s) \"toy-cloud\" leased",
+            outside.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Rejects_leases_too_large_for_a_worker_environment_by_bytes()
+    {
+        // Multi-byte characters: the cap is on bytes, not string length.
+        var oversized = new InlineProvider("huge", request =>
+            Task.FromResult(
+                new BrowserLease { Id = $"l-{request.Slot}", CdpEndpoint = "wss://d.example/" + new string('ż', 9_000) }
+            )
+        );
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            new LeasedBrowsers(oversized).PrepareAsync(Runner.PrepareInfo(1), None)
+        );
+        Assert.Contains("the worker environment carries at most 16384", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -223,25 +271,28 @@ public sealed class BrowserProviderTests
                     new Dictionary<string, string> { ["Authorization"] = context.Env["WORKER_TOKEN"]! }
                 ),
         };
-        var (runner, env) = await Runner.PreparedAsync(cloud, 1);
+        var dialer = new Dialer();
+        var preparation = await PreparedAsync(cloud, 1, dialer);
         Assert.Empty(cloud.CdpHeadersCalls);
+        var resource = preparation.Result.Workers![0];
         Assert.DoesNotContain(
             "worker-secret",
-            System.Text.Json.JsonSerializer.Serialize(env),
+            System.Text.Json.JsonSerializer.Serialize(resource.Lease),
             StringComparison.Ordinal
         );
-        var dialer = new Dialer();
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, new Dictionary<string, string?>(env) { ["WORKER_TOKEN"] = "worker-secret" }));
-        await Runner.RunAttemptAsync(worker, "with-headers");
+
+        // What only the worker's process has: the provider reads it where it resolves the credentials.
+        var env = new Dictionary<string, string?>(resource.Env) { ["WORKER_TOKEN"] = "worker-secret" };
+        var worker = await StartAsync(preparation.Engine, resource with { Env = env });
+        await RunAttemptAsync(worker, "with-headers");
         var target = Assert.Single(dialer.Targets);
         Assert.Equal("wss://0.example", target.Endpoint);
         Assert.Equal(new Dictionary<string, string> { ["Authorization"] = "worker-secret" }, target.Headers);
         var (lease, request) = Assert.Single(cloud.CdpHeadersCalls);
         Assert.Equal("lease-0", lease.Id);
         Assert.Equal("worker-secret", request.Env["WORKER_TOKEN"]);
-        await worker.DisposeAsync();
-        await runner.FinishAsync(Runner.FinishInfo(), None);
+        await DisposeAsync(worker);
+        await preparation.DisposeAsync();
     }
 
     [Fact]
@@ -253,20 +304,23 @@ public sealed class BrowserProviderTests
             Headers = new Dictionary<string, string> { ["Authorization"] = "synthetic-token" },
         };
         var dialed = new List<CdpTarget>();
-        var worker = new WebEngineAdapter(
-            new WebEngineOptions { Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult(target) } }
-        )
-        {
-            CreatePlaywright = AttemptSession.FakeRemote.Playwright,
-            ConnectCdp = (_, connection, _, _) =>
+        var engine = WebDefinition.DefineWebEngine(
+            new WebEngineOptions { Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult(target) } },
+            options => new WebEngineAdapter(options)
             {
-                dialed.Add(connection);
-                return Task.FromResult(FakeBrowser.Ordinary().Browser);
-            },
-            RegisterCdpSelectors = (_, _, _) => Task.CompletedTask,
-            Clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
-        };
-        await Runner.RunAttemptAsync(worker, "a1");
+                CreatePlaywright = AttemptSession.FakeRemote.Playwright,
+                ConnectCdp = (_, connection, _, _) =>
+                {
+                    dialed.Add(connection);
+                    return Task.FromResult(FakeBrowser.Ordinary().Browser);
+                },
+                RegisterCdpSelectors = (_, _, _) => Task.CompletedTask,
+                Clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
+            }
+        );
+        var worker = await StartAsync(engine, resource: null);
+        await RunAttemptAsync(worker, "a1");
+        await DisposeAsync(worker);
         Assert.Same(target, Assert.Single(dialed));
     }
 
@@ -283,11 +337,11 @@ public sealed class BrowserProviderTests
 
         // One browser identity: recovery must land on the same persistent context.
         var dialer = new Dialer(_ => FakeBrowser.Persistent("same-browser"));
-        var (runner, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var session = await worker.StartAsync(Runner.Attempt("a1"), None);
-        await session.OpenAsync("http://app.test/", None);
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var handle = await OpenedAsync(worker, "a1");
+        var session = SessionOf(handle);
+        await session.OpenAsync("https://app.test/", None);
         dialer.Browsers[0].Drop();
         Assert.Equal(
             "recovered",
@@ -299,8 +353,8 @@ public sealed class BrowserProviderTests
         Assert.Equal(2, cloud.CdpHeadersCalls.Count);
         Assert.Single(cloud.Acquired);
         await session.DisposeAsync();
-        await worker.DisposeAsync();
-        await runner.FinishAsync(Runner.FinishInfo(), None);
+        await DisposeAsync(worker);
+        await preparation.DisposeAsync();
     }
 
     private static EngineStartOptions Alone(string attemptId) =>
@@ -317,9 +371,10 @@ public sealed class BrowserProviderTests
 
     private static async Task<LeasedBrowsers> WorkerAsync(ToyCloud cloud)
     {
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
+        var runner = new LeasedBrowsers(cloud);
+        var prepared = await runner.PrepareAsync(Runner.PrepareInfo(1), None);
         var leases = new LeasedBrowsers(cloud);
-        env["BROWSER_TOKEN"] = "t";
+        var env = new Dictionary<string, string?>(Runner.Widen(prepared.Env)) { ["BROWSER_TOKEN"] = "t" };
         leases.Init(Runner.InitInfo(0, env));
         return leases;
     }
