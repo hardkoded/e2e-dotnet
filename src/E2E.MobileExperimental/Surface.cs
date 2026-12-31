@@ -548,6 +548,14 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
                 )
             )
             .ConfigureAwait(false);
+
+        // Upstream's raceAbort rejects a read that was aborted while it ran. Here a read that finished before the wait began keeps its
+        // answer, and an action would then send input for a cancelled call.
+        if (signal.IsCancellationRequested)
+        {
+            throw Errors.Cancelled("snapshot cancelled");
+        }
+
         sameHandle();
         if (!(raw.Viewport.Width > 0) || !(raw.Viewport.Height > 0))
         {
