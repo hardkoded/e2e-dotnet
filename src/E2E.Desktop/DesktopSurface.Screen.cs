@@ -420,6 +420,7 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>Upstream's <c>observe</c>.</summary>
+    [SlopwatchSuppress("SW003", "A capture that failed is no screenshot, and the observation is the tree alone")]
     public async Task<Observation> ObserveAsync(DesktopOperation context, ObserveOptions? options)
     {
         RequireApp();
