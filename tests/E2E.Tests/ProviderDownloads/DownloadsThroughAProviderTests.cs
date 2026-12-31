@@ -4,7 +4,7 @@
 
 using E2E.Engine;
 using E2E.Tests.BrowserProvider;
-using ToyRunner = E2E.Tests.BrowserProvider.Runner;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.ProviderDownloads;
 
@@ -22,8 +22,9 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
 
     private readonly List<string> _made = [];
     private RemoteChrome? _remote;
-    private WebEngineAdapter? _worker;
-    private IEngineSession? _session;
+    private Prepared? _preparation;
+    private EngineWorker? _worker;
+    private EngineSessionHandle? _handle;
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -32,9 +33,9 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         // Every step runs, whatever the earlier ones did, so a failed test never leaves a Chrome process or a directory behind.
         try
         {
-            if (_session is not null)
+            if (_handle is not null)
             {
-                await _session.DisposeAsync();
+                await CloseAsync(_handle);
             }
         }
         finally
@@ -45,11 +46,11 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 {
                     try
                     {
-                        await _worker.DisposeAsync();
+                        await WebProviderHarness.DisposeAsync(_worker);
                     }
                     finally
                     {
-                        await _worker.FinishAsync(ToyRunner.FinishInfo(), None);
+                        await _preparation!.DisposeAsync();
                     }
                 }
             }
@@ -100,27 +101,29 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 },
             },
         };
-        _worker = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var prepared = await _worker.PrepareAsync(ToyRunner.PrepareInfo(1), None);
-        _worker.Init(ToyRunner.InitInfo(0, ToyRunner.Widen(prepared.Env)));
-        var reported = new List<(string SuggestedFilename, string Text)>();
-        _session = await _worker.StartAsync(
-            new EngineStartOptions
+        var engine = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var lines = new List<string>();
+        _preparation = new Prepared(engine, await engine.Prepare!(PrepareOptions(1, lines.Add)), lines);
+        _worker = await StartedAsync(_preparation);
+        // The engine's `download` events, as the harness's `events` of upstream's test collect them: each carries the saved file's bytes.
+        var events = new List<EngineEvent.Download>();
+        _handle = await _worker.Open(
+            new EngineOpenOptions
             {
                 AttemptId = "a1",
-                ArtifactsDir = artifactsDir,
                 ActionTimeout = TimeSpan.FromSeconds(15),
-                // The engine's `download` events, as the harness's `events` of upstream's test collect them: each carries the
-                // saved file's bytes (its path here, read while it is on disk), and the test keeps the file itself.
-                Download = async download =>
+                OnEvent = engineEvent =>
                 {
-                    reported.Add((download.SuggestedFilename, await File.ReadAllTextAsync(download.Path)));
+                    if (engineEvent is EngineEvent.Download download)
+                    {
+                        events.Add(download);
+                    }
                 },
-            },
-            None
+            }
         );
-        await _session.OpenAsync(app.Url + "/login", None);
-        var page = WebEngineAdapter.SurfaceOf(_session)!.Page();
+        var session = SessionOf(_handle);
+        await session.OpenAsync(app.Url + "/login", None);
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.EvaluateAsync(
             """
             (downloadCount) => {
@@ -137,7 +140,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             count
         );
         var browser = new Browser(
-            E2E.Engine.EngineSession.Unwrap(_session) as IBrowserSession,
+            (IBrowserSession)session,
             "web",
             app.Url,
             artifactsDir,
@@ -178,12 +181,16 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         // Each event carries the saved file's bytes; the test keeps the file itself.
         Assert.Equal(
             files.Select(file => file.SuggestedFilename),
-            reported.Select(reportedDownload => reportedDownload.SuggestedFilename)
+            events.Select(download => download.SuggestedFilename)
         );
-        foreach (var (name, text) in reported)
+        foreach (var download in events)
         {
-            Assert.Equal(BodyOf(name), text);
+            Assert.Equal(
+                BodyOf(download.SuggestedFilename!),
+                System.Text.Encoding.UTF8.GetString(await download.Data.ToArrayAsync(None))
+            );
         }
+
         Assert.Equal(count, reads.Count);
         Assert.Equal(
             Enumerable.Range(0, count).Select(index => $"report-{index}.txt").Order(StringComparer.Ordinal),
@@ -231,26 +238,28 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 },
             },
         };
-        _worker = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var prepared = await _worker.PrepareAsync(ToyRunner.PrepareInfo(1), None);
-        _worker.Init(ToyRunner.InitInfo(0, ToyRunner.Widen(prepared.Env)));
-        var reported = new List<EngineDownload>();
-        _session = await _worker.StartAsync(
-            new EngineStartOptions
+        var engine = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var lines = new List<string>();
+        _preparation = new Prepared(engine, await engine.Prepare!(PrepareOptions(1, lines.Add)), lines);
+        _worker = await StartedAsync(_preparation);
+        var reported = new List<EngineEvent.Download>();
+        _handle = await _worker.Open(
+            new EngineOpenOptions
             {
                 AttemptId = "a1",
-                ArtifactsDir = artifactsDir,
                 ActionTimeout = TimeSpan.FromSeconds(15),
-                Download = download =>
+                OnEvent = engineEvent =>
                 {
-                    reported.Add(download);
-                    return Task.CompletedTask;
+                    if (engineEvent is EngineEvent.Download download)
+                    {
+                        reported.Add(download);
+                    }
                 },
-            },
-            None
+            }
         );
-        await _session.OpenAsync(app.Url, None);
-        var page = WebEngineAdapter.SurfaceOf(_session)!.Page();
+        var session = SessionOf(_handle);
+        await session.OpenAsync(app.Url, None);
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.EvaluateAsync(
             """
             () => {
@@ -264,7 +273,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             """
         );
         var browser = new Browser(
-            E2E.Engine.EngineSession.Unwrap(_session) as IBrowserSession,
+            (IBrowserSession)session,
             "web",
             app.Url,
             artifactsDir,

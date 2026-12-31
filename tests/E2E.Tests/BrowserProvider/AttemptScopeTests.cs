@@ -5,6 +5,7 @@
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using Microsoft.Playwright;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.BrowserProvider;
 
@@ -18,22 +19,19 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer();
-        var runner = dialer.Engine(cloud);
-        var result = await runner.PrepareAsync(Runner.PrepareInfo(2), None);
-        Assert.Null(result.Workers);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse("""{"slots":2,"leases":[]}"""),
-                JsonNode.Parse(result.Env[Runner.LeasesVariableIn(result.Env.Keys)])
-            )
+        var preparation = await PreparedAsync(cloud, 2, dialer);
+        Assert.Equal(
+            [("run-1", "web", 0, 2, null), ("run-1", "web", 1, 2, (BrowserLease?)null)],
+            preparation.Result.Workers!.Select(data => (data.RunId, data.TargetName, data.Slot, data.Slots, data.Lease))
         );
-        Assert.Empty((await runner.PrepareAsync(Runner.PrepareInfo(0), None)).Env);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, Runner.Widen(result.Env)));
+        var none = (await PreparedAsync(cloud, 0, dialer)).Result;
+        Assert.Null(none.Workers);
+        Assert.Null(none.Dispose);
+        var worker = await StartedAsync(preparation);
         Assert.Empty(cloud.Acquired);
         Assert.Empty(dialer.Endpoints);
-        await worker.DisposeAsync();
-        await runner.FinishAsync(Runner.FinishInfo(), None);
+        await DisposeAsync(worker);
+        await preparation.DisposeAsync();
         Assert.Empty(cloud.Released);
     }
 
@@ -42,15 +40,13 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 2);
-        var worker = dialer.Engine(cloud);
+        var preparation = await PreparedAsync(cloud, 2, dialer);
         var lines = new List<string>();
         var events = new List<string>();
-        env["BROWSER_TOKEN"] = "t";
-        worker.Init(Runner.InitInfo(1, env, lines.Add));
+        var worker = await StartedAsync(preparation, 1, lines.Add);
 
         // No id of the caller's: the engine names the lease's attempt itself.
-        var first = await worker.StartAsync(Opened(null, events.Add), None);
+        var first = await OpenedAsync(worker, onNotice: events.Add);
         var request = Assert.Single(cloud.Acquired);
         Assert.Equal((1, 2, "t"), (request.Slot, request.Slots, request.Env["BROWSER_TOKEN"]));
         var firstId = request.AttemptId;
@@ -58,17 +54,17 @@ public sealed class AttemptScopeTests
         Assert.Contains("toy-cloud: starting", events);
         Assert.Empty(lines);
         Assert.Equal(["wss://0.example"], dialer.Endpoints);
-        await first.DisposeAsync();
+        await CloseAsync(first);
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
         Assert.Equal(100, Assert.IsType<ToyLease>(cloud.Released[0]).Secret.Length);
-        await first.DisposeAsync();
+        await CloseAsync(first);
         Assert.Single(cloud.Released);
 
-        await worker.StartAsync(Runner.Attempt("attempt-1"), None);
+        await OpenedAsync(worker, "attempt-1");
         Assert.Equal("attempt-1", cloud.Acquired[^1].AttemptId);
         Assert.NotEqual(firstId, cloud.Acquired[^1].AttemptId);
         Assert.Equal(["wss://0.example", "wss://1.example"], dialer.Endpoints);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
         Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
     }
 
@@ -77,16 +73,18 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var first = await worker.StartAsync(Runner.Attempt("a1"), None);
-        var second = await worker.StartAsync(Runner.Attempt("a2"), None);
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var first = await OpenedAsync(worker, "a1");
+        var second = await OpenedAsync(worker, "a2");
         Assert.Equal(["wss://0.example", "wss://1.example"], dialer.Endpoints);
-        Assert.NotSame(WebEngineAdapter.SurfaceOf(first)!.Context(), WebEngineAdapter.SurfaceOf(second)!.Context());
-        await second.DisposeAsync();
+        Assert.NotSame(
+            WebEngineAdapter.SurfaceOf(SessionOf(first))!.Context(),
+            WebEngineAdapter.SurfaceOf(SessionOf(second))!.Context()
+        );
+        await CloseAsync(second);
         Assert.Equal(["lease-1"], cloud.ReleasedIds);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
         Assert.Equal(["lease-1", "lease-0"], cloud.ReleasedIds);
     }
 
@@ -95,13 +93,12 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer(_ => FakeBrowser.Persistent("snapshot-context"));
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        await Runner.RunAttemptAsync(worker, "a1");
-        await Runner.RunAttemptAsync(worker, "a2");
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        await RunAttemptAsync(worker, "a1");
+        await RunAttemptAsync(worker, "a2");
         Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
     }
 
     [Fact]
@@ -109,14 +106,13 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer { Failure = new PlaywrightException("endpoint refused") };
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var error = await Assert.ThrowsAsync<EngineException>(() => worker.StartAsync(Runner.Attempt("a1"), None));
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var error = await Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a1"));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Single(cloud.Acquired);
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
         Assert.Single(cloud.Released);
     }
 
@@ -125,10 +121,9 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt, failSlot: 0);
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var error = await Assert.ThrowsAsync<EngineException>(() => worker.StartAsync(Runner.Attempt("a1"), None));
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var error = await Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a1"));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
             "browser provider \"toy-cloud\" could not lease a browser: no capacity for slot 0",
@@ -136,7 +131,7 @@ public sealed class AttemptScopeTests
             StringComparison.Ordinal
         );
         Assert.Empty(dialer.Endpoints);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
         Assert.Empty(cloud.Released);
     }
 
@@ -157,22 +152,19 @@ public sealed class AttemptScopeTests
             },
         };
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(new ToyCloud(BrowserProviderScope.Attempt), 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            worker.StartAsync(Runner.Attempt("a1"), new CancellationToken(canceled: true))
+            OpenedAsync(worker, "a1", new CancellationToken(canceled: true))
         );
         Assert.Equal(0, asked);
 
         using var controller = new CancellationTokenSource();
-        var starting = Assert.ThrowsAsync<EngineException>(() =>
-            worker.StartAsync(Runner.Attempt("a1"), controller.Token)
-        );
+        var starting = Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a1", controller.Token));
         await controller.CancelAsync();
         Assert.Equal("CANCELLED", (await starting).Code);
         Assert.Empty(cloud.Released);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
     }
 
     [Theory]
@@ -192,13 +184,10 @@ public sealed class AttemptScopeTests
             return await cloud.Grant(request);
         };
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(new ToyCloud(BrowserProviderScope.Attempt), 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
         using var controller = new CancellationTokenSource();
-        var opening = Assert.ThrowsAsync<EngineException>(() =>
-            worker.StartAsync(Runner.Attempt("a1"), controller.Token)
-        );
+        var opening = Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a1", controller.Token));
         await asking.Task;
         if (how == "aborted")
         {
@@ -206,7 +195,7 @@ public sealed class AttemptScopeTests
         }
         else
         {
-            await worker.DisposeAsync();
+            await DisposeAsync(worker);
         }
 
         granted.SetResult();
@@ -217,8 +206,8 @@ public sealed class AttemptScopeTests
         Assert.Empty(dialer.Endpoints);
         if (how == "aborted")
         {
-            await worker.StartAsync(Runner.Attempt("a2"), None);
-            await worker.DisposeAsync();
+            await OpenedAsync(worker, "a2");
+            await DisposeAsync(worker);
         }
 
         Assert.Equal(how == "aborted" ? ["lease-0", "lease-1"] : ["lease-0"], cloud.ReleasedIds);
@@ -230,19 +219,18 @@ public sealed class AttemptScopeTests
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt, failRelease: true);
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var session = await worker.StartAsync(Runner.Attempt("a1"), None);
-        var error = await Assert.ThrowsAsync<EngineException>(() => session.DisposeAsync().AsTask());
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var session = await OpenedAsync(worker, "a1");
+        var error = await Assert.ThrowsAsync<EngineException>(() => CloseAsync(session));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
             "browser provider \"toy-cloud\" could not release browser lease-0: stop failed",
             error.Message,
             StringComparison.Ordinal
         );
-        await session.DisposeAsync();
-        await worker.DisposeAsync();
+        await CloseAsync(session);
+        await DisposeAsync(worker);
         Assert.Single(cloud.Released);
     }
 
@@ -256,15 +244,14 @@ public sealed class AttemptScopeTests
         // One browser identity: recovery must land on the same persistent context.
         var dialer = new Dialer(_ => FakeBrowser.Persistent("same-browser"));
         var cloud = new ToyCloud(BrowserProviderScope.Attempt, reconnect: reconnect);
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var session = await worker.StartAsync(Runner.Attempt("a1"), None);
-        await session.OpenAsync("http://app.test/", None);
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var session = await OpenedAsync(worker, "a1");
+        await SessionOf(session).OpenAsync("https://app.test/", None);
         dialer.Browsers[0].Drop();
         Assert.Equal(
             "reattached",
-            await WebEngineAdapter.Guard(session, "probe", None, () => Task.FromResult("reattached"))
+            await WebEngineAdapter.Guard(SessionOf(session), "probe", None, () => Task.FromResult("reattached"))
         );
         Assert.Equal(
             ["wss://0.example", reconnect ? "wss://0.example/reconnect" : "wss://0.example"],
@@ -273,17 +260,8 @@ public sealed class AttemptScopeTests
 
         // Recovery is the same browser: no second lease.
         Assert.Single(cloud.Acquired);
-        await session.DisposeAsync();
-        await worker.DisposeAsync();
+        await CloseAsync(session);
+        await DisposeAsync(worker);
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
     }
-
-    private static EngineStartOptions Opened(string? attemptId, Action<string> log) =>
-        new()
-        {
-            AttemptId = attemptId,
-            BaseUrl = "http://app.test/",
-            ActionTimeout = TimeSpan.FromSeconds(1),
-            Log = log,
-        };
 }

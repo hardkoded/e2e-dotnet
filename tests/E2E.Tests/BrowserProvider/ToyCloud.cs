@@ -218,15 +218,6 @@ internal static class Runner
             Log = log ?? (_ => { }),
         };
 
-    public static EngineFinishInfo FinishInfo(Action<string>? log = null) =>
-        new()
-        {
-            RunId = RunId,
-            TargetName = TargetName,
-            Env = Token,
-            Log = log ?? (_ => { }),
-        };
-
     public static EngineInitInfo InitInfo(
         int workerSlot,
         IReadOnlyDictionary<string, string?>? env = null,
@@ -251,32 +242,6 @@ internal static class Runner
         return list.FirstOrDefault(name =>
             System.Text.RegularExpressions.Regex.IsMatch(name, "^E2E_WEB_BROWSERS_WEB_[0-9A-F]{8}$")
         ) ?? throw new InvalidOperationException("no leases variable in " + string.Join(", ", list));
-    }
-
-    public static EngineStartOptions Attempt(string attemptId) =>
-        new()
-        {
-            AttemptId = attemptId,
-            BaseUrl = "http://app.test/",
-            ActionTimeout = TimeSpan.FromSeconds(1),
-        };
-
-    /// <summary>Runs <c>PrepareAsync</c> on the runner's engine and returns it with the environment it left for the workers.</summary>
-    public static async Task<(WebEngineAdapter Runner, Dictionary<string, string?> Env)> PreparedAsync(
-        IBrowserProvider cloud,
-        int slots
-    )
-    {
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var result = await runner.PrepareAsync(PrepareInfo(slots), CancellationToken.None);
-        return (runner, Widen(result.Env).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
-    }
-
-    /// <summary>Starts an attempt and ends it at once: a connection that was made and closed.</summary>
-    public static async Task RunAttemptAsync(WebEngineAdapter worker, string attemptId)
-    {
-        var session = await worker.StartAsync(Attempt(attemptId), CancellationToken.None);
-        await session.DisposeAsync();
     }
 }
 
@@ -388,7 +353,10 @@ internal sealed class Dialer
         );
 
     /// <summary>The engine of <paramref name="options"/>, attaching to the fakes this dialer hands out.</summary>
-    public WebEngineAdapter Engine(WebEngineOptions options)
+    public WebEngineAdapter Engine(WebEngineOptions options) => Engine(options, new FakeTimeProvider());
+
+    /// <summary>The engine of <paramref name="options"/> on <paramref name="clock"/>, attaching to the fakes this dialer hands out.</summary>
+    public WebEngineAdapter Engine(WebEngineOptions options, TimeProvider clock)
     {
         var provider = options.Browser!;
         return new WebEngineAdapter(options)
@@ -402,7 +370,7 @@ internal sealed class Dialer
                 PlaywrightEndpoints.Add(endpoint);
                 return DialAsync(provider, endpoint, record: false);
             },
-            Clock = new FakeTimeProvider(),
+            Clock = clock,
         };
     }
 

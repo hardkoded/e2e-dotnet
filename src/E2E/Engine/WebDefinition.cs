@@ -123,7 +123,8 @@ internal static class WebDefinition
                 options.Signal
             )
             .ConfigureAwait(false);
-        if (!adapter.LeasesBrowsers)
+        // A target with no worker slots leased nothing, so it has nothing to hand over or release, as upstream's prepareLeases.
+        if (!adapter.LeasesBrowsers || options.MaxWorkers == 0)
         {
             return new EnginePrepareResult<WebResource>();
         }

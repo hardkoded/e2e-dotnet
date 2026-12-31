@@ -2,8 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json.Nodes;
 using E2E.Engine;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.BrowserProvider;
 
@@ -73,7 +73,7 @@ public sealed class PlaywrightProtocolTests
         using var app = await TinySite.StartAsync(Probe);
         await using var grid = await RemotePlaywrightServer.StartAsync();
         var cloud = new ToyCloud { OnAcquire = (request, token) => Task.FromResult(Lease("session-1", grid.Endpoint)) };
-        var engine = new WebEngineAdapter(
+        var engine = WebEngine.Create(
             new WebEngineOptions
             {
                 Browser = cloud,
@@ -83,19 +83,23 @@ public sealed class PlaywrightProtocolTests
                 Viewport = new WebViewport(412, 300),
             }
         );
-
-        await using (
-            var session = await engine.StartAsync(
-                new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
-                None
-            )
-        )
+        var prepared = await engine.Prepare!(PrepareOptions(1));
+        var worker = await StartAsync(engine, prepared.Workers![0]);
+        try
         {
+            var handle = await worker.Open(new EngineOpenOptions { ActionTimeout = TimeSpan.FromSeconds(30) });
+            var session = SessionOf(handle);
             await session.OpenAsync(app.Url, None);
             Assert.Equal("de-DE|Asia/Tokyo|true|412|300", await HeadingAsync(session));
+            await CloseAsync(handle);
+        }
+        finally
+        {
+            await DisposeAsync(worker);
+            await prepared.Dispose!(new EngineDisposeOptions());
         }
 
-        // The attempt's lease goes back, and the grid itself is the provider's to end, not the engine's.
+        // The lease goes back, and the grid itself is the provider's to end, not the engine's.
         Assert.Equal(["session-1"], cloud.ReleasedIds);
         Assert.True(grid.Running);
     }
@@ -105,9 +109,8 @@ public sealed class PlaywrightProtocolTests
     {
         using var app = await TinySite.StartAsync(Probe);
         var grids = new List<RemotePlaywrightServer>();
-        WebEngineAdapter? runner = null;
-        WebEngineAdapter? worker = null;
-        IEngineSession? first = null;
+        Prepared? preparation = null;
+        EngineWorker? worker = null;
         var finished = false;
         try
         {
@@ -120,9 +123,7 @@ public sealed class PlaywrightProtocolTests
                     return Lease($"session-{grids.Count}", grid.Endpoint);
                 },
             };
-            Dictionary<string, string?> env;
-            (runner, env) = await Runner.PreparedAsync(cloud, 1);
-            worker = new WebEngineAdapter(
+            var engine = WebEngine.Create(
                 new WebEngineOptions
                 {
                     Browser = cloud,
@@ -130,47 +131,42 @@ public sealed class PlaywrightProtocolTests
                     Viewport = new WebViewport(412, 300),
                 }
             );
-            worker.Init(Runner.InitInfo(0, env));
-            var options = new EngineStartOptions
-            {
-                AttemptId = "a",
-                BaseUrl = app.Url,
-                ActionTimeout = TimeSpan.FromSeconds(30),
-            };
+            var lines = new List<string>();
+            preparation = new Prepared(engine, await engine.Prepare!(PrepareOptions(1, lines.Add)), lines);
+            worker = await StartedAsync(preparation);
+            var options = new EngineOpenOptions { AttemptId = "a", ActionTimeout = TimeSpan.FromSeconds(30) };
 
-            // The grid drops the session while the attempt rides it.
-            first = await worker.StartAsync(options, None);
-            await first.OpenAsync(app.Url, None);
+            // The grid drops the session while the handle rides it.
+            var first = await worker.Open(options);
+            var session = SessionOf(first);
+            await session.OpenAsync(app.Url, None);
             await grids[0].KillAsync();
 
-            // The engine's connection learns of the drop on its own time. A dispose that beats it counts the browser as still
+            // The engine's connection learns of the drop on its own time. A close that beats it counts the browser as still
             // held, and the worker would dial the dead grid again instead of leasing a new one (ECONNREFUSED).
-            await WaitUntilDroppedAsync(first);
-            await first.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+            await WaitUntilDroppedAsync(session);
+            await CloseAsync(first).WaitAsync(TimeSpan.FromSeconds(30));
             Assert.Single(grids);
 
-            await using (var second = await worker.StartAsync(options, None))
-            {
-                await second.OpenAsync(app.Url, None);
-                Assert.StartsWith("fr-FR|", await HeadingAsync(second), StringComparison.Ordinal);
-            }
+            var second = await worker.Open(options);
+            await SessionOf(second).OpenAsync(app.Url, None);
+            Assert.StartsWith("fr-FR|", await HeadingAsync(SessionOf(second)), StringComparison.Ordinal);
+            await CloseAsync(second);
 
             Assert.Equal(2, grids.Count);
-            await worker.DisposeAsync();
+            await DisposeAsync(worker);
             finished = true;
-            await runner.FinishAsync(Runner.FinishInfo(), None);
+            await preparation.DisposeAsync();
             Assert.Equal(["session-2", "session-1"], cloud.ReleasedIds);
         }
         finally
         {
-            // A failure above must still release the driver, the worker's lease and the grids.
+            // A failure above must still release the driver, the worker's lease and the grids. The worker's dispose closes its handles.
             try
             {
-                if (first is not null)
+                if (!finished && worker is not null)
                 {
-                    await first
-                        .DisposeAsync()
-                        .AsTask()
+                    await DisposeAsync(worker)
                         .WaitAsync(TimeSpan.FromSeconds(30))
                         .ConfigureAwait(
                             ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext
@@ -181,30 +177,14 @@ public sealed class PlaywrightProtocolTests
             {
                 try
                 {
-                    if (!finished)
+                    if (!finished && preparation is not null)
                     {
-                        if (worker is not null)
-                        {
-                            await worker
-                                .DisposeAsync()
-                                .AsTask()
-                                .WaitAsync(TimeSpan.FromSeconds(30))
-                                .ConfigureAwait(
-                                    ConfigureAwaitOptions.SuppressThrowing
-                                        | ConfigureAwaitOptions.ContinueOnCapturedContext
-                                );
-                        }
-
-                        if (runner is not null)
-                        {
-                            await runner
-                                .FinishAsync(Runner.FinishInfo(), None)
-                                .WaitAsync(TimeSpan.FromSeconds(30))
-                                .ConfigureAwait(
-                                    ConfigureAwaitOptions.SuppressThrowing
-                                        | ConfigureAwaitOptions.ContinueOnCapturedContext
-                                );
-                        }
+                        await preparation
+                            .DisposeAsync()
+                            .WaitAsync(TimeSpan.FromSeconds(30))
+                            .ConfigureAwait(
+                                ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext
+                            );
                     }
                 }
                 finally
@@ -231,29 +211,24 @@ public sealed class PlaywrightProtocolTests
                 ),
         };
         var dialer = new Dialer();
-        var (runner, env) = await Runner.PreparedAsync(cloud, 2);
+        var preparation = await PreparedAsync(cloud, 2, dialer);
 
-        // The protocol reaches the worker in the hand-off.
-        var variable = Runner.LeasesVariableIn(env.Keys);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse(
-                    """{"slots":2,"leases":[{"id":"pw","cdpEndpoint":"wss://grid.example/pw","protocol":"playwright"},{"id":"cdp","cdpEndpoint":"wss://grid.example/cdp"}]}"""
-                ),
-                JsonNode.Parse(env[variable]!)
-            )
+        // The protocol reaches the workers in what prepare handed them.
+        Assert.Equal(
+            [("pw", BrowserProtocol.Playwright), ("cdp", BrowserProtocol.Cdp)],
+            preparation.Result.Workers!.Select(data => (data.Lease!.Id, data.Lease.Protocol))
         );
 
         foreach (var slot in new[] { 0, 1 })
         {
-            var worker = dialer.Engine(cloud);
-            worker.Init(Runner.InitInfo(slot, env));
-            await Runner.RunAttemptAsync(worker, "a" + slot);
+            var worker = await StartedAsync(preparation, slot);
+            await RunAttemptAsync(worker, "a" + slot);
+            await DisposeAsync(worker);
         }
 
         Assert.Equal(["wss://grid.example/pw"], dialer.PlaywrightEndpoints);
         Assert.Equal(["wss://grid.example/cdp"], dialer.Endpoints);
-        await runner.FinishAsync(Runner.FinishInfo(), None);
+        await preparation.DisposeAsync();
     }
 
     [Fact]
@@ -264,10 +239,10 @@ public sealed class PlaywrightProtocolTests
             OnAcquire = (request, token) => Task.FromResult(Lease("pw", "wss://grid.example/pw")),
         };
         var dialer = new Dialer();
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
-            dialer.Engine(cloud).StartAsync(Runner.Attempt("a1"), None)
-        );
+        var error = await Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a1"));
 
         Assert.Contains("cannot be reattached after a drop", error.Message, StringComparison.Ordinal);
         Assert.Equal(["pw"], cloud.ReleasedIds);
@@ -291,7 +266,7 @@ public sealed class PlaywrightProtocolTests
                 ),
         };
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Runner.PreparedAsync(cloud, 1));
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => PreparedAsync(cloud, 1));
 
         Assert.Contains("returned a lease without an id and a cdpEndpoint", error.Message, StringComparison.Ordinal);
     }

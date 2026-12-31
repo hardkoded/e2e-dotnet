@@ -178,8 +178,8 @@ public sealed class OpenSessionTestOverE2eMcpTests
     {
         var dir = Directory.CreateTempSubdirectory("e2e-test-run-is-a-test-run-").FullName;
         // The fixture runs in the load context the host loaded the assembly into, so it reaches this driver through AppContext data.
-        var inits = new List<EngineInitInfo>();
-        AppContext.SetData(InitFactsFixture.InitsKey, inits);
+        var starts = new List<EngineStartOptions<WebResource>>();
+        AppContext.SetData(InitFactsFixture.StartsKey, starts);
         var sessions = SessionsSideBySideTests.Host(dir);
         try
         {
@@ -188,10 +188,10 @@ public sealed class OpenSessionTestOverE2eMcpTests
             Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing after "));
             await sessions.CloseAllAsync("done");
 
-            List<EngineInitInfo> seen;
-            lock (inits)
+            List<EngineStartOptions<WebResource>> seen;
+            lock (starts)
             {
-                seen = [.. inits];
+                seen = [.. starts];
             }
 
             Assert.That(seen, Has.Count.EqualTo(1));
@@ -206,7 +206,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
             finally
             {
                 sessions.Dispose();
-                AppContext.SetData(InitFactsFixture.InitsKey, null);
+                AppContext.SetData(InitFactsFixture.StartsKey, null);
                 Directory.Delete(dir, recursive: true);
             }
         }

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.BrowserProvider;
 
@@ -18,40 +19,35 @@ public sealed class RecordingTests : IAsyncLifetime
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
-    private readonly List<string> _made = [];
-    private readonly List<WebEngineAdapter> _workers = [];
+    private readonly List<(Prepared Preparation, EngineWorker Worker)> _workers = [];
     private RemoteChrome _remote = null!;
 
     public async Task InitializeAsync() => _remote = await RemoteChrome.LaunchAsync();
 
     public async Task DisposeAsync()
     {
-        foreach (var worker in _workers)
+        foreach (var (preparation, worker) in _workers)
         {
-            await worker.FinishAsync(Runner.FinishInfo(), None);
+            await WebProviderHarness.DisposeAsync(worker);
+            await preparation.DisposeAsync();
         }
 
         await _remote.DisposeAsync();
-        foreach (var dir in _made)
-        {
-            Directory.Delete(dir, recursive: true);
-        }
     }
 
     [Fact]
     public async Task Records_the_attempt_through_the_provider_instead_of_the_screencast_as_one_segment_in_the_attempt_directory()
     {
         var cloud = new RecordingCloud();
-        var (session, artifactsDir) = await RecordingWorker(cloud);
-        await session.StartVideoAsync(None);
+        var session = await RecordingWorker(cloud);
+        await StartVideoAsync(session);
         Assert.Equal([("lease-0", "a1", "run-1", "web")], cloud.Recorded);
-        var segments = await session.StopVideoAsync(None);
+        var segments = await StopVideoAsync(session);
         var replayed = Assert.IsType<VideoFile>(Assert.Single(segments));
         Assert.Equal("2026-09-28T10:00:00.000Z", replayed.StartedAt);
         Assert.Equal("video/mp4", replayed.Data.Type);
         Assert.Equal("mp4", System.Text.Encoding.UTF8.GetString(await replayed.Data.ToArrayAsync(None)));
-        Assert.False(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
-        await session.DisposeAsync();
+        await CloseAsync(session);
         Assert.Equal(["lease-0"], cloud.Stopped);
     }
 
@@ -65,8 +61,8 @@ public sealed class RecordingTests : IAsyncLifetime
                     new ProviderRecordingResult { Url = "https://recordings.example/r1.mp4", MediaType = "video/mp4" }
                 ),
         };
-        var (session, artifactsDir) = await RecordingWorker(cloud);
-        await session.StartVideoAsync(None);
+        var session = await RecordingWorker(cloud);
+        await StartVideoAsync(session);
         Assert.Equal(
             [
                 new VideoLink
@@ -76,24 +72,23 @@ public sealed class RecordingTests : IAsyncLifetime
                     StartedAt = "2026-09-28T10:00:00.000Z",
                 },
             ],
-            await session.StopVideoAsync(None)
+            await StopVideoAsync(session)
         );
-        Assert.False(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
-        await session.DisposeAsync();
+        await CloseAsync(session);
     }
 
     [Fact]
     public async Task Records_the_screencast_when_the_provider_does_not_record()
     {
-        var (session, artifactsDir) = await RecordingWorker(new ToyCloud());
-        await session.StartVideoAsync(None);
-        await WebEngineAdapter.EnsurePageAsync(session);
-        var segments = await session.StopVideoAsync(None);
+        var session = await RecordingWorker(new ToyCloud());
+        await StartVideoAsync(session);
+        await WebEngineAdapter.EnsurePageAsync(SessionOf(session));
+        var segments = await StopVideoAsync(session);
         var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
         Assert.Equal("video/webm", recorded.Data.Type);
-        Assert.Equal(Path.Combine(artifactsDir, "engine", "video", "video.webm"), recorded.Data.SourceFile);
-        Assert.True(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
-        await session.DisposeAsync();
+        Assert.EndsWith(Path.Combine("engine", "video", "video.webm"), recorded.Data.SourceFile);
+        Assert.True(File.Exists(recorded.Data.SourceFile));
+        await CloseAsync(session);
     }
 
     [Fact]
@@ -101,33 +96,18 @@ public sealed class RecordingTests : IAsyncLifetime
     {
         var cloud = new RecordingCloud();
         var worker = await PreparedWorker(cloud);
-        var firstDir = NewArtifactsDir();
-        var secondDir = NewArtifactsDir();
-        var startingFirst = worker.StartAsync(
-            new EngineStartOptions
-            {
-                AttemptId = "a1",
-                ArtifactsDir = firstDir,
-                ActionTimeout = TimeSpan.FromSeconds(10),
-            },
-            None
-        );
-        var startingSecond = worker.StartAsync(
-            new EngineStartOptions
-            {
-                AttemptId = "a2",
-                ArtifactsDir = secondDir,
-                ActionTimeout = TimeSpan.FromSeconds(10),
-            },
-            None
-        );
+        var startingFirst = OpenRecordingAsync(worker, "a1");
+        var startingSecond = OpenRecordingAsync(worker, "a2");
         var sessions = await Task.WhenAll(startingFirst, startingSecond);
         var first = sessions[0];
         var second = sessions[1];
-        await Task.WhenAll(first.StartVideoAsync(None), second.StartVideoAsync(None));
+        await Task.WhenAll(StartVideoAsync(first), StartVideoAsync(second));
         Assert.Single(cloud.Recorded);
-        await Task.WhenAll(WebEngineAdapter.EnsurePageAsync(first), WebEngineAdapter.EnsurePageAsync(second));
-        var segments = await Task.WhenAll(first.StopVideoAsync(None), second.StopVideoAsync(None));
+        await Task.WhenAll(
+            WebEngineAdapter.EnsurePageAsync(SessionOf(first)),
+            WebEngineAdapter.EnsurePageAsync(SessionOf(second))
+        );
+        var segments = await Task.WhenAll(StopVideoAsync(first), StopVideoAsync(second));
         Assert.Equal(
             ["video/mp4", "video/webm"],
             segments
@@ -135,17 +115,17 @@ public sealed class RecordingTests : IAsyncLifetime
                 .Select(segment => segment is VideoFile file ? file.Data.Type : ((VideoLink)segment).Url)
                 .Order(StringComparer.Ordinal)
         );
-        await first.DisposeAsync();
-        await second.DisposeAsync();
+        await CloseAsync(first);
+        await CloseAsync(second);
     }
 
     [Fact]
     public async Task Stops_a_recording_the_attempt_never_collected_when_the_attempt_ends()
     {
         var cloud = new RecordingCloud();
-        var (session, _) = await RecordingWorker(cloud);
-        await session.StartVideoAsync(None);
-        await session.DisposeAsync();
+        var session = await RecordingWorker(cloud);
+        await StartVideoAsync(session);
+        await CloseAsync(session);
         Assert.Equal(["lease-0"], cloud.Stopped);
     }
 
@@ -162,10 +142,10 @@ public sealed class RecordingTests : IAsyncLifetime
                 await resume.Task;
             },
         };
-        var (session, _) = await RecordingWorker(cloud);
-        var starting = session.StartVideoAsync(None);
+        var session = await RecordingWorker(cloud);
+        var starting = StartVideoAsync(session);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(30), None);
-        await session.DisposeAsync();
+        await CloseAsync(session);
         resume.SetResult();
         Assert.Equal("CANCELLED", (await Assert.ThrowsAsync<EngineException>(() => starting)).Code);
         Assert.Equal(["lease-0"], cloud.Stopped);
@@ -178,9 +158,10 @@ public sealed class RecordingTests : IAsyncLifetime
         {
             OnRecord = (lease, context, token) => throw new InvalidOperationException("aborted by the signal"),
         };
-        var (_, env) = await Runner.PreparedAsync(cancelling, 1);
+        var runner = new LeasedBrowsers(cancelling);
+        var prepared = await runner.PrepareAsync(Runner.PrepareInfo(1), None);
         var leases = new LeasedBrowsers(cancelling);
-        leases.Init(Runner.InitInfo(0, env));
+        leases.Init(Runner.InitInfo(0, Runner.Widen(prepared.Env)));
         using var controller = new CancellationTokenSource();
         await controller.CancelAsync();
         Assert.Equal(
@@ -214,16 +195,16 @@ public sealed class RecordingTests : IAsyncLifetime
                 return new ProviderRecordingResult { File = "replay.mp4" };
             },
         };
-        var (session, _) = await RecordingWorker(cloud);
-        await session.StartVideoAsync(None);
+        var session = await RecordingWorker(cloud);
+        await StartVideoAsync(session);
 
         // The runner's cleanup budget runs out while the provider is still stopping; the close then waits for that same stop.
         using var budget = new CancellationTokenSource();
-        var collecting = session.StopVideoAsync(budget.Token);
+        var collecting = StopVideoAsync(session, budget.Token);
         await stopping.Task.WaitAsync(TimeSpan.FromSeconds(30), None);
         await budget.CancelAsync();
         Assert.Equal("CANCELLED", (await Assert.ThrowsAsync<EngineException>(() => collecting)).Code);
-        var ending = session.DisposeAsync().AsTask();
+        var ending = CloseAsync(session);
         finish.SetResult();
         await ending;
         Assert.Equal(1, stops);
@@ -238,77 +219,72 @@ public sealed class RecordingTests : IAsyncLifetime
             BeforeStop = () =>
                 failures-- > 0 ? throw new InvalidOperationException("download interrupted") : Task.CompletedTask,
         };
-        var (session, _) = await RecordingWorker(cloud);
-        await session.StartVideoAsync(None);
-        var failed = await Assert.ThrowsAsync<EngineException>(() => session.StopVideoAsync(None));
+        var session = await RecordingWorker(cloud);
+        await StartVideoAsync(session);
+        var failed = await Assert.ThrowsAsync<EngineException>(() => StopVideoAsync(session));
         Assert.Contains("download interrupted", failed.Message, StringComparison.Ordinal);
-        await session.DisposeAsync();
+        await CloseAsync(session);
         Assert.Equal(["lease-0"], cloud.Stopped);
     }
 
     [Fact]
     public async Task Names_the_provider_when_a_recording_cannot_start_and_refuses_a_stop_that_names_no_file_it_wrote()
     {
-        var (failing, _) = await RecordingWorker(new RecordingCloud { FailStart = true });
-        var refused = await Assert.ThrowsAsync<EngineException>(() => failing.StartVideoAsync(None));
+        var failing = await RecordingWorker(new RecordingCloud { FailStart = true });
+        var refused = await Assert.ThrowsAsync<EngineException>(() => StartVideoAsync(failing));
         Assert.Equal("ENGINE_FAILURE", refused.Code);
         Assert.Contains(
             "browser provider \"toy-cloud\" could not start recording browser lease-0: recordings unavailable",
             refused.Message,
             StringComparison.Ordinal
         );
-        await failing.DisposeAsync();
+        await CloseAsync(failing);
 
         foreach (var report in new[] { "../escape.mp4", "missing.mp4" })
         {
-            var (session, _) = await RecordingWorker(new RecordingCloud { Report = report });
-            await session.StartVideoAsync(None);
-            var error = await Assert.ThrowsAsync<EngineException>(() => session.StopVideoAsync(None));
+            var session = await RecordingWorker(new RecordingCloud { Report = report });
+            await StartVideoAsync(session);
+            var error = await Assert.ThrowsAsync<EngineException>(() => StopVideoAsync(session));
             Assert.Equal("ENGINE_FAILURE", error.Code);
             Assert.Contains(
                 "browser provider \"toy-cloud\" recording lease lease-0 finished without naming a file it wrote",
                 error.Message,
                 StringComparison.Ordinal
             );
-            await session.DisposeAsync();
+            await CloseAsync(session);
         }
     }
 
-    /// <summary>A worker holding slot 0's lease on the real browser, and attempt <c>a1</c> started in a fresh artifact directory.</summary>
-    private async Task<(IEngineSession Session, string ArtifactsDir)> RecordingWorker(ToyCloud cloud)
-    {
-        var worker = await PreparedWorker(cloud);
-        var artifactsDir = NewArtifactsDir();
-        var session = await worker.StartAsync(
-            new EngineStartOptions
-            {
-                AttemptId = "a1",
-                ArtifactsDir = artifactsDir,
-                ActionTimeout = TimeSpan.FromSeconds(10),
-            },
-            None
-        );
-        return (session, artifactsDir);
-    }
+    /// <summary>A worker holding slot 0's lease on the real browser, and attempt <c>a1</c> opened on it.</summary>
+    private async Task<EngineSessionHandle> RecordingWorker(ToyCloud cloud) =>
+        await OpenRecordingAsync(await PreparedWorker(cloud), "a1");
+
+    private static Task<EngineSessionHandle> OpenRecordingAsync(EngineWorker worker, string attemptId) =>
+        worker.Open(new EngineOpenOptions { AttemptId = attemptId, ActionTimeout = TimeSpan.FromSeconds(10) });
 
     /// <summary>A worker holding slot 0's lease on the real browser.</summary>
-    private async Task<WebEngineAdapter> PreparedWorker(ToyCloud cloud)
+    private async Task<EngineWorker> PreparedWorker(ToyCloud cloud)
     {
         cloud.OnAcquire = (request, token) =>
             Task.FromResult<BrowserLease>(new ToyLease { Id = "lease-0", CdpEndpoint = _remote.Endpoint });
-        var worker = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        _workers.Add(worker);
-        var prepared = await worker.PrepareAsync(Runner.PrepareInfo(1), None);
-        worker.Init(Runner.InitInfo(0, Runner.Widen(prepared.Env)));
+        var engine = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var lines = new List<string>();
+        var preparation = new Prepared(engine, await engine.Prepare!(PrepareOptions(1, lines.Add)), lines);
+        var worker = await StartedAsync(preparation);
+        _workers.Add((preparation, worker));
         return worker;
     }
 
-    private string NewArtifactsDir()
-    {
-        var artifactsDir = Directory.CreateTempSubdirectory("e2e-provider-recording-").FullName;
-        _made.Add(artifactsDir);
-        return artifactsDir;
-    }
+    private static EngineCall Call(CancellationToken signal = default) =>
+        new(signal, TimeSpan.FromSeconds(30), OperationOrigin.Test);
+
+    private static Task StartVideoAsync(EngineSessionHandle handle, CancellationToken signal = default) =>
+        handle.Artifacts!.StartVideo!(Call(signal));
+
+    private static Task<IReadOnlyList<VideoSegment>> StopVideoAsync(
+        EngineSessionHandle handle,
+        CancellationToken signal = default
+    ) => handle.Artifacts!.StopVideo!(Call(signal));
 
     /// <summary>A provider that records: its stop writes <c>replay.mp4</c>, or whatever name it is told to report.</summary>
     private sealed class RecordingCloud : ToyCloud

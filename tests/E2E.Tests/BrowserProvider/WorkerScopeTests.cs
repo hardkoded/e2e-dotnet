@@ -5,33 +5,30 @@
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using Microsoft.Extensions.Time.Testing;
+using static E2E.Tests.BrowserProvider.WebProviderHarness;
 
 namespace E2E.Tests.BrowserProvider;
 
 /// <summary>
-/// <c>describe('worker scope')</c> of upstream <c>browser-provider.test.ts</c>. A port worker is a <see cref="WebEngineAdapter"/> whose
-/// <c>Init</c> ran, an attempt is a <c>StartAsync</c> and the dispose of its session, and the worker's own dispose is
-/// <c>DisposeAsync</c>. Two differences from upstream, both in the port's engine. It keeps no browser connection between
-/// attempts, so a dropped browser is seen when the attempt that rode it ends, where upstream sees it when the next one starts.
-/// And its start runs on promises that already settled, so the lines two concurrent leases log arrive in the order the code
-/// runs them, where upstream's interleave. Not ported: "releases the replacement on dispose even when ending the attempt
-/// failed", because the port's <c>DisposeAsync</c> does not end an attempt (the session's dispose does), so it has no
-/// <c>endAttempt</c> to fail.
+/// <c>describe('worker scope')</c> of upstream <c>browser-provider.test.ts</c>, on the v2 web engine's <c>Prepare</c>, <c>Start</c>,
+/// <c>Open</c> and dispose hooks. One difference from upstream is in the port's engine: it replaces a browser that drops while a handle
+/// rides it, not one that drops between handles. And its start runs on promises that already settled, so the lines two concurrent leases
+/// log arrive in the order the code runs them, where upstream's interleave.
+/// Not ported: "leases a replacement once when a restarted worker cannot reach the browser prepare leased", "finishes releasing the
+/// replacement before a worker start cancelled during %s returns" (the port's worker connects at its first open, not at its start) and
+/// "releases the replacement on dispose even when closing a handle failed".
 /// </summary>
 public sealed class WorkerScopeTests
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
-    /// <summary>Partial: the two slots lease at once, and the port's leases settle in the order the code runs them, so the lines they log are compared without their order.</summary>
     [Fact]
     public async Task Leases_one_browser_per_slot_at_prepare_hands_the_declared_fields_to_the_workers_and_each_worker_attaches_to_its_own_PARTIAL_the_order_of_the_concurrent_lines_is_not_checked()
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var lines = new List<string>();
-        var result = await runner.PrepareAsync(Runner.PrepareInfo(2, lines.Add), None);
-        Assert.Equal(2, result.Workers);
+        var preparation = await PreparedAsync(cloud, 2, dialer);
+        var (result, lines) = (preparation.Result, preparation.Lines);
         Assert.Equal(
             [(0, 2, (string?)null, "run-1", "web"), (1, 2, null, "run-1", "web")],
             cloud
@@ -52,24 +49,23 @@ public sealed class WorkerScopeTests
             ],
             lines.Skip(1).Order(StringComparer.Ordinal)
         );
-        var variable = Runner.LeasesVariableIn(result.Env.Keys);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse(
-                    """{"slots":2,"leases":[{"id":"lease-0","cdpEndpoint":"wss://0.example"},{"id":"lease-1","cdpEndpoint":"wss://1.example"}]}"""
-                ),
-                JsonNode.Parse(result.Env[variable])
-            )
+        Assert.Equal(
+            [("run-1", "web", 0, 2), ("run-1", "web", 1, 2)],
+            result.Workers!.Select(worker => (worker.RunId, worker.TargetName, worker.Slot, worker.Slots))
+        );
+        // Only the declared fields travel to the workers, not the provider's own object.
+        Assert.All(result.Workers!, worker => Assert.IsNotType<ToyLease>(worker.Lease));
+        Assert.Equal(
+            [("lease-0", "wss://0.example"), ("lease-1", "wss://1.example")],
+            result.Workers!.Select(worker => (worker.Lease!.Id, worker.Lease.CdpEndpoint))
         );
 
         // Nothing was attached in the runner: leasing is not connecting.
         Assert.Empty(dialer.Endpoints);
 
-        // A worker reads its slot's lease from the environment and attaches to that endpoint.
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(1, new Dictionary<string, string?> { [variable] = result.Env[variable] }));
-        await Runner.RunAttemptAsync(worker, "a1");
-        await worker.DisposeAsync();
+        var worker = await StartedAsync(preparation, 1);
+        await RunAttemptAsync(worker, "a1");
+        await DisposeAsync(worker);
         Assert.Equal(["wss://1.example"], dialer.Endpoints);
 
         // The worker acquired nothing of its own, so it released nothing.
@@ -77,12 +73,12 @@ public sealed class WorkerScopeTests
         Assert.Empty(cloud.Released);
 
         // The runner releases what it leased, handing back the provider's own objects.
-        var finished = new List<string>();
-        await runner.FinishAsync(Runner.FinishInfo(finished.Add), None);
+        lines.Clear();
+        await preparation.DisposeAsync();
         Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds.Order(StringComparer.Ordinal));
         Assert.Equal(100, Assert.IsType<ToyLease>(cloud.Released[0]).Secret.Length);
-        Assert.Equal(["toy-cloud: released 2 browser(s)"], finished);
-        await runner.FinishAsync(Runner.FinishInfo(), None);
+        Assert.Equal(["toy-cloud: released 2 browser(s)"], lines);
+        await preparation.DisposeAsync();
         Assert.Equal(2, cloud.Released.Count);
     }
 
@@ -90,28 +86,24 @@ public sealed class WorkerScopeTests
     public async Task Leases_nothing_for_a_target_with_no_slots()
     {
         var cloud = new ToyCloud();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var result = await runner.PrepareAsync(Runner.PrepareInfo(0), None);
+        var result = (await PreparedAsync(cloud, 0)).Result;
         Assert.Null(result.Workers);
-        Assert.Empty(result.Env);
+        Assert.Null(result.Dispose);
         Assert.Empty(cloud.Acquired);
-        await runner.FinishAsync(Runner.FinishInfo(), None);
         Assert.Empty(cloud.Released);
     }
 
     [Fact]
-    public async Task Holds_the_slots_that_leased_when_another_fails_so_finish_releases_them_and_fails_the_run_before_any_test()
+    public async Task Releases_the_slots_that_leased_when_another_fails_and_fails_the_run_before_any_test()
     {
         var cloud = new ToyCloud(failSlot: 1);
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var error = await Assert.ThrowsAsync<EngineException>(() => runner.PrepareAsync(Runner.PrepareInfo(2), None));
+        var error = await Assert.ThrowsAsync<EngineException>(() => PreparedAsync(cloud, 2));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
             "browser provider \"toy-cloud\" could not lease a browser: no capacity for slot 1",
             error.Message,
             StringComparison.Ordinal
         );
-        await runner.FinishAsync(Runner.FinishInfo(), None);
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
     }
 
@@ -120,11 +112,9 @@ public sealed class WorkerScopeTests
     {
         var cloud = new ToyCloud(failSlot: 1, failRelease: true);
         var notices = new List<string>();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
+        var engine = EngineOf(cloud);
         const string detail = "browser provider \"toy-cloud\" could not release browser lease-0: stop failed";
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
-            runner.PrepareAsync(Runner.PrepareInfo(2, notices.Add), None)
-        );
+        var error = await Assert.ThrowsAsync<EngineException>(() => engine.Prepare!(PrepareOptions(2, notices.Add)));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal(
             $"browser provider \"toy-cloud\" could not lease a browser: no capacity for slot 1\n{detail}",
@@ -149,8 +139,8 @@ public sealed class WorkerScopeTests
                     ? Task.FromException(new InvalidOperationException("access denied"))
                     : Task.FromException(new InvalidOperationException("service unavailable")),
         };
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        var error = await Assert.ThrowsAsync<EngineException>(() => runner.PrepareAsync(Runner.PrepareInfo(3), None));
+        var engine = EngineOf(cloud);
+        var error = await Assert.ThrowsAsync<EngineException>(() => engine.Prepare!(PrepareOptions(3)));
         Assert.Contains(
             "no capacity for slot 2\nbrowser provider \"toy-cloud\" could not release browser lease-0: access denied; could not release browser lease-1: service unavailable",
             error.Message,
@@ -172,8 +162,8 @@ public sealed class WorkerScopeTests
             },
         };
         var notices = new List<string>();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud }) { Clock = clock };
-        var preparing = runner.PrepareAsync(Runner.PrepareInfo(2, notices.Add), None);
+        var engine = EngineOf(cloud, clock: clock);
+        var preparing = engine.Prepare!(PrepareOptions(2, notices.Add));
         await Eventually(() => cloud.Released.Count == 1);
         clock.Advance(TimeSpan.FromMilliseconds(29_999));
         Assert.Equal("lease-0", cloud.Released[0].Id);
@@ -202,8 +192,8 @@ public sealed class WorkerScopeTests
                     ? Task.FromException(new InvalidOperationException("stop failed"))
                     : new TaskCompletionSource().Task,
         };
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud }) { Clock = clock };
-        var preparing = runner.PrepareAsync(Runner.PrepareInfo(3), None);
+        var engine = EngineOf(cloud, clock: clock);
+        var preparing = engine.Prepare!(PrepareOptions(3));
         await Eventually(() => cloud.Released.Count == 2);
         clock.Advance(TimeSpan.FromSeconds(30));
         var error = await Assert.ThrowsAsync<EngineException>(() => preparing);
@@ -225,14 +215,10 @@ public sealed class WorkerScopeTests
             OnRelease = (_, _, _) =>
                 Interlocked.Increment(ref releases) == 1 ? Task.CompletedTask : new TaskCompletionSource().Task,
         };
-        var (runner, _) = await Runner.PreparedAsync(cloud, 2);
+        var preparation = await PreparedAsync(cloud, 2);
         using var abort = new CancellationTokenSource();
-        var finishing = runner.FinishAsync(
-            Runner.FinishInfo() with
-            {
-                CleanupTimeout = TimeSpan.FromMilliseconds(50),
-            },
-            abort.Token
+        var finishing = preparation.Result.Dispose!(
+            new EngineDisposeOptions { Timeout = TimeSpan.FromMilliseconds(50), Signal = abort.Token }
         );
         // The first release settles before the abort.
         await Eventually(() => Volatile.Read(ref releases) == 2);
@@ -247,14 +233,10 @@ public sealed class WorkerScopeTests
     public async Task Stops_waiting_for_a_prepared_release_once_the_dispose_signal_aborts_and_skips_the_sweep_past_its_deadline()
     {
         var cloud = new ToyCloud(sweep: ToySweep.Open) { OnRelease = (_, _, _) => new TaskCompletionSource().Task };
-        var (runner, _) = await Runner.PreparedAsync(cloud, 1);
+        var preparation = await PreparedAsync(cloud, 1);
         using var abort = new CancellationTokenSource();
-        var finishing = runner.FinishAsync(
-            Runner.FinishInfo() with
-            {
-                CleanupTimeout = TimeSpan.FromMilliseconds(50),
-            },
-            abort.Token
+        var finishing = preparation.Result.Dispose!(
+            new EngineDisposeOptions { Timeout = TimeSpan.FromMilliseconds(50), Signal = abort.Token }
         );
         await abort.CancelAsync();
         var error = await Assert.ThrowsAsync<EngineException>(() => finishing);
@@ -279,9 +261,9 @@ public sealed class WorkerScopeTests
                 throw new InvalidOperationException("stop failed");
             },
         };
-        var (runner, _) = await Runner.PreparedAsync(cloud, 2);
+        var preparation = await PreparedAsync(cloud, 2);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            runner.FinishAsync(Runner.FinishInfo() with { CleanupTimeout = TimeSpan.FromSeconds(1) }, None)
+            preparation.Result.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(1) })
         );
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal(
@@ -305,8 +287,8 @@ public sealed class WorkerScopeTests
     public async Task Treats_an_acquire_that_throws_before_its_first_await_like_any_other_failed_slot()
     {
         var sync = new SyncProvider();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = sync });
-        var error = await Assert.ThrowsAsync<EngineException>(() => runner.PrepareAsync(Runner.PrepareInfo(2), None));
+        var engine = EngineOf(sync);
+        var error = await Assert.ThrowsAsync<EngineException>(() => engine.Prepare!(PrepareOptions(2)));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains("token missing", error.Message, StringComparison.Ordinal);
     }
@@ -315,9 +297,8 @@ public sealed class WorkerScopeTests
     public async Task Reports_a_release_failure_once_every_lease_was_tried()
     {
         var cloud = new ToyCloud(failRelease: true);
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
-        await runner.PrepareAsync(Runner.PrepareInfo(2), None);
-        var error = await Assert.ThrowsAsync<EngineException>(() => runner.FinishAsync(Runner.FinishInfo(), None));
+        var preparation = await PreparedAsync(cloud, 2);
+        var error = await Assert.ThrowsAsync<EngineException>(() => preparation.DisposeAsync());
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
             "browser provider \"toy-cloud\" could not release browser lease-0: stop failed; could not release browser lease-1: stop failed",
@@ -325,20 +306,6 @@ public sealed class WorkerScopeTests
             StringComparison.Ordinal
         );
         Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds.Order(StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public async Task Rejects_leases_too_large_for_a_worker_environment_by_bytes()
-    {
-        // Multi-byte characters: the cap is on bytes, not string length.
-        var oversized = new InlineProvider("huge", request =>
-            Task.FromResult(
-                new BrowserLease { Id = $"l-{request.Slot}", CdpEndpoint = "wss://d.example/" + new string('ż', 9_000) }
-            )
-        );
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = oversized });
-        var error = await Assert.ThrowsAsync<EngineException>(() => runner.PrepareAsync(Runner.PrepareInfo(1), None));
-        Assert.Contains("the worker environment carries at most 16384", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Partial: an id is typed as a string, so upstream's <c>{ id: 7 }</c> cannot be written; a null id is the nearest case.</summary>
@@ -349,17 +316,14 @@ public sealed class WorkerScopeTests
         foreach (var lease in leases)
         {
             var odd = new InlineProvider("odd", _ => Task.FromResult(lease!));
-            var runner = new WebEngineAdapter(new WebEngineOptions { Browser = odd });
-            var error = await Assert.ThrowsAsync<EngineException>(() =>
-                runner.PrepareAsync(Runner.PrepareInfo(1), None)
-            );
+            var engine = EngineOf(odd);
+            var error = await Assert.ThrowsAsync<EngineException>(() => engine.Prepare!(PrepareOptions(1)));
             Assert.Equal("ENGINE_FAILURE", error.Code);
             Assert.Contains(
                 "browser provider \"odd\" returned a lease without an id and a cdpEndpoint",
                 error.Message,
                 StringComparison.Ordinal
             );
-            await runner.FinishAsync(Runner.FinishInfo(), None);
             Assert.Empty(odd.Released);
         }
     }
@@ -387,10 +351,8 @@ public sealed class WorkerScopeTests
                     request.Slot == 0 ? new BrowserLease { Id = "lease-0", CdpEndpoint = "wss://0.example" } : bad
                 )
             );
-            var runner = new WebEngineAdapter(new WebEngineOptions { Browser = mixed });
-            var error = await Assert.ThrowsAsync<EngineException>(() =>
-                runner.PrepareAsync(Runner.PrepareInfo(2), None)
-            );
+            var engine = EngineOf(mixed);
+            var error = await Assert.ThrowsAsync<EngineException>(() => engine.Prepare!(PrepareOptions(2)));
             Assert.Equal("ENGINE_FAILURE", error.Code);
             Assert.Equal("browser provider \"mixed\" returned a lease without an id and a cdpEndpoint", error.Message);
 
@@ -403,10 +365,8 @@ public sealed class WorkerScopeTests
     [Fact]
     public async Task Keeps_a_configuration_error_from_acquire_a_configuration_error_named_after_the_provider()
     {
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = new KeylessProvider() });
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            runner.PrepareAsync(Runner.PrepareInfo(1), None)
-        );
+        var engine = EngineOf(new KeylessProvider());
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() => engine.Prepare!(PrepareOptions(1)));
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Equal("browser provider \"keyless\" could not lease a browser: TOY_API_KEY is not set", error.Message);
     }
@@ -427,9 +387,9 @@ public sealed class WorkerScopeTests
                 : Task.CompletedTask;
         };
         var lines = new List<string>();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
+        var engine = EngineOf(cloud);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            runner.PrepareAsync(Runner.PrepareInfo(1, lines.Add), controller.Token)
+            engine.Prepare!(PrepareOptions(1, lines.Add) with { Signal = controller.Token })
         );
         Assert.Equal("CANCELLED", error.Code);
         Assert.Equal("browser lease from \"toy-cloud\" cancelled", error.Message);
@@ -445,9 +405,9 @@ public sealed class WorkerScopeTests
         var cloud = new ToyCloud();
         using var controller = new CancellationTokenSource();
         await controller.CancelAsync();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
+        var engine = EngineOf(cloud);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            runner.PrepareAsync(Runner.PrepareInfo(2), controller.Token)
+            engine.Prepare!(PrepareOptions(2) with { Signal = controller.Token })
         );
         Assert.Equal("CANCELLED", error.Code);
         Assert.Equal("browser lease from \"toy-cloud\" cancelled", error.Message);
@@ -471,8 +431,8 @@ public sealed class WorkerScopeTests
         var clock = new FakeTimeProvider();
         using var controller = new CancellationTokenSource();
         var lines = new List<string>();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud }) { Clock = clock };
-        var preparing = runner.PrepareAsync(Runner.PrepareInfo(2, lines.Add), controller.Token);
+        var engine = EngineOf(cloud, clock: clock);
+        var preparing = engine.Prepare!(PrepareOptions(2, lines.Add) with { Signal = controller.Token });
         await LeaseTestKit.Eventually(() => lines.Contains("toy-cloud: leased lease-0"));
         await controller.CancelAsync();
         await LeaseTestKit.Eventually(() => cloud.ReleasedIds.SequenceEqual(["lease-0"]));
@@ -500,8 +460,8 @@ public sealed class WorkerScopeTests
         var cloud = new ToyCloud(failSlot: 1);
         var grant = LeaseTestKit.StallSlot(cloud, 2);
         var clock = new CountingClock();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud }) { Clock = clock };
-        var preparing = runner.PrepareAsync(Runner.PrepareInfo(3), None);
+        var engine = EngineOf(cloud, clock: clock);
+        var preparing = engine.Prepare!(PrepareOptions(3));
         await LeaseTestKit.Eventually(() => cloud.ReleasedIds.SequenceEqual(["lease-0"]));
         Assert.False(preparing.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(5_000));
@@ -538,8 +498,8 @@ public sealed class WorkerScopeTests
         };
         var clock = new CountingClock();
         using var caller = new CancellationTokenSource();
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud }) { Clock = clock };
-        var preparing = runner.PrepareAsync(Runner.PrepareInfo(2), caller.Token);
+        var engine = EngineOf(cloud, clock: clock);
+        var preparing = engine.Prepare!(PrepareOptions(2) with { Signal = caller.Token });
         await LeaseTestKit.Eventually(() => waiting.IsCancellationRequested);
         Assert.True(deleted);
         Assert.False(caller.IsCancellationRequested);
@@ -558,77 +518,66 @@ public sealed class WorkerScopeTests
         var timedOut = new InlineProvider("slow", _ =>
             throw new EngineException(EngineErrorCodes.OperationTimeout, "session API timed out", retryable: false)
         );
-        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = timedOut });
-        var error = await Assert.ThrowsAsync<EngineException>(() => runner.PrepareAsync(Runner.PrepareInfo(1), None));
+        var engine = EngineOf(timedOut);
+        var error = await Assert.ThrowsAsync<EngineException>(() => engine.Prepare!(PrepareOptions(1)));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal("browser provider \"slow\" could not lease a browser: session API timed out", error.Message);
     }
 
     [Fact]
-    public async Task Fails_init_when_prepare_left_nothing_it_can_read_or_the_slot_is_outside_the_leases()
+    public async Task Fails_the_worker_start_when_prepare_handed_it_nothing_it_can_read_or_no_lease_PARTIAL_a_typed_worker_entry_is_not_a_string()
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var variable = Runner.LeasesVariableIn(env.Keys);
-        var bare = Assert.Throws<EngineException>(() => dialer.Engine(cloud).Init(Runner.InitInfo(0)));
-        Assert.Equal("ENGINE_FAILURE", bare.Code);
-        Assert.Contains(
-            "browser provider \"toy-cloud\" prepared nothing for target \"web\"",
-            bare.Message,
-            StringComparison.Ordinal
-        );
-        foreach (
-            var raw in new[]
-            {
-                "not json",
-                "[]",
-                """{"slots":1,"leases":[{"id":"x"}]}""",
-                """{"slots":-1,"leases":[]}""",
-            }
-        )
+        var engine = EngineOf(cloud, dialer);
+        WebResource?[] malformed =
+        [
+            null,
+            new WebResource("", "web", 0, 1),
+            new WebResource("run-1", "web", 1, 1),
+            new WebResource("run-1", "web", 0, 1) { Lease = new BrowserLease { Id = "x" } },
+        ];
+        foreach (var data in malformed)
         {
-            var unreadable = Assert.Throws<EngineException>(() =>
-                dialer.Engine(cloud).Init(Runner.InitInfo(0, new Dictionary<string, string?> { [variable] = raw }))
+            var error = await Assert.ThrowsAsync<EngineException>(() => StartAsync(engine, data));
+            Assert.Equal("ENGINE_FAILURE", error.Code);
+            Assert.Contains(
+                "browser provider \"toy-cloud\" prepared nothing for this worker",
+                error.Message,
+                StringComparison.Ordinal
             );
-            Assert.Contains("prepared nothing for target \"web\"", unreadable.Message, StringComparison.Ordinal);
         }
 
-        var outside = Assert.Throws<EngineException>(() =>
-            dialer
-                .Engine(cloud)
-                .Init(Runner.InitInfo(1, new Dictionary<string, string?> { [variable] = env[variable] }))
+        var unleased = await Assert.ThrowsAsync<EngineException>(() =>
+            StartAsync(engine, new WebResource("run-1", "web", 0, 1))
         );
         Assert.Contains(
-            "worker slot 1 is outside the 1 browser(s) \"toy-cloud\" leased",
-            outside.Message,
+            "worker slot 0 has no browser \"toy-cloud\" leased",
+            unleased.Message,
             StringComparison.Ordinal
         );
         Assert.Empty(dialer.Endpoints);
     }
 
-    /// <summary>Partial: the port keeps no browser connection between attempts, so the browser drops while an attempt rides it and the replacement is leased at the next start; upstream drops it between attempts.</summary>
+    /// <summary>Partial: the port replaces a browser that drops while a handle rides it, not one that drops between handles as upstream does.</summary>
     [Fact]
-    public async Task Leases_a_replacement_in_the_worker_once_its_browser_dropped_releases_only_what_the_worker_acquired_and_the_rest_on_dispose_PARTIAL_the_drop_is_seen_when_the_attempt_ends_not_at_the_next_start()
+    public async Task Leases_a_replacement_in_the_worker_once_its_browser_dropped_reports_its_progress_releases_only_what_the_worker_acquired_and_the_rest_on_dispose_PARTIAL_the_drop_is_seen_when_the_handle_closes_not_at_the_next_open()
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var (runner, env) = await Runner.PreparedAsync(cloud, 2);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        await Runner.RunAttemptAsync(worker, "a1");
-
-        // A connected browser is kept across attempts: no new lease.
+        var preparation = await PreparedAsync(cloud, 2, dialer);
+        var lines = new List<string>();
+        var worker = await StartedAsync(preparation, 0, lines.Add);
+        await RunAttemptAsync(worker, "a1");
         Assert.Equal(2, cloud.Acquired.Count);
+        Assert.Empty(lines);
 
-        // The browser drops while the next attempt rides it.
-        var second = await worker.StartAsync(Runner.Attempt("a2"), None);
-        dialer.Browsers[1].Drop();
-        await second.DisposeAsync();
-        Assert.Equal(2, cloud.Acquired.Count);
-
-        var third = await worker.StartAsync(Runner.Attempt("a3"), None);
-        Assert.Equal(["wss://0.example", "wss://0.example", "wss://2.example"], dialer.Endpoints);
+        var second = await OpenedAsync(worker, "a2");
+        dialer.Browsers[0].Drop();
+        await CloseAsync(second);
+        var third = await OpenedAsync(worker, "a3");
+        Assert.Equal(["toy-cloud: starting"], lines);
+        Assert.Equal(["wss://0.example", "wss://2.example"], dialer.Endpoints);
 
         // The replacement is asked for the same slot, from the worker, with no attempt id.
         Assert.Equal(
@@ -637,55 +586,54 @@ public sealed class WorkerScopeTests
         );
         Assert.Null(cloud.Acquired[^1].AttemptId);
 
-        // The dead lease came from prepare: the runner's finish releases it, not the worker.
+        // The dead lease came from prepare: the runner's dispose releases it, not the worker.
         Assert.Empty(cloud.Released);
-        dialer.Browsers[2].Drop();
-        await third.DisposeAsync();
-
-        await using var fourth = await worker.StartAsync(Runner.Attempt("a4"), None);
+        dialer.Browsers[1].Drop();
+        await CloseAsync(third);
+        var fourth = await OpenedAsync(worker, "a4");
 
         // A dead replacement is the worker's own to release.
         Assert.Equal(["lease-2"], cloud.ReleasedIds);
-        await fourth.DisposeAsync();
-        await worker.DisposeAsync();
+        await CloseAsync(fourth);
+        await DisposeAsync(worker);
         Assert.Equal(["lease-2", "lease-3"], cloud.ReleasedIds);
 
-        await runner.FinishAsync(Runner.FinishInfo(), None);
-        Assert.Equal(["lease-2", "lease-3", "lease-0", "lease-1"], cloud.ReleasedIds.Take(4));
+        await preparation.DisposeAsync();
+        Assert.Equal(["lease-2", "lease-3", "lease-0", "lease-1"], cloud.ReleasedIds);
     }
 
-    /// <summary>Partial: the port keeps no browser connection between attempts, so the browser drops while an attempt rides it and the replacement is leased at the next start; upstream drops it between attempts.</summary>
     [Fact]
-    public async Task Reports_the_progress_a_replacement_lease_logs_through_the_workers_line_to_the_reporter_PARTIAL_the_drop_is_seen_when_the_attempt_ends_not_at_the_next_start()
+    public async Task Opens_a_second_context_on_the_workers_browser_no_lease_attach_or_release_of_its_own_and_the_browser_outlives_it()
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var lines = new List<string>();
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env, lines.Add));
-        await Runner.RunAttemptAsync(worker, "a1");
-        Assert.Empty(lines);
-        var second = await worker.StartAsync(Runner.Attempt("a2"), None);
-        dialer.Browsers[1].Drop();
-        await second.DisposeAsync();
-        await Runner.RunAttemptAsync(worker, "a3");
-        Assert.Equal(["toy-cloud: starting"], lines);
-        await worker.DisposeAsync();
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var first = await OpenedAsync(worker);
+        var second = await OpenedAsync(worker);
+        await CloseAsync(second);
+        Assert.Single(cloud.Acquired);
+        Assert.Empty(cloud.Released);
+        Assert.Single(dialer.Endpoints);
+        Assert.True(dialer.Browsers[0].Browser.IsConnected);
+
+        await CloseAsync(first);
+        await DisposeAsync(worker);
+        await preparation.DisposeAsync();
+        Assert.Equal(["lease-0"], cloud.ReleasedIds);
     }
 
-    /// <summary>Partial: the port keeps no browser connection between attempts, so the browser drops while an attempt rides it and the replacement is leased at the next start; upstream drops it between attempts.</summary>
+    /// <summary>Partial: the port replaces a browser that drops while a handle rides it, not one that drops between handles as upstream does.</summary>
     [Fact]
-    public async Task Gives_back_a_replacement_that_arrives_after_the_worker_was_disposed_and_never_commits_it_PARTIAL_the_drop_is_seen_when_the_attempt_ends_not_at_the_next_start()
+    public async Task Gives_back_a_replacement_that_arrives_after_the_worker_was_disposed_and_never_commits_it_PARTIAL_the_drop_is_seen_when_the_handle_closes_not_at_the_next_open()
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var first = await worker.StartAsync(Runner.Attempt("a1"), None);
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var first = await OpenedAsync(worker, "a1");
         dialer.Browsers[0].Drop();
-        await first.DisposeAsync();
+        await CloseAsync(first);
         var granted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var requested = false;
         cloud.OnAcquire = async (request, token) =>
@@ -694,59 +642,47 @@ public sealed class WorkerScopeTests
             await granted.Task;
             return await cloud.Grant(request);
         };
-        var starting = Assert.ThrowsAsync<EngineException>(() => worker.StartAsync(Runner.Attempt("a2"), None));
+        var opening = Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a2"));
         await PollAsync(() => requested);
-        await worker.DisposeAsync();
+        await DisposeAsync(worker);
         Assert.Empty(cloud.Released);
         granted.SetResult();
-        var error = await starting;
+        var error = await opening;
         Assert.Equal("CANCELLED", error.Code);
         await PollAsync(() => cloud.ReleasedIds.SequenceEqual(["lease-1"]));
         Assert.Equal(["wss://0.example"], dialer.Endpoints);
     }
 
-    /// <summary>Partial: the port keeps no browser connection between attempts, so the browser drops while an attempt rides it and the replacement is leased at the next start; upstream drops it between attempts.</summary>
+    /// <summary>Partial: the port replaces a browser that drops while a handle rides it, not one that drops between handles as upstream does.</summary>
     [Fact]
-    public async Task Fails_the_attempt_start_naming_the_provider_when_no_replacement_can_be_leased_PARTIAL_the_drop_is_seen_when_the_attempt_ends_not_at_the_next_start()
+    public async Task Names_the_provider_when_a_replacement_cannot_be_leased_and_preserves_a_configuration_error_PARTIAL_the_drop_is_seen_when_the_handle_closes_not_at_the_next_open()
     {
         var cloud = new ToyCloud();
         var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var first = await worker.StartAsync(Runner.Attempt("a1"), None);
+        var preparation = await PreparedAsync(cloud, 1, dialer);
+        var worker = await StartedAsync(preparation);
+        var first = await OpenedAsync(worker, "a1");
         dialer.Browsers[0].Drop();
-        await first.DisposeAsync();
+        await CloseAsync(first);
         cloud.OnAcquire = (request, token) => throw new InvalidOperationException("quota exhausted");
-        var error = await Assert.ThrowsAsync<EngineException>(() => worker.StartAsync(Runner.Attempt("a2"), None));
+        var error = await Assert.ThrowsAsync<EngineException>(() => OpenedAsync(worker, "a2"));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
             "browser provider \"toy-cloud\" could not lease a browser: quota exhausted",
             error.Message,
             StringComparison.Ordinal
         );
-        await worker.DisposeAsync();
-        Assert.Empty(cloud.Released);
-    }
 
-    [Fact]
-    public async Task Keeps_a_configuration_error_from_a_replacement_lease_a_configuration_error_named_after_the_provider()
-    {
-        var cloud = new ToyCloud();
-        var dialer = new Dialer();
-        var (_, env) = await Runner.PreparedAsync(cloud, 1);
-        var worker = dialer.Engine(cloud);
-        worker.Init(Runner.InitInfo(0, env));
-        var first = await worker.StartAsync(Runner.Attempt("a1"), None);
-        dialer.Browsers[0].Drop();
-        await first.DisposeAsync();
         cloud.OnAcquire = (request, token) =>
             throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY is not set");
-        var opening = Assert.ThrowsAsync<ConfigurationException>(() => worker.StartAsync(Runner.Attempt("a2"), None));
-        var error = await opening;
-        Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Equal("browser provider \"toy-cloud\" could not lease a browser: TOY_API_KEY is not set", error.Message);
-        await worker.DisposeAsync();
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => OpenedAsync(worker, "a3"));
+        Assert.Equal("INVALID_CONFIG", refused.Code);
+        Assert.Equal(
+            "browser provider \"toy-cloud\" could not lease a browser: TOY_API_KEY is not set",
+            refused.Message
+        );
+        await DisposeAsync(worker);
+        Assert.Empty(cloud.Released);
     }
 
     private static async Task PollAsync(Func<bool> condition)

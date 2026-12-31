@@ -45,7 +45,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         }
     }
 
-    private async Task<Context> Host(IEngine engine, LaunchOptions? options = null)
+    private async Task<Context> Host<TWorkerData>(Engine<TWorkerData> engine, LaunchOptions? options = null)
     {
         var opened = await Launch.LaunchAsync(
             engine,
@@ -59,7 +59,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         return opened;
     }
 
-    private PreparedEngine Prepare(IEngine engine, LaunchApp? app = null) =>
+    private PreparedEngine Prepare<TWorkerData>(Engine<TWorkerData> engine, LaunchApp? app = null) =>
         Launch.Prepare(
             engine,
             new PrepareOptions
@@ -70,44 +70,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
             }
         );
 
-    private Task<Context> LaunchWith(IEngine engine, LaunchApp app, Blob storage) =>
-        Launch.LaunchAsync(
-            engine,
-            new LaunchOptions
-            {
-                App = app,
-                Cwd = _dir,
-                Env = new Dictionary<string, string?>(),
-                Storage = storage,
-            }
-        );
-
-    private async Task<Context> Host(Engine<object> engine, LaunchOptions? options = null)
-    {
-        var opened = await Launch.LaunchAsync(
-            engine,
-            (options ?? new LaunchOptions()) with
-            {
-                Cwd = _dir,
-                Env = new Dictionary<string, string?>(),
-            }
-        );
-        _launched.Add(opened);
-        return opened;
-    }
-
-    private PreparedEngine Prepare(Engine<object> engine, LaunchApp? app = null) =>
-        Launch.Prepare(
-            engine,
-            new PrepareOptions
-            {
-                App = app ?? FakeApp,
-                Cwd = _dir,
-                Env = new Dictionary<string, string?>(),
-            }
-        );
-
-    private Task<Context> LaunchWith(Engine<object> engine, LaunchApp app, Blob storage) =>
+    private Task<Context> LaunchWith<TWorkerData>(Engine<TWorkerData> engine, LaunchApp app, Blob storage) =>
         Launch.LaunchAsync(
             engine,
             new LaunchOptions
@@ -178,7 +141,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
     {
         var app = new LaunchApp { Url = "https://shop.example.test/" };
         var context = await Host(
-            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
+            WebEngine.Create(new WebEngineOptions { Headless = true }),
             new LaunchOptions { App = app }
         );
         var web = Assert.IsType<WebContext>(context);
@@ -201,13 +164,13 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
             )
         );
         Assert.Equal("SESSION_INVALID", passwd.Code);
-        await using var runtime = Prepare(new WebEngineAdapter(new WebEngineOptions { Headless = true }), app);
+        await using var runtime = Prepare(WebEngine.Create(new WebEngineOptions { Headless = true }), app);
         var shared = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(runtime, new ContextOptions { Storage = Bytes("not json") })
         );
         Assert.Equal("SESSION_INVALID", shared.Code);
         var launch = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            LaunchWith(new WebEngineAdapter(new WebEngineOptions { Headless = true }), app, Bytes("not json"))
+            LaunchWith(WebEngine.Create(new WebEngineOptions { Headless = true }), app, Bytes("not json"))
         );
         Assert.Equal("SESSION_INVALID", launch.Code);
         Assert.Equal("Live tab", await web.Screen.TitleAsync());
