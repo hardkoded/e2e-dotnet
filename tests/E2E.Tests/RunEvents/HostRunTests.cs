@@ -259,6 +259,37 @@ public sealed class HostRunTests
     }
 
     [Fact]
+    public void Still_warns_for_an_unplaced_test_left_out_on_the_default_target_alone()
+    {
+        var config = E2EConfig.Parse(
+            """
+            {
+              "trace": "on-first-retry",
+              "targets": [
+                { "name": "web", "platform": "web", "app": { "url": "https://web.test" } },
+                { "name": "other", "platform": "web", "app": { "url": "https://other.test" } }
+              ]
+            }
+            """,
+            Directory.GetCurrentDirectory(),
+            _ => null
+        );
+        var test = Found("CartTests", "Adds_an_item");
+        var facts = Listen(out var listening);
+        using (listening)
+        {
+            HostRun.RunNotices(
+                config,
+                [test],
+                new Dictionary<string, string> { [HostTestFilters.LeftOutKey(test.Key, "web")] = "passed last run" }
+            );
+        }
+
+        var notice = Assert.IsType<NoticeEvent>(Assert.Single(facts));
+        Assert.Contains("1 test runs with retries: 0", notice.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Tells_the_step_that_finds_the_tests_with_how_long_it_took()
     {
         var facts = Listen(out var listening);
