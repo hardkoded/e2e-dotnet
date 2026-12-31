@@ -277,6 +277,8 @@ public sealed class WebEngineOptions
     /// them there; add a redirect target that needs them to <see cref="CredentialOrigins"/>.
     /// Names are case-insensitive and replace a header the page already sends under the same name.
     /// Routing every request turns the browser's HTTP cache off.
+    /// A header the browser sets itself, such as Cookie, Referer, Origin, Host, Proxy-*, or Sec-*, is rejected
+    /// (<c>INVALID_CONFIG</c>); Sec-GPC and Accept-Encoding are allowed.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
 
@@ -1479,11 +1481,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            if (ProtectedApp.BrowserOwned(name.ToLowerInvariant()) && !string.Equals(name, "accept-encoding", StringComparison.OrdinalIgnoreCase))
+            if (
+                ProtectedApp.BrowserOwned(name.ToLowerInvariant())
+                && !string.Equals(name, "accept-encoding", StringComparison.OrdinalIgnoreCase)
+            )
             {
                 throw new EngineException(
                     "INVALID_CONFIG",
-                    "app.headers cannot set \"" + name + "\": the browser sets it on each request and drops a configured value"
+                    "app.headers cannot set \""
+                        + name
+                        + "\": the browser sets it on each request and drops a configured value"
                 );
             }
         }

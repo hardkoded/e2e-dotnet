@@ -671,10 +671,14 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   actions and agent touches use touch input while `ClickAsync()`,
   `DblClickAsync()`, `HoverAsync()`, `SecondaryTapAsync()`, and
   `WebContext.Mouse` stay mouse input. See [Touchscreen](#touchscreen).
-- `Headers` go only to requests that start at the app's origin or one in
-  `CredentialOrigins`, and turn the browser HTTP cache off. `app.basicAuth` (set on the target's app, not on the engine) answers
+- `Headers` go only to requests the browser sends to the app's origin or one
+  in `CredentialOrigins`, and turn the browser HTTP cache off. Each redirect is
+  checked again: a redirect that leaves the allowed origins drops the headers,
+  and a redirect that lands on an allowed origin gets them. `app.basicAuth` (set on the target's app, not on the engine) answers
   a `401` from the same origins, and turns the cache off too. `CredentialOrigins` needs `Headers` or `app.basicAuth`. `Locale` and an `accept-language` header
-  together are `INVALID_CONFIG`.
+  together are `INVALID_CONFIG`, as is a header the browser sets itself, such
+  as `Cookie`, `Referer`, `Origin`, `Host`, `Proxy-*`, or `Sec-*`.
+  `Sec-GPC` and `Accept-Encoding` are allowed.
 - Firefox and WebKit send neither a configured `Sec-GPC` nor a configured `DNT`.
   Chromium sends both.
 - When a redirect changes a POST to a GET, the browser may strip body headers

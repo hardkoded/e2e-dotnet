@@ -452,7 +452,8 @@ internal static partial class Network
                 .Where(header =>
                     !header.Name.Equals("cookie", StringComparison.OrdinalIgnoreCase)
                     && !add.ContainsKey(header.Name)
-                    && !(drop is not null && drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value))
+                    && !(drop is not null && drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value)
+                )
                 .Concat(add.Select(header => (Name: header.Key, header.Value)))
                 .ToArray();
 
@@ -484,7 +485,9 @@ internal static partial class Network
                 var outHeaders = new List<(string Name, string Value)>(headers);
                 foreach (var (name, value) in configured)
                 {
-                    var index = outHeaders.FindIndex(header => string.Equals(header.Name, name, StringComparison.OrdinalIgnoreCase));
+                    var index = outHeaders.FindIndex(header =>
+                        string.Equals(header.Name, name, StringComparison.OrdinalIgnoreCase)
+                    );
                     if (index < 0)
                     {
                         outHeaders.Add((name, value));
@@ -516,7 +519,11 @@ internal static partial class Network
         // The origin of a hop's request, or null when it does not name one.
         private Uri? HopOrigin(JsonElement request)
         {
-            if (!request.TryGetProperty("url", out var url) || url.GetString() is not { } value || !Uri.TryCreate(value, UriKind.Absolute, out var parsed))
+            if (
+                !request.TryGetProperty("url", out var url)
+                || url.GetString() is not { } value
+                || !Uri.TryCreate(value, UriKind.Absolute, out var parsed)
+            )
             {
                 return null;
             }

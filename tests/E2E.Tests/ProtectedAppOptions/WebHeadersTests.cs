@@ -40,7 +40,10 @@ public sealed class WebHeadersTests
 
         // Sec-GPC and Accept-Encoding are allowed: the browser sets them too, but a configured value is kept.
         _ = WebEngine.Create(
-            new WebEngineOptions { Headers = new Dictionary<string, string> { ["Sec-GPC"] = "1", ["Accept-Encoding"] = "identity" } }
+            new WebEngineOptions
+            {
+                Headers = new Dictionary<string, string> { ["Sec-GPC"] = "1", ["Accept-Encoding"] = "identity" },
+            }
         );
     }
 
