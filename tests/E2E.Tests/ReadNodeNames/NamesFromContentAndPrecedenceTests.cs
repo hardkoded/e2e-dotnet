@@ -375,7 +375,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
-    public async Task Partial_Names_every_role_accname_allows_from_content_a_shadow_tree_included_and_a_reset_input_by_its_value_or_default()
+    public async Task Partial_Names_every_role_accname_allows_from_content_a_shadow_tree_included_and_a_reset_or_labelled_submit_input_by_its_value_or_default()
     {
         var html = """
             <div role="checkbox" aria-checked="false" data-testid="checkbox">Remember me</div>
@@ -393,6 +393,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <input type="submit" data-testid="submit-default">
             <button data-testid="plain">Plain</button>
             <input type="submit" value="Send" data-testid="submit-value">
+            <label for="start">Ready?</label> <input type="submit" id="start" value="Start quiz" data-testid="submit-labelled">
             <script>
               document.querySelector('x-button').attachShadow({ mode: 'open' }).innerHTML = '<slot name="icon"></slot><span>Custom</span>';
               document.querySelector('x-label').attachShadow({ mode: 'open' }).innerHTML = '<b>[</b><slot></slot><b>]</b>';
@@ -417,6 +418,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 ("submit-default", "button", "Submit"),
                 ("plain", "button", "Plain"),
                 ("submit-value", "button", "Send"),
+                ("submit-labelled", "button", "Start quiz"),
             ]
         );
 

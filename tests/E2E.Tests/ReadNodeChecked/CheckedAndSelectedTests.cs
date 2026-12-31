@@ -61,19 +61,24 @@ public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixtu
     }
 
     [Fact]
-    public async Task Applies_the_option_limit_to_offered_choices_after_hidden_options_are_excluded()
+    public async Task Applies_the_option_limit_to_offered_choices_after_hidden_options_are_excluded_and_keeps_the_selected_choice()
     {
         var excluded = string.Concat(Enumerable.Repeat("<option hidden>Excluded</option>", 60));
         var choices = string.Concat(
-            Enumerable.Range(0, 61).Select(index => $"<option data-testid=\"choice-{index}\">Choice {index}</option>")
+            Enumerable
+                .Range(0, 62)
+                .Select(index =>
+                    $"<option data-testid=\"choice-{index}\"{(index == 61 ? " selected" : "")}>Choice {index}</option>"
+                )
         );
         await chromium.Page.SetContentAsync($"<select aria-label=\"Many choices\">{excluded}{choices}</select>");
         var nodes = await chromium.CaptureAsync();
         Assert.Equal("Choice 0", Node(nodes, "choice-0").Name);
         Assert.Equal("Choice 59", Node(nodes, "choice-59").Name);
         Assert.DoesNotContain(nodes, node => node.TestId == "choice-60");
-        Assert.Equal(60, nodes.Count(node => node.Role == "option"));
-        Assert.Equal(61, await chromium.Page.GetByRole(AriaRole.Option).CountAsync());
+        Assert.True(Node(nodes, "choice-61").Selected);
+        Assert.Equal(61, nodes.Count(node => node.Role == "option"));
+        Assert.Equal(62, await chromium.Page.GetByRole(AriaRole.Option).CountAsync());
     }
 
     [Fact]

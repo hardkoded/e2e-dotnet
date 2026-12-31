@@ -116,6 +116,47 @@ public sealed class RoleMappingTests
     }
 
     [Fact]
+    public async Task Reads_the_expanded_state_of_a_details_group_from_its_open_attribute()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <details open data-testid="open"><summary>Shipping</summary><p>Ships tomorrow.</p></details>
+                <details data-testid="closed"><summary>Returns</summary><p>Within 30 days.</p></details>
+                """
+            )
+        );
+        var nodes = ByTestId(await CaptureAsync(site.Url));
+        Assert.Equal(("group", true), (nodes["open"].Role, nodes["open"].States?.Expanded));
+        Assert.Equal(("group", false), (nodes["closed"].Role, nodes["closed"].States?.Expanded));
+    }
+
+    [Fact]
+    public async Task Lists_the_fallback_an_object_renders_when_its_resource_fails_and_not_the_fallback_of_an_object_that_shows_its_resource()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                $"""
+                <object data="/missing.pdf" type="application/pdf"><p>Preview unavailable. <a href="#done">Download the PDF</a></p></object>
+                <object data="/missing-retry.pdf" type="application/pdf"><div><button style="float:left">Retry preview</button></div></object>
+                <object data="{Pixel}" type="image/gif" width="10" height="10"><a href="#shown">Image fallback</a></object>
+                """
+            )
+        );
+        var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+        await WebSemanticsTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            await E2E.Expect.That(session.Screen.GetByRole("link")).ToHaveTextAsync(["Download the PDF"]);
+            await E2E.Expect.That(session.Screen.GetByRole("button")).ToHaveTextAsync(["Retry preview"]);
+        });
+        Assert.Equal(
+            ["Download the PDF", "Retry preview"],
+            (await CaptureAsync(site.Url)).Where(node => node.Role is "link" or "button").Select(node => node.Name)
+        );
+    }
+
+    [Fact]
     public async Task Reports_ARIA_img_as_image_alongside_the_img_element()
     {
         using var site = await TinySite.StartAsync(

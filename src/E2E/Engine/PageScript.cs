@@ -43,6 +43,8 @@ internal static class PageScript
           };
           const leaves = new Set(["button", "link", "textbox", "checkbox", "radio", "searchbox", "heading", "status", "image", "tab",
             "option", "menuitem", "menuitemcheckbox", "menuitemradio", "switch", "slider", "spinbutton", "progressbar", "meter", "separator", "iframe"]);
+          // Upstream reads a frameset's frame as it reads an iframe.
+          const isFrameElement = (el) => tagOf(el) === "IFRAME" || tagOf(el) === "FRAME";
           // Port only: upstream has no leaf set, since its walk lists every child. An
           // editing host lists its children (the editor's document, and the editors nested in it).
           const isLeaf = (el, role) => !!role && leaves.has(role) && !isEditingHost(el);
@@ -62,38 +64,14 @@ internal static class PageScript
             const r = boundingRectOf(box);
             return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
           };
-          // Elements whose content is not text in a line: a form control's
-          // options or value, a picture, a frame, a drawn surface. Like a line
-          // break, each separates the words around it.
-          const lineBreaking = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "MATH", "CANVAS", "VIDEO", "AUDIO",
-            "IFRAME", "IMG", "INPUT", "SELECT", "TEXTAREA", "BR"]);
-          // Render visibility as the walk reads it: hidden, or a box with no
-          // size, which shows no words.
-          const invisible = (el, style) => {
-            if (hidden(el)) return true;
-            if (style.display === "contents") return false;
-            const box = boundingRectOf(el);
-            return !(box.width > 0 && box.height > 0);
-          };
-          // True when an element's text flows in its parent's line: a visible
-          // inline-level box. A slot has no box and shows the nodes assigned to
-          // it, so only its visibility counts: a hidden one hides the text they
-          // inherit it with, and a child that shows itself again is listed on
-          // its own.
-          const flowsInLine = memoized((el) => {
-            if (lineBreaking.has(tagOf(el).toUpperCase()) || isEditingHost(el)) return false;
-            const style = styleOf(el);
-            if (ariaHidden(el) || hidesSubtree(el, style)) return false;
-            if (el instanceof HTMLSlotElement ? style.visibility !== "visible" : invisible(el, style)) return false;
-            return isInlineLevel(style);
-          });
           // An element's rendered text with each inline descendant's text in
           // place. Anything else in the line reads as a space, except a hidden
           // inline element (a <wbr>, a zero-size span), which shows nothing.
           const lineRunOf = (el) => {
             let out = "";
             for (const child of renderedChildrenOf(el)) {
-              if (child.nodeType === 3) out += child.nodeValue ?? "";
+              if (foldsChild(el, child)) continue;
+              if (child.nodeType === 3) out += maskedTextOf(child, el, out);
               if (child.nodeType !== 1) continue;
               if (flowsInLine(child)) {
                 out += lineRunOf(child);
@@ -117,7 +95,7 @@ internal static class PageScript
             const tabindex = getAttr(el, "tabindex");
             if (tabindex !== null && /^\s*[-+]?\d/.test(tabindex)) return true;
             if (tagOf(el) === "A" || hasAttribute.call(el, "onclick")) return true;
-            return el instanceof HTMLElement && (el.onclick !== null || hasMainOnclick?.(el) === true);
+            return isA(el, HTMLElement) && (el.onclick !== null || hasMainOnclick?.(el) === true);
           });
           // True when an element reads its own line: it has text of its own,
           // or it offers an action inside an ancestor's line, where its words
@@ -134,7 +112,7 @@ internal static class PageScript
           // than the text bound is cut, so its inline descendants stay listed
           // and nothing past the cut is lost.
           const isReadInLine = memoized((el) => {
-            const parent = assignedSlotOf(el) ?? parentOrHostOf(el);
+            const parent = flatParentOf(el);
             if (parent === null || !flowsInLine(el)) return false;
             if (!ownsLine(parent)) return isReadInLine(parent);
             return lineTextOf(parent).length <= textLimit && !invisible(parent, styleOf(parent));
@@ -143,28 +121,28 @@ internal static class PageScript
           // or text of its own, so text inside a bare span, a strong or a label is a
           // node a text query can answer with. An SVG element has no innerText to
           // read, so it is not listed by text.
-          const ownsText = (el) => el instanceof HTMLElement &&
+          const ownsText = (el) => isA(el, HTMLElement) &&
             (isReadInLine(el) && offersAction(el) ? lineTextOf(el) !== "" : directTextOf(el) !== "" && !isReadInLine(el));
           const hasRole = (role) => !!role && role !== "presentation" && role !== "none";
           // Upstream drops a checkbox or radio with no box from the tree unless a label of its own draws it (isDrawnByLabel); the port
           // lists every other box-less element, marked EmptyBox, so the rule is for these two controls only.
           const isBoxlessUndrawn = (el) => {
-            if (!(el instanceof HTMLInputElement) || (el.type !== "checkbox" && el.type !== "radio")) return false;
+            if (!isA(el, HTMLInputElement) || (el.type !== "checkbox" && el.type !== "radio")) return false;
             const box = rectOf(el);
             return (box === null || box.width <= 0 || box.height <= 0) && !isDrawnByLabel(el, getComputedStyle(el));
           };
           // A checkbox or radio with no box that a label of its own draws: upstream lists it past its hidden state (drawnByLabel), so the walk keeps it.
           const isDrawnBoxless = (el) => {
-            if (!(el instanceof HTMLInputElement) || (el.type !== "checkbox" && el.type !== "radio")) return false;
+            if (!isA(el, HTMLInputElement) || (el.type !== "checkbox" && el.type !== "radio")) return false;
             const box = rectOf(el);
             return (box === null || box.width <= 0 || box.height <= 0) && isDrawnByLabel(el, getComputedStyle(el));
           };
           // An iframe is a boundary node whatever its role: upstream emits it before any role check,
           // so <iframe role="none"> stays listed, with the role none.
-          const listed = (el, role) => tagOf(el) === "IFRAME" || hasRole(role) || !!getAttr(el, testIdAttribute) || ownsText(el);
+          const listed = (el, role) => isFrameElement(el) || hasRole(role) || !!getAttr(el, testIdAttribute) || ownsText(el);
           // A node listed for its text alone. It draws on its own allowance, so
           // a page full of text cannot push controls out of the snapshot.
-          const textOnly = (el, role) => tagOf(el) !== "IFRAME" && !hasRole(role) && !getAttr(el, testIdAttribute);
+          const textOnly = (el, role) => !isFrameElement(el) && !hasRole(role) && !getAttr(el, testIdAttribute);
           // The inline elements read in the element's line that have no node of
           // their own, as bare nodes of text under it, so a text query still
           // finds a word the line carries, as Playwright's text engine does.
@@ -270,15 +248,19 @@ internal static class PageScript
           // parentHidden is the verdict walk carries down: a hidden node is not listed, so it is not counted.
           const tally = (el, visible, parentHidden) => {
             // A datalist is display: none, so upstream's tree drops it with its options; Chrome has no node for them either.
-            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el)) return 0;
+            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || (tagOf(el) === "OBJECT" && isUnreadTag(el)) || ariaHidden(el)) return 0;
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return 0;
             const style = getComputedStyle(el);
             const slotPath = slotPathOf(el, modal);
             if (slotPath.dropped || slotPath.ariaHidden) return 0;
             if (place !== "ancestor" && isInert(el, style)) return 0;
-            if (tagOf(el) === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
+            if (isFrameElement(el) && (ariaHidden(el) || hidden(el))) return 0;
             let n = 0;
+            if (tagOf(el) === "FRAMESET") {
+              for (const child of childrenOf(el)) n += tally(child, visible, parentHidden);
+              return n;
+            }
             const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
             // Upstream returns at a hidden select, so its options are neither listed nor counted.
             if (isHidden && tagOf(el) === "SELECT") return 0;
@@ -291,7 +273,7 @@ internal static class PageScript
                 if (!counted) return n;
                 let offered = 0;
                 for (const option of el.options) {
-                  if (offered >= maxSelectOptions) break;
+                  if (offered >= maxSelectOptions && !selectedOf(option)) continue;
                   if (!isOfferedOption(option)) continue;
                   offered += 1;
                   for (const child of childrenOf(option)) n += tally(child, visible, isHidden);
@@ -316,7 +298,7 @@ internal static class PageScript
             if (walked.has(el) && !offered) return;
             walked.add(el);
             // aria-hidden removes the node and everything under it from the tree, as upstream's walk does.
-            if (skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el)) return;
+            if (skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || (tagOf(el) === "OBJECT" && isUnreadTag(el)) || ariaHidden(el)) return;
             // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it, inert ones
             // too, and list nothing of their own.
             const place = modal === undefined ? "inside" : modal.placeOf(el);
@@ -326,10 +308,16 @@ internal static class PageScript
             const slotPath = slotPathOf(el, modal);
             if (slotPath.dropped || slotPath.ariaHidden) return;
             if (place !== "ancestor" && isInert(el, style)) return;
+            if (tagOf(el) === "FRAMESET") {
+              if (!(place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style))) {
+                for (const child of childrenOf(el)) walk(child, into, parentHidden);
+              }
+              return;
+            }
             const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
             const childrenHidden = !!parentHidden || skipsContents(el, style) || (place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style));
             const role = roleOf(el);
-            const isFrame = tagOf(el) === "IFRAME";
+            const isFrame = isFrameElement(el);
             // A frame the page hides is no boundary of the tree.
             if (isFrame && isHidden) return;
             if (isBoxlessUndrawn(el)) return;
@@ -383,7 +371,7 @@ internal static class PageScript
                 // A closed select paints none of its options; they are what it offers.
                 let offered = 0;
                 for (const option of el.options) {
-                  if (offered >= maxSelectOptions) break;
+                  if (offered >= maxSelectOptions && !selectedOf(option)) continue;
                   if (!isOfferedOption(option) || emittedOptions.has(option)) continue;
                   offered += 1;
                   const before = node.children.length;
@@ -409,7 +397,7 @@ internal static class PageScript
             if (shadow) for (const child of childrenOf(shadow)) walk(child, into, parentHidden);
             // What aria-owns names follows the owner's own children; an owner that hides its subtree moves nothing, and upstream
             // returns at a frame or a select before reading it.
-            if (parentHidden || tagOf(el) === "IFRAME" || tagOf(el) === "SELECT") return;
+            if (parentHidden || isFrameElement(el) || tagOf(el) === "SELECT") return;
             for (const target of ownedTargetsOf(el)) {
               // A closed select's options and groups have no box: upstream reads them as hidden, so they stay with their select.
               if ((tagOf(target) === "OPTION" || tagOf(target) === "OPTGROUP") && boundingRectOf(target).height <= 0) continue;
@@ -424,6 +412,14 @@ internal static class PageScript
           const plain = new CSSStyleSheet();
           plain.replaceSync("* { text-transform: none !important; }");
           document.adoptedStyleSheets = [...sheets, plain];
+          asPainted = (read) => {
+            plain.disabled = true;
+            try {
+              return read();
+            } finally {
+              plain.disabled = false;
+            }
+          };
           let truncated;
           try {
             // Every child of the document element, as upstream's walk reads them: a script can append one beside the body.
@@ -2902,7 +2898,7 @@ internal static class PageScript
 
     // Whether an element is a frame, the only element a frame locator can enter.
     public const string IsFrameElement = """
-        (el) => el.tagName === "IFRAME" || el.tagName === "FRAME"
+        (el) => el.tagName.toUpperCase() === "IFRAME" || el.tagName.toUpperCase() === "FRAME"
         """;
 
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something

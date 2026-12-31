@@ -82,10 +82,22 @@ internal static class ReadSemantics
           const rawGetBBox = typeof SVGGraphicsElement === "function" ? SVGGraphicsElement.prototype.getBBox : undefined;
           const rawComputedStyleMap = typeof Element.prototype.computedStyleMap === "function" ? Element.prototype.computedStyleMap : undefined;
           const rawGetBoxQuads = Element.prototype.getBoxQuads;
-          const tagOf = (el) => (rawTagName !== undefined ? rawTagName.call(el) : el.tagName);
+          const tagOf = (el) => (rawTagName !== undefined ? rawTagName.call(el) : el.tagName).toUpperCase();
           const localOf = (el) => (rawLocalName !== undefined ? rawLocalName.call(el) : el.localName);
           const namespaceOf = (el) => (rawNamespaceURI !== undefined ? rawNamespaceURI.call(el) : el.namespaceURI);
           const nodeNameOf = (node) => (rawNodeName !== undefined ? rawNodeName.call(node) : node.nodeName);
+          // Upstream's isA: an element moved into a frame after a read keeps a wrapper of the realm it left, or takes one of the
+          // realm it joined, so `instanceof` against this realm answers no; its prototype chain still carries the type's tag.
+          const ownTagOf = (proto) => Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag)?.value;
+          const isA = (value, type) => {
+            if (value instanceof type) return true;
+            if (value === null || typeof value !== "object" || nodeProtoObject?.isPrototypeOf(value) === true) return false;
+            const tag = ownTagOf(type.prototype);
+            for (let proto = Object.getPrototypeOf(value); proto !== null && typeof proto === "object"; proto = Object.getPrototypeOf(proto)) {
+              if (ownTagOf(proto) === tag) return true;
+            }
+            return false;
+          };
           const isTreeRoot = (node) => {
             const type = rawNodeType !== undefined ? rawNodeType.call(node) : node.nodeType;
             return type === 9 || type === 11;
@@ -156,7 +168,7 @@ internal static class ReadSemantics
                 continue;
               }
               const root = rootNodeOf(current);
-              current = root instanceof ShadowRoot ? root.host : null;
+              current = isA(root, ShadowRoot) ? root.host : null;
             }
             return true;
           };
@@ -165,15 +177,18 @@ internal static class ReadSemantics
           // Named and shaped as upstream's OPAQUE_TAGS and NON_HOST_TAGS in read-semantics.ts.
           const OPAQUE_TAGS = ["svg", "math", "canvas", "video", "audio"];
           const NON_HOST_TAGS = [...OPAQUE_TAGS, "iframe", "img", "hr", "br", "wbr", "area", "a", "button", "input", "textarea", "select"];
-          const isEditingHost = (el) => isHtml(el) && el.isContentEditable && NON_HOST_TAGS.indexOf(tagOf(el).toLowerCase()) === -1
-            && !((parentElOf(el)?.isContentEditable) === true)
+          // Upstream's isEditable: through the native getter, past a form control named isContentEditable.
+          const rawIsContentEditable = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "isContentEditable")?.get;
+          const isEditable = (el) => isHtml(el) && (rawIsContentEditable !== undefined ? rawIsContentEditable.call(el) : el.isContentEditable);
+          const isEditingHost = (el) => isEditable(el) && NON_HOST_TAGS.indexOf(tagOf(el).toLowerCase()) === -1
+            && !(parentElOf(el) !== null && isEditable(parentElOf(el)))
             // Port only: a document in designMode makes <html> editable, and the page is not a control.
             && el !== ownerDocOf(el).documentElement;
           // The text selected inside a focused field: the slice between a field's
           // selection ends, or the document selection inside an editing host.
           // Null for a collapsed caret.
           const selectedTextOf = (el) => {
-            if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+            if (isA(el, HTMLInputElement) || isA(el, HTMLTextAreaElement)) {
               const start = el.selectionStart;
               const end = el.selectionEnd;
               if (start === null || end === null || start === end) return null;
@@ -183,7 +198,7 @@ internal static class ReadSemantics
             const selection = ownerDocOf(el).getSelection();
             if (selection === null || selection.rangeCount === 0) return null;
             const roots = [];
-            for (let root = rootNodeOf(el); root instanceof ShadowRoot; root = rootNodeOf(root.host)) roots.push(root);
+            for (let root = rootNodeOf(el); isA(root, ShadowRoot); root = rootNodeOf(root.host)) roots.push(root);
             if (roots.length === 0) {
               if (selection.isCollapsed || !el.contains(selection.getRangeAt(0).commonAncestorContainer)) return null;
             } else {
@@ -292,7 +307,7 @@ internal static class ReadSemantics
             // getScreenCTM() composes enclosing HTML transforms, <svg> viewBox/preserveAspectRatio, and SVG/CSS transforms.
             const isOuterSvg = localOf(el) === "svg" && (parent === null || namespaceOf(parent) !== "http://www.w3.org/2000/svg" || localOf(parent) === "foreignObject");
             if (isSvg && !isOuterSvg) {
-              const ctm = rawGetScreenCTM !== undefined && el instanceof SVGGraphicsElement ? rawGetScreenCTM.call(el) : null;
+              const ctm = rawGetScreenCTM !== undefined && isA(el, SVGGraphicsElement) ? rawGetScreenCTM.call(el) : null;
               if (ctm !== null && [ctm.a, ctm.b, ctm.c, ctm.d].every(Number.isFinite)) {
                 const screenCTMOmitsZoom = globalThis.CSS.supports("-moz-appearance", "none");
                 const z = screenCTMOmitsZoom ? 1 : cssZoomOf(el);
@@ -406,22 +421,45 @@ internal static class ReadSemantics
           // since it still paints.
           const hidden = memoized((el) => {
             const style = styleOf(el);
+            if (isInClosedDetails(el)) return true;
             // A slot's own children are fallback content, which shows only while nothing is assigned to it.
-            if (style.display === "contents") return !showsAny(el instanceof HTMLSlotElement ? Array.from(childNodesOf(el)) : renderedChildrenOf(el), style);
-            return style.display === "none" || style.visibility !== "visible" || isInClosedDetails(el);
+            if (style.display === "contents") return !showsAny(isA(el, HTMLSlotElement) ? Array.from(childNodesOf(el)) : renderedChildrenOf(el), style);
+            return style.display === "none" || style.visibility !== "visible";
           });
           // True when one of these nodes, rendered in place of a display: contents element with style, shows. A display:
           // contents slot among them shows what it renders: the nodes assigned to it, else its fallback children.
           const showsAny = (nodes, style) => {
             for (const child of nodes) {
-              if (child instanceof Element) {
-                const slotStyle = child instanceof HTMLSlotElement ? styleOf(child) : undefined;
+              if (isA(child, Element)) {
+                const slotStyle = isA(child, HTMLSlotElement) ? styleOf(child) : undefined;
                 if (slotStyle?.display === "contents" ? showsAny(renderedChildrenOf(child), slotStyle) : !hidden(child)) return true;
               } else if (child.nodeType === 3 && style.visibility === "visible" && visibleText(child)) {
                 return true;
               }
             }
             return false;
+          };
+          // Tags the reads do not walk, as upstream's SKIP_TAGS: an element under one is still one a CSS selector or a test id
+          // names, and is listed when a locator asks for it (keep, or testIdAttribute).
+          const unreadTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD", "META", "LINK", "TITLE", "BASE", "PARAM",
+            "SOURCE", "TRACK", "COL", "COLGROUP", "FRAME", "FRAMESET", "OBJECT", "EMBED", "NEXT-ROUTE-ANNOUNCER"]);
+          // Upstream's isUnreadTag: an object is read while it renders its fallback content, which it does once its resource fails.
+          const isUnreadTag = (el) => {
+            const tag = tagOf(el);
+            if (!unreadTags.has(tag)) return false;
+            if (tag !== "OBJECT") return true;
+            const style = styleOf(el);
+            if (style === undefined) return true;
+            return !Array.from(childNodesOf(el)).some((child) => paintsFallback(child, style));
+          };
+          // Whether a fallback node of an object has a box, or is a display: contents element that holds one. The content of an
+          // object that shows its resource has no box, which the port's `hidden` alone does not say.
+          const paintsFallback = (node, style) => {
+            if (node.nodeType === 3) return style.visibility === "visible" && visibleText(node);
+            if (!isA(node, Element)) return false;
+            if (rawCheckVisibility?.call(node) === true) return true;
+            const own = styleOf(node);
+            return own?.display === "contents" && Array.from(childNodesOf(node)).some((child) => paintsFallback(child, own));
           };
           const ariaHidden = (el) => (getAttr(el, "aria-hidden") || "").toLowerCase() === "true";
           // Upstream's isOutOfAriaTree: a child no slot takes, or an element display: none or aria-hidden takes out, or one above it.
@@ -442,7 +480,7 @@ internal static class ReadSemantics
             const isSlot = tag === "slot";
             if (style.display === "contents" && !isSlot) {
               for (const child of childNodesOf(el)) {
-                if (child instanceof Element && !isHiddenForAria(child)) return false;
+                if (isA(child, Element) && !isHiddenForAria(child)) return false;
                 if (child.nodeType === 3 && visibleText(child)) return false;
               }
               return true;
@@ -471,7 +509,7 @@ internal static class ReadSemantics
           // A form answers `children` with its control of that name, so the walks ask the prototype's own getter.
           const elementChildren = Object.getOwnPropertyDescriptor(Element.prototype, "children")?.get;
           const childrenOf = (parent) =>
-            Array.from(parent instanceof Element && elementChildren !== undefined ? elementChildren.call(parent) : parent.children);
+            Array.from(isA(parent, Element) && elementChildren !== undefined ? elementChildren.call(parent) : parent.children);
           // What a slotted element takes from the shadow tree that draws it: the elements between its slot and the host are above
           // it in the flat tree and are no ancestors of it in the document.
           const slotPathOf = (el, modal) => {
@@ -911,7 +949,7 @@ internal static class ReadSemantics
           };
           // True for a rendered, visible select whose browser innerText leaves out its options (Firefox).
           const dropsOptionText = memoized((el) =>
-            el instanceof HTMLSelectElement && !isUnrendered(el) && styleOf(el)?.visibility === "visible" && textOf(el) === "" && optionTextOf(el) !== ""
+            isA(el, HTMLSelectElement) && !isUnrendered(el) && styleOf(el)?.visibility === "visible" && textOf(el) === "" && optionTextOf(el) !== ""
           );
           // Upstream's wordSegmenterOf: Chromium's word breaks for a language, null where Intl has no segmenter.
           const wordSegmenters = new Map();
@@ -996,6 +1034,17 @@ internal static class ReadSemantics
             const glyphs = typeof Segmenter === "function" ? Array.from(new Segmenter(undefined, { granularity: "grapheme" }).segment(data)) : Array.from(data);
             return mask.repeat(glyphs.length);
           };
+          // Upstream's maskedTextOf: a text node as it is painted, its marks in place of what -webkit-text-security hides.
+          const maskedTextOf = (node, parent, before) => {
+            const data = node.data;
+            const style = styleOf(parent);
+            const masked = style !== undefined && TEXT_SECURITY_MASKS.has(style.getPropertyValue("-webkit-text-security")) && !isUnrendered(parent)
+              && (data.trim() !== "" || drawsBox(node));
+            return masked ? asPainted(() => securedText(casedText(data, style.textTransform, parent, before), style)) : data;
+          };
+          // Port only: runs a read with the page's own styles. The tree walk turns text-transform off for locators' sake, and
+          // says here how to turn it back on, since the marks of a masked text count the letters as painted.
+          let asPainted = (read) => read();
           // Upstream's firstLineOf: the ::first-line text-transform an element's text takes and the middle of that line, else null.
           const firstLineOf = memoized((el) => {
             let block = el;
@@ -1014,7 +1063,7 @@ internal static class ReadSemantics
             const range = ownerDocOf(block).createRange();
             const flatChildrenOf = (node) => {
               const shadow = node.nodeType === 1 ? openShadowOf(node) : null;
-              if (node instanceof HTMLSlotElement && node.assignedNodes().length > 0) return node.assignedNodes();
+              if (isA(node, HTMLSlotElement) && node.assignedNodes().length > 0) return node.assignedNodes();
               const kids = [];
               for (let child = firstChildOf(shadow ?? node); child !== null; child = nextSiblingOf(child)) kids.push(child);
               return kids;
@@ -1069,7 +1118,7 @@ internal static class ReadSemantics
           const SVG_METADATA_TAGS = new Set(["title", "desc", "metadata"]);
           const foreignTextOf = (node, inRun, before) => {
             if (isUnrendered(node)) return "";
-            if (node instanceof HTMLElement) return isInlineLevel(styleOf(node)) ? shadowTextOf(node) : `\n${shadowTextOf(node)}\n`;
+            if (isA(node, HTMLElement)) return isInlineLevel(styleOf(node)) ? shadowTextOf(node) : `\n${shadowTextOf(node)}\n`;
             const svg = namespaceOf(node) === "http://www.w3.org/2000/svg";
             if (svg && SVG_METADATA_TAGS.has(localOf(node))) return "";
             const style = styleOf(node);
@@ -1080,7 +1129,7 @@ internal static class ReadSemantics
             for (let child = firstChildOf(node); child !== null; child = nextSiblingOf(child)) {
               const preceding = out === "" && !starts ? before : out.slice(-2);
               if (child.nodeType === 3 && run && shown) out += casedText(child.data, style.textTransform, node, preceding);
-              else if (child instanceof Element && (!svg || localOf(node) !== "switch" || rawGetClientRects.call(child).length > 0)) out += foreignTextOf(child, run, preceding);
+              else if (isA(child, Element) && (!svg || localOf(node) !== "switch" || rawGetClientRects.call(child).length > 0)) out += foreignTextOf(child, run, preceding);
             }
             return starts && shown ? `\n${out}\n` : out;
           };
@@ -1107,7 +1156,7 @@ internal static class ReadSemantics
                 if (next.data.trim() === "") continue;
                 return undefined;
               }
-              if (next instanceof Element && !isUnrendered(next)) return styleOf(next)?.display;
+              if (isA(next, Element) && !isUnrendered(next)) return styleOf(next)?.display;
             }
             return undefined;
           };
@@ -1123,7 +1172,7 @@ internal static class ReadSemantics
               const parent = parentElOf(node);
               return node.data.trim() === "" || parent === null || styleOf(parent)?.visibility !== "visible" ? null : false;
             }
-            if (!(node instanceof Element) || isUnrendered(node) || UNPAINTED_TEXT_TAGS.indexOf(localOf(node)) !== -1) return null;
+            if (!isA(node, Element) || isUnrendered(node) || UNPAINTED_TEXT_TAGS.indexOf(localOf(node)) !== -1) return null;
             const style = styleOf(node);
             if (style === undefined || skipsContents(node, style)) return null;
             if (localOf(node) === "br") return style.visibility === "visible" ? false : null;
@@ -1159,7 +1208,7 @@ internal static class ReadSemantics
           const inheritsFirstLetter = (style) =>
             /^(inline|contents|ruby|block|list-item|flow-root)$/.test(style.display) && style.float === "none" && style.position !== "absolute" && style.position !== "fixed";
           const walkedTextWith = (el, inherited) => {
-            if (!(el instanceof HTMLElement) || isUnrendered(el)) return { text: textOf(el), shadow: false };
+            if (!isA(el, HTMLElement) || isUnrendered(el)) return { text: textOf(el), shadow: false };
             if (dropsOptionText(el)) return { text: optionTextOf(el), shadow: true };
             const skipped = isInSkippedAutoContent(el) || holdsSkippedAutoContent(el);
             if (!skipped && !holdsWalkedText(el)) return { text: textOf(el), shadow: false };
@@ -1189,8 +1238,8 @@ internal static class ReadSemantics
                 add(draws ? securedText(cased, style) : cased, draws);
                 return;
               }
-              if (!(node instanceof Element) || isUnrendered(node) || (localOf(node) === "noscript" && clientRectsOf(node).length === 0)) return;
-              if (!(node instanceof HTMLElement)) {
+              if (!isA(node, Element) || isUnrendered(node) || (localOf(node) === "noscript" && clientRectsOf(node).length === 0)) return;
+              if (!isA(node, HTMLElement)) {
                 const style = styleOf(node);
                 const block = localOf(node) === "svg" && style?.visibility === "visible" && !isInlineLevel(style);
                 const foreign = foreignTextOf(node, false, block ? "" : text.slice(-2));
@@ -1198,7 +1247,7 @@ internal static class ReadSemantics
                 return;
               }
               // A slot with nodes assigned shows them, read as the host's light children, and not its fallback.
-              if (node instanceof HTMLSlotElement && node.assignedNodes().length > 0) return;
+              if (isA(node, HTMLSlotElement) && node.assignedNodes().length > 0) return;
               const style = styleOf(node);
               if (localOf(node) === "br") {
                 firstLetter = undefined;
@@ -1236,16 +1285,52 @@ internal static class ReadSemantics
             const shown = shadowTextOf(el);
             return shown.trim() === "" && !isUnrendered(el) ? paintableTextOf(el) : shown;
           };
+          // Elements whose content is not text in a line: a form control's
+          // options or value, a picture, a frame, a drawn surface. Like a line
+          // break, each separates the words around it.
+          const lineBreaking = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "MATH", "CANVAS", "VIDEO", "AUDIO",
+            "IFRAME", "IMG", "INPUT", "SELECT", "TEXTAREA", "BR"]);
+          // Render visibility as the walk reads it: hidden, or a box with no
+          // size, which shows no words.
+          const invisible = (el, style) => {
+            if (hidden(el)) return true;
+            if (style.display === "contents") return false;
+            const box = boundingRectOf(el);
+            return !(box.width > 0 && box.height > 0);
+          };
+          // True when an element's text flows in its parent's line: a visible
+          // inline-level box. A slot has no box and shows the nodes assigned to
+          // it, so only its visibility counts: a hidden one hides the text they
+          // inherit it with, and a child that shows itself again is listed on
+          // its own.
+          const flowsInLine = memoized((el) => {
+            if (lineBreaking.has(tagOf(el).toUpperCase()) || isEditingHost(el)) return false;
+            const style = styleOf(el);
+            if (ariaHidden(el) || hidesSubtree(el, style)) return false;
+            if (isA(el, HTMLSlotElement) ? style.visibility !== "visible" : invisible(el, style)) return false;
+            return isInlineLevel(style);
+          });
           // Text owned directly by an element, excluding descendant elements. An element that skips its contents (skipsContents) renders none
           // of it, as its innerText reads empty, so it owns none.
           const directTextOf = memoized((el) => {
-            if (skipsContents(el, styleOf(el))) return "";
-            let out = "";
-            for (const child of Array.from(childNodesOf(el))) {
-              if (child.nodeType === 3) out += child.nodeValue ?? "";
-            }
-            return out.replace(/\s+/g, " ").trim();
+            // A textarea's text is its default value, which it paints no longer once edited.
+            if (localOf(el) === "textarea" && isHtml(el)) return "";
+            // Fallback text a canvas, video, or audio never paints.
+            const tag = tagOf(el).toLowerCase();
+            if (OPAQUE_TAGS.indexOf(tag) !== -1 && tag !== "svg" && tag !== "math") return "";
+            if (skipsContents(el, styleOf(el)) || (isA(el, HTMLSlotElement) && el.assignedNodes().length > 0 && flowsInLine(el))) return "";
+            return textNodesOf(el, renderedChildrenOf(el)).replace(/\s+/g, " ").trim();
           });
+          // Upstream's textNodesOf: the text nodes among what an element renders, those an inline slot takes included.
+          const textNodesOf = (el, nodes) => {
+            let out = "";
+            for (const child of nodes) {
+              if (foldsChild(el, child)) continue;
+              if (child.nodeType === 3) out += child.nodeValue ?? "";
+              if (isA(child, HTMLSlotElement) && child.assignedNodes().length > 0 && flowsInLine(child)) out += textNodesOf(child, child.assignedNodes());
+            }
+            return out;
+          };
           const generated = new Map();
           const generatedOf = (el, pseudo) => {
             let entry = generated.get(el);
@@ -1258,20 +1343,20 @@ internal static class ReadSemantics
             ariaHidden(el) || style.display === "none" || (style.visibility !== "visible" && !(localOf(el) === "option" && elClosest(el, "select") !== null));
           // alt of an element HTML-AAM names by it: an img, an image map's area, or an input type="image".
           const altOf = (el) => {
-            const named = el instanceof HTMLImageElement || el instanceof HTMLAreaElement || (el instanceof HTMLInputElement && el.type === "image");
+            const named = isA(el, HTMLImageElement) || isA(el, HTMLAreaElement) || (isA(el, HTMLInputElement) && el.type === "image");
             const alt = named ? getAttr(el, "alt") : null;
             return alt !== null && alt.trim() !== "" ? alt.trim() : null;
           };
           // HTML-AAM: a native option's `label` names it in place of its content.
           const optionLabelOf = (el) => {
-            const label = el instanceof HTMLOptionElement ? getAttr(el, "label") : null;
+            const label = isA(el, HTMLOptionElement) ? getAttr(el, "label") : null;
             return label !== null && label.trim() !== "" ? label.trim() : null;
           };
           // The <title> child an svg is named by (SVG-AAM), as Playwright reads
           // it. An svg marked presentation or none takes no name from it, and adds none to a link or button around it.
           const svgTitleOf = (el) => {
-            if (!(el instanceof SVGElement)) return null;
-            const title = childrenOf(el).find((child) => child instanceof SVGTitleElement);
+            if (!isA(el, SVGElement)) return null;
+            const title = childrenOf(el).find((child) => isA(child, SVGTitleElement));
             const name = title === undefined
               ? ""
               : contentNameOf(title, styleOf(title), {
@@ -1293,7 +1378,7 @@ internal static class ReadSemantics
           // An IDREF resolves in the tree scope it is written in.
           const referencedElementOf = (el, id) => {
             const root = rootNodeOf(el);
-            return root instanceof Document || root instanceof DocumentFragment ? root.getElementById(id) : null;
+            return isA(root, Document) || isA(root, DocumentFragment) ? root.getElementById(id) : null;
           };
           // Upstream's labelledByTargetsOf: the elements aria-labelledby names, else null.
           const labelledByTargetsOf = (el) => {
@@ -1349,11 +1434,11 @@ internal static class ReadSemantics
             if ((labelledByTargetsOf(el) ?? []).indexOf(el) !== -1) return null;
             if (isSecureField(el)) return "";
             if (role === "textbox" || role === "searchbox") {
-              return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? valueOf(el) : textContentOf(el) ?? "";
+              return isA(el, HTMLInputElement) || isA(el, HTMLTextAreaElement) ? valueOf(el) : textContentOf(el) ?? "";
             }
             if (role === "combobox" || role === "listbox") {
               let selected;
-              if (el instanceof HTMLSelectElement) {
+              if (isA(el, HTMLSelectElement)) {
                 selected = Array.from(el.selectedOptions);
                 if (selected.length === 0 && el.options.length > 0) selected.push(el.options[0]);
               } else {
@@ -1362,7 +1447,7 @@ internal static class ReadSemantics
                   ? []
                   : ariaOwnedOf(listbox).filter((owned) => getAttr(owned, "aria-selected") === "true" && roleOf(owned) === "option");
               }
-              if (selected.length === 0 && el instanceof HTMLInputElement) return valueOf(el);
+              if (selected.length === 0 && isA(el, HTMLInputElement)) return valueOf(el);
               return selected
                 .filter((option) => walk.hiddenAllowed || !isHiddenForAria(option))
                 .map((option) => contentNameOf(option, styleOf(option), walk))
@@ -1382,11 +1467,11 @@ internal static class ReadSemantics
           };
           // The plain text under el: its own text nodes, and those of children not hidden from a name, without alt, aria-label, title, or SVG content.
           const plainTextOf = (el) => {
-            if (el instanceof SVGElement || nameOpaqueTags.has(tagOf(el))) return "";
+            if (isA(el, SVGElement) || nameOpaqueTags.has(tagOf(el))) return "";
             let out = "";
             for (let child = firstChildOf(el); child !== null; child = nextSiblingOf(child)) {
               if (child.nodeType === 3) out += child.nodeValue ?? "";
-              else if (child instanceof Element && !isNameHidden(child, styleOf(child))) out += plainTextOf(child);
+              else if (isA(child, Element) && !isNameHidden(child, styleOf(child))) out += plainTextOf(child);
             }
             return out;
           };
@@ -1415,7 +1500,7 @@ internal static class ReadSemantics
             if (ariaLabel !== null && ariaLabel.trim() !== "") return ariaLabel.trim();
             // A presentation or none element has no text alternative of its own: an icon's alt or title never names the button around it.
             const presentational = isPresentational(el);
-            const labelledImage = walk.accessible && !walk.inReference && el instanceof HTMLInputElement && el.type === "image" && associatedLabels(el).length > 0;
+            const labelledImage = walk.accessible && !walk.inReference && isA(el, HTMLInputElement) && el.type === "image" && associatedLabels(el).length > 0;
             if (labelledImage) {
               const labelled = nativeControlNameOf(el, walk);
               if (labelled !== null) return labelled;
@@ -1459,7 +1544,7 @@ internal static class ReadSemantics
             if (isPresentational(el)) return null;
             const native = NATIVE_CONTROL_TAGS.indexOf(tagOf(el)) !== -1;
             // A control its aria-labelledby names, itself included, reads by its own content, not its <label>.
-            if (!(el instanceof HTMLInputElement && el.type === "file") && labelledByTargetsOf(el) !== null) {
+            if (!(isA(el, HTMLInputElement) && el.type === "file") && labelledByTargetsOf(el) !== null) {
               return native ? (getAttr(el, "title") ?? "").trim() : null;
             }
             const labels = associatedLabels(el);
@@ -1480,9 +1565,9 @@ internal static class ReadSemantics
             }
             if (tagOf(el) === "OUTPUT") return (getAttr(el, "title") ?? "").trim();
             if (!native) return null;
-            if (el instanceof HTMLInputElement && el.type === "file") return "Choose File";
+            if (isA(el, HTMLInputElement) && el.type === "file") return "Choose File";
             const title = (getAttr(el, "title") ?? "").trim();
-            if (title === "" && el instanceof HTMLInputElement && el.type === "image") return "Submit";
+            if (title === "" && isA(el, HTMLInputElement) && el.type === "image") return "Submit";
             if (title !== "" || !isPlaceholderNamed(el, null)) return title;
             return (getAttr(el, "placeholder") ?? "").trim();
           };
@@ -1521,11 +1606,11 @@ internal static class ReadSemantics
             let out = walk.accessible ? generatedOf(el, "::before") : "";
             for (const child of contentChildrenOf(el, walk)) {
               if (child.nodeType === 3) {
-                if (walk.hiddenAllowed || !foldsChild(el, child)) out += child.nodeValue ?? "";
+                if (walk.hiddenAllowed || !foldsChild(el, child)) out += maskedTextOf(child, el, out);
                 continue;
               }
               // An SVG `<title>` or `<desc>` never renders: it names its parent, not what holds it, unless a reference reads it hidden.
-              if (!(child instanceof Element) || (!walk.hiddenAllowed && (child instanceof SVGTitleElement || child instanceof SVGDescElement))) continue;
+              if (!isA(child, Element) || (!walk.hiddenAllowed && (isA(child, SVGTitleElement) || isA(child, SVGDescElement)))) continue;
               const style = styleOf(child);
               const token = contentNameOf(child, style, walk);
               const block = tagOf(child) === "BR" || style.display !== "inline";
@@ -1534,7 +1619,7 @@ internal static class ReadSemantics
             const owns = getAttr(el, "aria-owns");
             if (owns !== null && owns.trim() !== "") {
               const root = rootNodeOf(el);
-              const lookup = root instanceof Document || root instanceof ShadowRoot ? root : ownerDocOf(el);
+              const lookup = isA(root, Document) || isA(root, ShadowRoot) ? root : ownerDocOf(el);
               for (const id of owns.trim().split(/\s+/)) {
                 const owned = lookup.getElementById(id);
                 if (owned === null || walk.visited.has(owned) || (!walk.hiddenAllowed && isHiddenForAria(owned))) continue;
@@ -1550,7 +1635,7 @@ internal static class ReadSemantics
           // plus its unslotted light children only for a hidden read with an
           // open shadow root.
           const contentChildrenOf = (el, walk) => {
-            if (el instanceof HTMLSlotElement) {
+            if (isA(el, HTMLSlotElement)) {
               const assigned = el.assignedNodes();
               if (assigned.length > 0) return assigned;
             }
@@ -1627,8 +1712,8 @@ internal static class ReadSemantics
           const placeholderNamedInputTypes = ["text", "password", "number", "search", "tel", "email", "url"];
           // The controls a placeholder may name: text-like inputs, textareas, and the textbox and searchbox roles.
           const isPlaceholderNamed = (el, role) => {
-            if (el instanceof HTMLTextAreaElement) return true;
-            if (el instanceof HTMLInputElement) return placeholderNamedInputTypes.indexOf(el.type) !== -1;
+            if (isA(el, HTMLTextAreaElement)) return true;
+            if (isA(el, HTMLInputElement)) return placeholderNamedInputTypes.indexOf(el.type) !== -1;
             return role === "textbox" || role === "searchbox";
           };
           // The placeholder a rich-text editor paints from data-placeholder: Quill
@@ -1644,7 +1729,7 @@ internal static class ReadSemantics
             }
             return null;
           };
-          const isButtonInput = (el) => el instanceof HTMLInputElement && (el.type === "button" || el.type === "submit" || el.type === "reset");
+          const isButtonInput = (el) => isA(el, HTMLInputElement) && (el.type === "button" || el.type === "submit" || el.type === "reset");
           // Whether ARIA prohibits author naming on the role, matching Playwright's role-name exclusion list (presentation, not none).
           const prohibitsName = (role) => role === "definition" || role === "mark" || role === "term" || role === "time" || NAME_PROHIBITED_ROLES.indexOf(role) !== -1;
           // The element's accessible name when it reads as role. With accnameOnly, only W3C accname name-from-content roles derive a name
@@ -1657,9 +1742,8 @@ internal static class ReadSemantics
             const ariaLabel = getAttr(el, "aria-label");
             if (ariaLabel !== null && ariaLabel.trim() !== "") return ariaLabel.trim();
             // Playwright / HTML-AAM: native submit, reset, and button inputs read their value / default name before associated labels.
-            // A locator read (no contentNames) reads them as a role query does.
             const accnameInput = accnameOnly || !contentNames;
-            if (accnameInput && isButtonInput(el)) {
+            if (isButtonInput(el)) {
               if (valueOf(el).trim() !== "") return valueOf(el).trim();
               if (el.type === "submit") return "Submit";
               if (el.type === "reset") return "Reset";
@@ -1689,7 +1773,7 @@ internal static class ReadSemantics
                   .trim();
               if (joined !== "") return joined;
             }
-            if (accnameInput && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
+            if (accnameInput && isA(el, HTMLInputElement) && el.type === "file") return "Choose File";
             const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el)) ?? optionLabelOf(el);
             if (alternative !== null) return alternative;
             const caption = localOf(el) === "table" || labelledByTargetsOf(el) === null ? namingChildOf(el) : undefined;
@@ -1699,12 +1783,6 @@ internal static class ReadSemantics
             if (caption === undefined && tagOf(el).toLowerCase() === "table") {
               const summary = getAttr(el, "summary");
               if (summary !== null && summary !== "") return summary.trim();
-            }
-            if (el instanceof HTMLInputElement && (el.type === "button" || el.type === "submit" || el.type === "reset")) {
-              if (valueOf(el).trim() !== "") return valueOf(el).trim();
-              // HTML-AAM: a submit or reset button with no value reads its default label.
-              if (el.type === "submit") return "Submit";
-              if (el.type === "reset") return "Reset";
             }
             const contentRoles = accnameOnly || !contentNames ? ACCNAME_CONTENT_ROLES : nameFromContentRoles;
             const fromContent = role === null ? localOf(el) === "summary" && isHtml(el) : ACCNAME_CONTENT_ROLES.has(role);
@@ -1727,7 +1805,7 @@ internal static class ReadSemantics
             }
             return null;
           };
-          const isNativeTextControl = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+          const isNativeTextControl = (el) => isA(el, HTMLInputElement) || isA(el, HTMLTextAreaElement);
           const accessibleName = (el, role, contentNames = true, hiddenAllowed = false) => nameAs(el, role, false, contentNames, hiddenAllowed);
           // No name is null, as upstream reports it, so the snapshot shows the node's text instead.
           // A locator read takes upstream's node projection (contentNames and hiddenNames off): a role accname does not name from content
@@ -1766,7 +1844,7 @@ internal static class ReadSemantics
           const parentOrHostOf = (el) => {
             if (parentElOf(el)) return parentElOf(el);
             const root = rootNodeOf(el);
-            return root instanceof ShadowRoot ? root.host : null;
+            return isA(root, ShadowRoot) ? root.host : null;
           };
           // The nearest aria-disabled on the element or above it; "false" cuts the chain.
           const ariaDisabledInChain = memoizedUp((el) => parentOrHostOf(el), (el) => {
@@ -1789,7 +1867,7 @@ internal static class ReadSemantics
             if (ariaRole !== null && ARIA_READONLY_ROLES.indexOf(ariaRole) !== -1) {
               return (getAttr(el, "aria-readonly") || "").toLowerCase() === "true";
             }
-            if (isHtml(el) && el.isContentEditable) return false;
+            if (isEditable(el)) return false;
             return null;
           };
           // :disabled covers the control's own attribute; an option or optgroup is disabled
@@ -1811,9 +1889,6 @@ internal static class ReadSemantics
           // frame keeps that frame's prototypes.
           const isNativeCheckable = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && (el.type === "checkbox" || el.type === "radio");
           // The roles Playwright's role selector reads `aria-checked` on.
-          // The roles that take aria-expanded.
-          const ARIA_EXPANDED_ROLES = ["application", "button", "checkbox", "combobox", "gridcell", "link", "listbox", "menuitem", "row",
-            "rowheader", "tab", "treeitem", "columnheader", "menuitemcheckbox", "menuitemradio", "switch"];
           const ARIA_CHECKED_ROLES = ["checkbox", "menuitemcheckbox", "option", "radio", "switch", "menuitemradio", "treeitem"];
           // Upstream's ariaBoolean: an ARIA boolean attribute's value, null when absent.
           const ariaBoolean = (el, attribute) => {
@@ -1875,15 +1950,14 @@ internal static class ReadSemantics
           // Upstream's readTargetOf: the control a `<label>` or a button stands for.
           const labelControlOf = Object.getOwnPropertyDescriptor(HTMLLabelElement.prototype, "control")?.get;
           const readTargetOf = (el) => {
-            const editable = (at) => isHtml(at) && at.isContentEditable;
             const climbable = (at) => localOf(at) === "button" || ["button", "checkbox", "radio"].indexOf(explicitRole(at) ?? "") !== -1;
             let target = el;
-            if (!elMatches(el, "input, textarea, select") && !editable(el)) {
+            if (!elMatches(el, "input, textarea, select") && !isEditable(el)) {
               for (let at = el; at !== null; at = parentElOf(at)) {
                 if (climbable(at)) { target = at; break; }
               }
             }
-            if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || climbable(target) || editable(target)) return target;
+            if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || climbable(target) || isEditable(target)) return target;
             if (isValueWidget(target)) return target;
             const label = elClosest(target, "label");
             const control = label === null || !isHtml(label) || labelControlOf === undefined ? null : labelControlOf.call(label);
@@ -1896,7 +1970,7 @@ internal static class ReadSemantics
           const isMixed = (el, role) => {
             if (role === "button") return (getAttr(el, "aria-pressed") ?? "").toLowerCase() === "mixed";
             if (role === null || ARIA_CHECKED_ROLES.indexOf(role) === -1) return false;
-            if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.indeterminate;
+            if (isA(el, HTMLInputElement) && (el.type === "checkbox" || el.type === "radio")) return el.indeterminate;
             return (getAttr(el, "aria-checked") ?? "").toLowerCase() === "mixed";
           };
           // The roles `aria-level` applies to, read as Playwright's role selector reads a level, which the web engine's role queries
@@ -2126,7 +2200,7 @@ internal static class ReadSemantics
           const strokeRectOf = (el, style) => {
             if (rawGetBBox === undefined || rawGetScreenCTM === undefined || rawGetCTM === undefined) return undefined;
             if (style === undefined || style.stroke === "none") return undefined;
-            if (typeof SVGGeometryElement !== "function" || !(el instanceof SVGGeometryElement)) return undefined;
+            if (typeof SVGGeometryElement !== "function" || !isA(el, SVGGeometryElement)) return undefined;
             layOutSkippedContent();
             if (clientRectsOf(el).length === 0) return undefined;
             const box = rawGetBBox.call(el);
@@ -2217,7 +2291,7 @@ internal static class ReadSemantics
           const renderedChildrenOf = (el) => {
             const shadow = shadowOf(el);
             if (shadow) return [...childNodesOf(shadow)];
-            if (el instanceof HTMLSlotElement) {
+            if (isA(el, HTMLSlotElement)) {
               const assigned = el.assignedNodes();
               if (assigned.length > 0) return assigned;
             }
@@ -2230,7 +2304,7 @@ internal static class ReadSemantics
             const read = (node) => {
               if (node.nodeType === 1) {
                 if (skip.has(tagOf(node))) return;
-                if (node instanceof HTMLInputElement && (node.type === "button" || node.type === "submit" || node.type === "reset")) {
+                if (isA(node, HTMLInputElement) && (node.type === "button" || node.type === "submit" || node.type === "reset")) {
                   out += valueOf(node);
                   return;
                 }
@@ -2275,7 +2349,7 @@ internal static class ReadSemantics
               if (out.length > domTextBound) return;
               if (node.nodeType === 3) out += node.nodeValue ?? "";
               if (node.nodeType !== 1 || skip.has(tagOf(node))) return;
-              if (node instanceof HTMLInputElement && (node.type === "button" || node.type === "submit")) {
+              if (isA(node, HTMLInputElement) && (node.type === "button" || node.type === "submit")) {
                 out += valueOf(node);
                 return;
               }
@@ -2308,7 +2382,7 @@ internal static class ReadSemantics
           // display: contents) and refuses when the label's centre lands on a link or other control. This rule is stricter: a label that
           // is one, or holds one anywhere, does not count.
           const isDrawnByLabel = (el, style) => {
-            if (!(el instanceof HTMLInputElement) || (el.type !== "checkbox" && el.type !== "radio")) return false;
+            if (!isA(el, HTMLInputElement) || (el.type !== "checkbox" && el.type !== "radio")) return false;
             if (style.visibility !== "visible") return false;
             // A slotted element is skipped with the slot it renders in (upstream's isSkippedContent steps with flatParentOf).
             for (let parent = flatParentOf(el); parent !== null; parent = flatParentOf(parent)) {
@@ -2344,9 +2418,9 @@ internal static class ReadSemantics
           };
           // A text limit cuts and collapses whitespace; none reads the text as it is.
           const clip = (value, limit) => limit === null ? value || "" : cut(value, limit);
-          // A <details> whose role takes an expanded state reads it from open; any other element from aria-expanded.
-          const expandedStateOf = (el, role) => {
-            if (tagOf(el) === "DETAILS" && isHtml(el) && ARIA_EXPANDED_ROLES.indexOf(role ?? "") !== -1) {
+          // A <details> reads its expanded state from open, whatever its role; any other element from aria-expanded.
+          const expandedStateOf = (el) => {
+            if (tagOf(el) === "DETAILS" && isHtml(el)) {
               return { expandedAbsent: false, expanded: hasAttribute.call(el, "open") };
             }
             const value = (getAttr(el, "aria-expanded") || "").toLowerCase();
@@ -2362,7 +2436,7 @@ internal static class ReadSemantics
           // (a tree walk carries it down), the focused element, the test id attribute, and the text limit (null for none).
           const fieldsOf = (el, role, state) => {
             const { isHidden, focused, testIdAttribute, textLimit, skipText, forLocator } = state;
-            const isFrame = tagOf(el) === "IFRAME";
+            const isFrame = tagOf(el) === "IFRAME" || tagOf(el) === "FRAME";
             // Upstream's control state of the element itself, then the state of the
             // control a <label> or a button stands for, when the node read retargets.
             // Known by tag, not `instanceof`: a control adopted from another
@@ -2414,9 +2488,10 @@ internal static class ReadSemantics
               // node that does not render, and for a textarea; its DOM text is
               // what a text query matches.
               text: secure ? ""
-                : skipText
-                  ? clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : el.innerText, textLimit)
-                  : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : projectedText(el, styleOf(el), forLocator), textLimit),
+                // A textarea's DOM text is its default value, which a tree read leaves out once edited.
+                : tagOf(el) === "TEXTAREA"
+                  ? clip(nodeRead ? textContentOf(el) : "", textLimit)
+                  : clip(skipText ? el.innerText : projectedText(el, styleOf(el), forLocator), textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
               value: secure || (target !== el && isSecureField(target)) ? null : value,
@@ -2430,7 +2505,7 @@ internal static class ReadSemantics
               mixed: isMixed(el, role),
               // Playwright's toBeEmpty: an input or textarea by its value as it is, any other element by its trimmed text content.
               empty: !secure && ((localOf(el) === "input" || localOf(el) === "textarea") && isHtml(el) ? valueOf(el) === "" : (textContentOf(el) ?? "").trim() === ""),
-              ...expandedStateOf(el, role),
+              ...expandedStateOf(el),
               selected: control === "option" ? !!selectedOf(el) : (getAttr(el, "aria-selected") || "").toLowerCase() === "true",
               pressed: (getAttr(el, "aria-pressed") || "").toLowerCase() === "true",
               focused: el === focused,
@@ -2591,10 +2666,6 @@ internal static class ReadSemantics
           };
           if (mode.kind === "all") {
             const keep = options.keep;
-            // Tags the walk does not read, as upstream's SKIP_TAGS: an element under one is still one a CSS selector or a test id
-            // names, and is listed when a locator asks for it (keep, or testIdAttribute).
-            const unreadTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD", "META", "LINK", "TITLE", "BASE", "PARAM",
-              "SOURCE", "TRACK", "COL", "COLGROUP", "FRAME", "FRAMESET", "OBJECT", "EMBED", "NEXT-ROUTE-ANNOUNCER"]);
             const focused = focusedElementOf();
             // A hidden or renamed label can supply a different accessible name for a role query.
             const needsAccname = (target) =>
@@ -2606,7 +2677,7 @@ internal static class ReadSemantics
               if (associatedLabels(el).some(needsAccname)) return true;
               const caption = namingChildOf(el);
               if (caption !== undefined && needsAccname(caption)) return true;
-              if (isButtonInput(el) || (el instanceof HTMLInputElement && el.type === "file")) return true;
+              if (isButtonInput(el) || (isA(el, HTMLInputElement) && el.type === "file")) return true;
               return styleOf(el).display === "contents";
             };
             // Marks what a role query reads of a listed node beside its states: for an editing host its tag's role with the name and
@@ -2659,9 +2730,9 @@ internal static class ReadSemantics
               const parentOrHostOf = (el) => {
                 if (parentElOf(el) !== null) return parentElOf(el);
                 const root = rootNodeOf(el);
-                return root instanceof ShadowRoot ? root.host : null;
+                return isA(root, ShadowRoot) ? root.host : null;
               };
-              const isCheckable = (el) => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
+              const isCheckable = (el) => isA(el, HTMLInputElement) && (el.type === "checkbox" || el.type === "radio");
               // What walkAll carries down as `dropped`: this element or one above it drops its whole subtree.
               const isDropped = memoizedUp((el) => parentOrHostOf(el), (el) => {
                 if (hidesSubtree(el, styleOf(el)) || ariaHidden(el)) return true;
@@ -2742,7 +2813,7 @@ internal static class ReadSemantics
               if (remaining === 0) return observation();
               const walkFiltered = (el, parent, aboveUnread, aboveAriaHidden) => {
                 const tag = tagOf(el).toLowerCase();
-                const unread = aboveUnread || unreadTags.has(tagOf(el).toUpperCase());
+                const unread = aboveUnread || isUnreadTag(el);
                 const ariaHiddenNow = aboveAriaHidden || slotPathOf(el).ariaHidden || ariaHidden(el);
                 const skipRole = filter.kind === "role" && ariaHiddenNow;
                 if (skipRole && !countSkipped) return;
@@ -2789,7 +2860,7 @@ internal static class ReadSemantics
             const walkAll = (el, parent, above) => {
               if (truncated) return;
               const tag = tagOf(el).toLowerCase();
-              const unread = above.unread || unreadTags.has(tagOf(el).toUpperCase());
+              const unread = above.unread || isUnreadTag(el);
               const style = styleOf(el);
               const slotPath = slotPathOf(el);
               const dropped = above.dropped || slotPath.dropped || hidesSubtree(el, style) || ariaHidden(el);

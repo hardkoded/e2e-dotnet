@@ -171,6 +171,43 @@ public sealed class NestedFrameLocatorsTests
     }
 
     [Fact]
+    public async Task Names_a_button_that_the_page_moves_into_a_frame_after_a_read_as_a_portal_does()
+    {
+        await using var host = await HostAsync(
+            "<button id=\"delete\"><span>Delete</span></button><iframe id=\"portal\"></iframe>"
+        );
+        Assert.Equal(
+            ["Delete"],
+            (await host.Session.LocateAsync(ButtonNamed("Delete"), Timeout, CancellationToken.None)).Select(node =>
+                node.Name
+            )
+        );
+        await host.Page.EvaluateAsync(
+            "() => document.querySelector('#portal').contentDocument.body.append(document.querySelector('#delete'))"
+        );
+        var matches = await host.Session.LocateAsync(
+            WithinFrames(["#portal"], ButtonNamed("Delete")),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Delete"], matches.Select(node => node.Name));
+    }
+
+    [Fact]
+    public async Task Observes_the_documents_inside_the_frames_of_a_frameset_page_unless_the_frameset_is_aria_hidden()
+    {
+        await using var host = await HostAsync(
+            "<frameset cols=\"200,*\"><frame name=\"menu\"><frame name=\"main\"></frameset>"
+        );
+        await host.Page.EvaluateAsync(
+            "() => { document.querySelector('frame[name=main]').contentDocument.body.innerHTML = '<button>Reboot router</button>'; }"
+        );
+        Assert.Equal("button", NodeNamed(await RootsAsync(host), "Reboot router")?.Role);
+        await host.Page.EvaluateAsync("() => document.querySelector('frameset').setAttribute('aria-hidden', 'true')");
+        Assert.Null(NodeNamed(await RootsAsync(host), "Reboot router"));
+    }
+
+    [Fact]
     public async Task Enters_each_frame_of_a_frameset_page_and_taps_inside_one()
     {
         static string Frame(string name, string html) =>
