@@ -269,7 +269,7 @@ internal static class AgentActions
     }
 
     // Upstream redacts each node field once, when it builds the observation; the port keeps raw nodes, so the text is redacted here.
-    private static string? Read(string? text, Redactor redactor) => RedactField(text, ObservationLimits.Text, redactor);
+    private static string? Read(string? text, Redactor redactor) => RedactField(text, redactor);
 
     private static string Squash(string? text) => TextRules.Normalize(text ?? "").ToLowerInvariant();
 

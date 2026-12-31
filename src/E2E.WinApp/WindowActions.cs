@@ -144,7 +144,7 @@ public sealed class WindowActions : IWindowActions
             // The message can quote the value in any spelling or cut short. The cause is dropped: it holds the text unredacted.
             throw new EngineException(
                 cause.Code,
-                Redactor.ForValue(fill.Value).RedactFragments(cause.Message),
+                Redactor.ForValue(fill.Value).Redact(cause.Message),
                 cause.Retryable
             );
         }

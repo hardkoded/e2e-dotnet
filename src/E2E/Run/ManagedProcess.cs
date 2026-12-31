@@ -84,16 +84,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     // How long a leader's exit waits for the last of its output to land in the log.
     private static readonly TimeSpan OutputDrain = TimeSpan.FromSeconds(2);
 
-    // How much of the process's own output a startup failure quotes: a log within two windows is quoted whole, up to this many lines in all.
-    private const int OutputWindowLines = 20;
-    private const int OutputWindowBytes = 4_096;
-
-    // Stands between the first and last lines of a log too long to quote whole.
-    private const string OutputOmitted = "[startup output omitted]";
-
-    // command.env and inheritEnv values this long are redacted from the quoted output; shorter ones (a port, a flag) would blank ordinary
-    // text without hiding anything. The shared redactor has no floor of its own.
-    private const int RedactedEnvMinLength = 4;
+    // How much of the process's own output a startup failure quotes: its last lines, read from the end of what it appended.
+    private const int OutputTailLines = 20;
+    private const int OutputTailChars = 4_096;
+    private const int OutputReadBytes = 65_536;
 
     private static readonly HttpClient Probe = new(
         new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }
@@ -134,9 +128,6 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 
     // 1 from readiness until the process exits or stop is requested: an exit in that window is unexpected.
     private int _watching;
-
-    // The command.env and inheritEnv values that are redacted from a quoted startup failure, at least RedactedEnvMinLength long; built at spawn.
-    private List<(string Name, string Value)> _envEntries = [];
 
     static ManagedProcess()
     {
@@ -387,9 +378,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     /// <summary>
     /// The child's environment: the default names from the process environment, what <c>inheritEnv</c> matches in <paramref name="source"/>
     /// (only variables that are set), then <c>command.env</c>, each layer replacing the one before. Windows reads names case-insensitively
-    /// (<c>Path</c>), so there names match and replace that way too. <c>inherited</c> is what <c>inheritEnv</c> copied.
+    /// (<c>Path</c>), so there names match and replace that way too.
     /// </summary>
-    internal static (Dictionary<string, string> Env, List<(string Name, string Value)> Inherited) ChildEnv(
+    internal static Dictionary<string, string> ChildEnv(
         CommandConfig command,
         IReadOnlyDictionary<string, string?> source,
         bool caseInsensitive
@@ -433,10 +424,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             byName[entry.Key] = (entry.Key, entry.Value);
         }
 
-        return (
-            byName.Values.ToDictionary(entry => entry.Name, entry => entry.Value, StringComparer.Ordinal),
-            inherited
-        );
+        return byName.Values.ToDictionary(entry => entry.Name, entry => entry.Value, StringComparer.Ordinal);
     }
 
     internal static IReadOnlyDictionary<string, string?> ProcessEnvironment()
@@ -710,11 +698,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             }
         }
 
-        var (env, inherited) = ChildEnv(_command, _hooks.Env ?? ProcessEnvironment(), OperatingSystem.IsWindows());
-        _envEntries = inherited
-            .Concat((_command.Env ?? new Dictionary<string, string>()).Select(entry => (entry.Key, entry.Value)))
-            .Where(entry => entry.Value.Length >= RedactedEnvMinLength)
-            .ToList();
+        var env = ChildEnv(_command, _hooks.Env ?? ProcessEnvironment(), OperatingSystem.IsWindows());
 
         var log = OpenLog();
         long? logOffset = log?.Length;
@@ -1046,10 +1030,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     }
 
     /// <summary>
-    /// The startup failure with the log's first and last lines under it, so the report alone says what the process was doing when it stalled or
-    /// died. The message lands in the report, so <c>command.env</c> and <c>inheritEnv</c> values are redacted from the quote with the same
-    /// redactor and markers as the traces, the way the log itself never is. Without a log there is nothing to quote, and the message says how
-    /// to get one.
+    /// The startup failure with the last lines of the log under it, so the report alone says what the process was doing when it stalled or
+    /// died. The message lands in the report, so the secrets the process knows are redacted from the quote, the way the log itself never is.
+    /// Without a log there is nothing to quote, and the message says how to get one.
     /// </summary>
     private EngineException Unreachable(string message, long? logOffset)
     {
@@ -1058,7 +1041,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             return new EngineException("APP_UNREACHABLE", message + "\nset log on this command to keep its output");
         }
 
-        var lines = RedactedLines(offset);
+        var lines = OutputSince(offset);
         var detail =
             lines.Count == 0
                 ? "no output in " + LogDisplayPath()
@@ -1071,56 +1054,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         return new EngineException("APP_UNREACHABLE", message + "\n" + detail);
     }
 
-    /// <summary>
-    /// The lines appended to the log past <paramref name="offset"/>, redacted as a whole: the buffer the lines come from is redacted
-    /// before the lines are picked, so a value that spans lines is a marker wherever it shows.
-    /// </summary>
-    private List<string> RedactedLines(long offset)
-    {
-        var lines = OutputSince(offset);
-        if (lines.Count == 0)
-        {
-            return [];
-        }
-
-        // The whole buffer redacted first: the lines joined with their line breaks are redacted as one text, so a value that spans lines is redacted in every line it reached.
-        var redacted = QuoteRedactor().Redact(string.Join("\n", lines));
-        return SplitLines(redacted);
-    }
-
-    /// <summary>The redactor the quote of the log redacts with: the command's env values, and every secret the process knows.</summary>
-    private Redactor QuoteRedactor()
-    {
-        return Redactor.For(_envEntries.Concat(ProcessSecretEntries()), Secrecy.ProviderKeys());
-    }
-
-    /// <summary>Every secret value the process knows: the process ledger's own values, plus the ones the sessions beside it share.</summary>
-    private static IEnumerable<(string Name, string Value)> ProcessSecretEntries()
-    {
-        foreach (var entry in Secrecy.ProcessEntries())
-        {
-            yield return entry;
-        }
-
-        foreach (var entry in Secrecy.Beside())
-        {
-            yield return entry;
-        }
-    }
-
-    /// <summary>The non-empty lines of <paramref name="text"/>, terminal controls stripped.</summary>
-    private static List<string> SplitLines(string text)
-    {
-        var parts = LineBreak().Split(ControlSequences().Replace(text, "")).ToList();
-        return parts.Select(line => line.TrimEnd()).Where(line => line.Length > 0).ToList();
-    }
-
-    /// <summary>
-    /// The lines appended to the log past <paramref name="offset"/>, terminal controls stripped, bounded in bytes before lines so a chatty
-    /// process cannot turn the message into the whole log. A log longer than the two windows is quoted as its first and last lines with an
-    /// omission marker between them: a service that fails early and then keeps logging, a watcher for instance, would otherwise bury the error
-    /// that matters under its own tail.
-    /// </summary>
+    /// <summary>The last lines the process appended to the log past <paramref name="offset"/> (upstream's <c>outputSince</c>).</summary>
     private List<string> OutputSince(long offset)
     {
         try
@@ -1131,28 +1065,17 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete
             );
-            var end = stream.Length;
-            if (end <= offset)
+            var size = stream.Length;
+            var from = Math.Max(offset, size - OutputReadBytes);
+            if (size <= from)
             {
                 return [];
             }
 
-            if (end - offset <= OutputWindowBytes * 2)
-            {
-                // The two windows cover everything the command appended: quote it whole, and reach for the marker only when the line cap drops some.
-                var lines = ReadLines(stream, offset, end, Unclipped);
-                return lines.Count <= OutputWindowLines * 2
-                    ? lines
-                    : [.. lines.Take(OutputWindowLines), OutputOmitted, .. lines.TakeLast(OutputWindowLines)];
-            }
-
-            // The head starts at `offset` without clipping the start: a previous run that left the log mid-line leaves the command's own first
-            // line behind it, and that line is the one a startup failure is usually about.
-            var head = ReadLines(stream, offset, offset + OutputWindowBytes, new WindowClip(Start: false, End: true));
-            var tail = ReadLines(stream, end - OutputWindowBytes, end, new WindowClip(Start: true, End: false));
-
-            // Both windows are capped at the line budget, and the marker stays even when a single huge first line leaves nothing to quote above it.
-            return [.. head.Take(OutputWindowLines), OutputOmitted, .. tail.TakeLast(OutputWindowLines)];
+            stream.Seek(from, SeekOrigin.Begin);
+            var buffer = new byte[size - from];
+            var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            return OutputTail(Encoding.UTF8.GetString(buffer, 0, read), startsMidLine: from > offset);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1160,42 +1083,39 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
-    /// <summary>Which edges of a read window the log runs past; a cut edge drops the fragment it left.</summary>
-    private readonly record struct WindowClip(bool Start, bool End);
-
-    /// <summary>Both edges of the window are line boundaries: neither fragment needs dropping.</summary>
-    private static readonly WindowClip Unclipped = new(Start: false, End: false);
-
     /// <summary>
-    /// The non-empty lines in <c>[from, to)</c> of the log, terminal controls stripped. A window the log runs past yields a fragment at that
-    /// edge, which says nothing and goes. The fragment is dropped before empty lines are filtered out, so a trailing indent the cut landed in
-    /// cannot take the complete line above it.
+    /// The last non-empty lines of <paramref name="output"/>, terminal controls stripped and secrets redacted, bounded in lines and
+    /// characters (upstream's <c>outputTail</c>).
     /// </summary>
-    private static List<string> ReadLines(FileStream stream, long from, long to, WindowClip clip)
+    private static List<string> OutputTail(string output, bool startsMidLine)
     {
-        var readFrom = clip.Start ? from - 1 : from;
-        var readTo = clip.End ? to + 1 : to;
-        if (readTo <= readFrom)
+        var lines = LineBreak().Split(Secrecy.Redact(ControlSequences().Replace(output, ""))).ToList();
+        if (startsMidLine && lines.Count > 1)
         {
-            return [];
+            lines.RemoveAt(0);
         }
 
-        stream.Seek(readFrom, SeekOrigin.Begin);
-        var buffer = new byte[readTo - readFrom];
-        stream.ReadExactly(buffer);
-        var text = Encoding.UTF8.GetString(buffer);
-        var parts = LineBreak().Split(ControlSequences().Replace(text, "")).ToList();
-        if (clip.Start && !(text.StartsWith('\r') || text.StartsWith('\n')) && parts.Count > 0)
+        List<string> tail = [];
+        var chars = 0;
+        for (var index = lines.Count - 1; index >= 0 && tail.Count < OutputTailLines; index--)
         {
-            parts.RemoveAt(0);
+            var line = lines[index].TrimEnd();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            chars += line.Length;
+            if (tail.Count > 0 && chars > OutputTailChars)
+            {
+                break;
+            }
+
+            tail.Add(TextRules.Bound(line, OutputTailChars));
         }
 
-        if (clip.End && !(text.EndsWith('\r') || text.EndsWith('\n')) && parts.Count > 0)
-        {
-            parts.RemoveAt(parts.Count - 1);
-        }
-
-        return parts.Select(line => line.TrimEnd()).Where(line => line.Length > 0).ToList();
+        tail.Reverse();
+        return tail;
     }
 
     private string LogPath() => Path.GetFullPath(_command.Log ?? "", _projectRoot);

@@ -774,8 +774,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, int? maxActions = n
         // As upstream's describeTarget: the name is the node's name alone, and a text is a second field when it says something else.
         // A node with no name records its text as the text, not as its name. "Says something else" is compared before the bound, so two
         // texts that agree in their first characters are still two fields.
-        var name = node.Name is null ? null : RedactField(node.Name, ObservationLimits.Name, redactor);
-        var text = RedactField(node.Text, ObservationLimits.Text, redactor);
+        var name = node.Name is null ? null : RedactField(node.Name, redactor);
+        var text = RedactField(node.Text, redactor);
         return new RecordedTarget
         {
             Role = node.Role is null
@@ -786,7 +786,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, int? maxActions = n
             TestId = NonEmpty(Trace.BoundDescriptor(Redact(node.TestId, redactor))),
             Placeholder = NonEmpty(
                 Trace.BoundDescriptor(
-                    RedactField(node.Attributes?.GetValueOrDefault("placeholder"), ObservationLimits.Text, redactor)
+                    RedactField(node.Attributes?.GetValueOrDefault("placeholder"), redactor)
                 )
             ),
             Selector = NonEmpty(Trace.BoundDescriptor(Redact(node.Selector, redactor))),

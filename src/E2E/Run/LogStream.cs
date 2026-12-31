@@ -18,8 +18,7 @@ internal sealed record LogViewParts(string Owner, string? Screen, StepRecorder? 
 /// attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read or delivered: the first catches a secret of a
 /// session beside this one, which that session takes back when it closes, and the second a secret the attempt learns after an entry arrived.
 /// A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no more than the cap
-/// times the entries kept. A cut field is redacted again as text cut short, so a secret learned later that the cut stops partway through
-/// leaves no head behind.
+/// times the entries kept.
 /// </summary>
 internal sealed class AppLogStore
 {
@@ -30,7 +29,6 @@ internal sealed class AppLogStore
     internal const int FirstUncaught = 3;
 
     private readonly Func<string, string> _redact;
-    private readonly Func<string, string> _redactCut;
     private readonly Lock _gate = new();
     private readonly List<Kept<LogEntry>> _errorsAndWarnings = [];
     private readonly List<Kept<LogEntry>> _infoAndDebug = [];
@@ -56,50 +54,12 @@ internal sealed class AppLogStore
     private bool _delivering;
     private int _last;
 
-    /// <summary>
-    /// <paramref name="redact"/> replaces the secrets the attempt knows: when an entry arrives, and again each time it is read or delivered.
-    /// <paramref name="redactCut"/> does that for a field cut at its limit; see <c>Redactor.RedactCut</c>.
-    /// </summary>
-    public AppLogStore(Func<string, string> redact, Func<string, string> redactCut)
+    /// <summary><paramref name="redact"/> replaces the secrets the attempt knows when an entry arrives.</summary>
+    public AppLogStore(Func<string, string> redact)
     {
         _redact = redact;
-        _redactCut = redactCut;
-        _logs = new Kind<LogEntry>(
-            () => _errorsAndWarnings.Concat(_infoAndDebug),
-            (entry, cut) => RedactLogEntry(entry, (text, part) => RedactField(text, cut.Contains(part)))
-        );
-
-        // A cut name has lost its end, so no secret spans it and the message, but one can still start at the `: ` after it: the message is
-        // redacted with that before it, and is the whole result when the secret took it. The `name: message` header ends where the message ends,
-        // so it is cut when the message is.
-        _errors = new Kind<AppError>(
-            () => _uncaught,
-            (error, cut) =>
-            {
-                if (!cut.Contains(AppLogField.Name))
-                {
-                    return AppLogRoute.RedactErrorParts(error, (text, part) => RedactField(
-                            text,
-                            cut.Contains(
-                                part switch
-                                {
-                                    ErrorPart.Name => AppLogField.Name,
-                                    ErrorPart.Stack => AppLogField.Stack,
-                                    _ => AppLogField.Message,
-                                }
-                            )
-                        ));
-                }
-
-                var message = RedactField($": {error.Message}", cut.Contains(AppLogField.Message));
-                return error with
-                {
-                    Name = RedactField(error.Name, true),
-                    Message = message.StartsWith(": ", StringComparison.Ordinal) ? message[2..] : message,
-                    Stack = RedactField(error.Stack, cut.Contains(AppLogField.Stack)),
-                };
-            }
-        );
+        _logs = new Kind<LogEntry>(() => _errorsAndWarnings.Concat(_infoAndDebug));
+        _errors = new Kind<AppError>(() => _uncaught);
     }
 
     /// <summary>
@@ -110,8 +70,7 @@ internal sealed class AppLogStore
         int Index,
         T Value,
         string? ScreenId,
-        bool FirstScreen,
-        IReadOnlySet<AppLogField> Cut
+        bool FirstScreen
     );
 
     /// <summary>
@@ -126,32 +85,11 @@ internal sealed class AppLogStore
             return;
         }
 
-        Secrecy.RegisterProviderKeys();
-        HashSet<AppLogField> cut = [.. entry.Cut ?? []];
-        string CutText(AppLogField part, string text)
-        {
-            var result = AppLogRoute.CutField(text);
-            if (!string.Equals(result, text, StringComparison.Ordinal))
-            {
-                cut.Add(part);
-            }
-
-            return result;
-        }
-
+        string Clean(string text) => AppLogRoute.CutField(_redact(text));
         if (entry.Source == AppLogSource.Console)
         {
-            var redacted = _logs.Redact(new LogEntry(at, entry.Level, entry.Text, entry.Location), cut);
-            var kept = redacted with
-            {
-                Text = CutText(AppLogField.Text, redacted.Text),
-                Location = redacted.Location is null
-                    ? null
-                    : redacted.Location with
-                    {
-                        Url = CutText(AppLogField.Url, redacted.Location.Url),
-                    },
-            };
+            var location = entry.Location is null ? null : entry.Location with { Url = Clean(entry.Location.Url) };
+            var kept = new LogEntry(at, entry.Level, Clean(entry.Text), location);
             lock (_gate)
             {
                 if (_ended)
@@ -163,7 +101,7 @@ internal sealed class AppLogStore
                 Keep(
                     _logs,
                     entry.Level is AppLogLevel.Error or AppLogLevel.Warning ? _errorsAndWarnings : _infoAndDebug,
-                    new Kept<LogEntry>(_last, kept, entry.ScreenId, entry.FirstScreen, cut)
+                    new Kept<LogEntry>(_last, kept, entry.ScreenId, entry.FirstScreen)
                 );
             }
 
@@ -171,18 +109,12 @@ internal sealed class AppLogStore
             return;
         }
 
-        var parts = entry.Error ?? new ErrorParts("", entry.Text, "");
-        if (entry.Error is null && cut.Remove(AppLogField.Text))
-        {
-            _ = cut.Add(AppLogField.Message);
-        }
-
-        var safe = _errors.Redact(new AppError(at, parts.Name, parts.Message, parts.Stack), cut);
+        var parts = AppLogRoute.RedactErrorParts(entry.Error ?? new ErrorParts("", entry.Text, ""), _redact);
         var error = new AppError(
             at,
-            CutText(AppLogField.Name, safe.Name),
-            CutText(AppLogField.Message, safe.Message),
-            CutText(AppLogField.Stack, safe.Stack)
+            AppLogRoute.CutField(parts.Name),
+            AppLogRoute.CutField(parts.Message),
+            AppLogRoute.CutField(parts.Stack)
         );
         lock (_gate)
         {
@@ -192,7 +124,7 @@ internal sealed class AppLogStore
             }
 
             _last++;
-            var kept = new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen, cut);
+            var kept = new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen);
             _uncaughtCount++;
             if (_firstUncaught.Count < FirstUncaught)
             {
@@ -221,10 +153,9 @@ internal sealed class AppLogStore
         }
     }
 
-    /// <summary>Every entry kept, console entries and errors, oldest first, redacted with what the attempt knows by now (upstream's <c>lines</c>).</summary>
+    /// <summary>Every entry kept, console entries and errors, oldest first (upstream's <c>lines</c>).</summary>
     public IReadOnlyList<AppLogLine> Lines()
     {
-        Secrecy.RegisterProviderKeys();
         List<Kept<LogEntry>> logs;
         List<Kept<AppError>> errors;
         lock (_gate)
@@ -235,10 +166,10 @@ internal sealed class AppLogStore
 
         return
         [
-            .. logs.Select(kept => (kept.Index, Line: (AppLogLine)new LoggedLine(_logs.Redact(kept.Value, kept.Cut))))
+            .. logs.Select(kept => (kept.Index, Line: (AppLogLine)new LoggedLine(kept.Value)))
                 .Concat(
                     errors.Select(kept =>
-                        (kept.Index, Line: (AppLogLine)new ErroredLine(_errors.Redact(kept.Value, kept.Cut)))
+                        (kept.Index, Line: (AppLogLine)new ErroredLine(kept.Value))
                     )
                 )
                 .OrderBy(each => each.Index)
@@ -266,16 +197,14 @@ internal sealed class AppLogStore
     }
 
     /// <summary>
-    /// How many errors nothing caught arrived before the store closed, and the first few, redacted with what the attempt knows now
+    /// How many errors nothing caught arrived before the store closed, and the first few
     /// (upstream's <c>uncaughtErrors</c>).
     /// </summary>
     public (int Count, IReadOnlyList<AppError> First) UncaughtErrors()
     {
-        // A test may set a provider key after the error arrived, as before a step.
-        Secrecy.RegisterProviderKeys();
         lock (_gate)
         {
-            return (_uncaughtCount, [.. _firstUncaught.Select(kept => _errors.Redact(kept.Value, kept.Cut))]);
+            return (_uncaughtCount, [.. _firstUncaught.Select(kept => kept.Value)]);
         }
     }
 
@@ -303,14 +232,6 @@ internal sealed class AppLogStore
 
     /// <summary>Holds each replay <c>Subscribe</c> starts from now on until <paramref name="gate"/> is set, so a test can report an entry before the replay, as upstream's microtask lets it. A test seam.</summary>
     internal void HoldReplays(ManualResetEventSlim gate) => _replayGate = gate;
-
-    // `text` redacted, or when `CutField` cut it, its kept part by `redactCut` with the marker after it: a secret the attempt learned after the cut
-    // leaves only its head before the marker, which no whole value matches.
-    private string RedactField(string text, bool cut)
-    {
-        var marker = cut ? AppLogRoute.CutMarker.Match(text) : null;
-        return marker is { Success: true } ? _redactCut(text[..marker.Index]) + marker.Value : _redact(text);
-    }
 
     // Keeps `kept` in `buffer`, dropping its oldest past the limit, and hands it to each subscription of `kind`. The caller holds the gate.
     private void Keep<T>(Kind<T> kind, List<Kept<T>> buffer, Kept<T> kept)
@@ -354,10 +275,8 @@ internal sealed class AppLogStore
             Task<IReadOnlyList<T>> Body()
             {
                 Require();
-                // A test may set a provider key after the entry arrived, as before a step.
-                Secrecy.RegisterProviderKeys();
                 return Task.FromResult<IReadOnlyList<T>>([
-                    .. Held(kind, after, Matches).Select(each => kind.Redact(each.Value, each.Cut)),
+                    .. Held(kind, after, Matches).Select(each => each.Value),
                 ]);
             }
 
@@ -415,7 +334,7 @@ internal sealed class AppLogStore
                 }
 
                 had = kept.Index;
-                Notify(listener, value => kind.Redact(value, kept.Cut), kept.Value);
+                Notify(listener, kept.Value);
             };
 
             lock (_gate)
@@ -492,15 +411,13 @@ internal sealed class AppLogStore
         return new LogStream<T>(Snapshot, Last, Require, Subscribe, 0);
     }
 
-    // Calls `listener` with `value` redacted. A listener runs inside the engine's notification: what it throws must not stop the entries after it, or the attempt.
+    // Calls `listener` with `value`. A listener runs inside the engine's notification: what it throws must not stop the entries after it, or the attempt.
     [SlopwatchSuppress("SW003", "A failing listener is ignored, as upstream's is: it must not fail the attempt")]
-    private static void Notify<T>(Action<T> listener, Func<T, T> redact, T value)
+    private static void Notify<T>(Action<T> listener, T value)
     {
         try
         {
-            // A test may set a provider key after the entry arrived, as before a step.
-            Secrecy.RegisterProviderKeys();
-            listener(redact(value));
+            listener(value);
         }
 #pragma warning disable CA1031 // See above.
         catch (Exception)
@@ -563,26 +480,10 @@ internal sealed class AppLogStore
         }
     }
 
-    // `entry` with its text and its location's URL redacted, `redact` told which it redacts.
-    private static LogEntry RedactLogEntry(LogEntry entry, Func<string, AppLogField, string> redact) =>
-        entry with
-        {
-            Text = redact(entry.Text, AppLogField.Text),
-            Location = entry.Location is null
-                ? null
-                : entry.Location with
-                {
-                    Url = redact(entry.Location.Url, AppLogField.Url),
-                },
-        };
-
-    // One kind the store keeps: its buffers, the subscriptions that take each new entry, and how an entry is redacted, each field in `cut` as text
-    // cut short.
-    private sealed class Kind<T>(Func<IEnumerable<Kept<T>>> buffers, Func<T, IReadOnlySet<AppLogField>, T> redact)
+    // One kind the store keeps: its buffers and the subscriptions that take each new entry.
+    private sealed class Kind<T>(Func<IEnumerable<Kept<T>>> buffers)
     {
         public Func<IEnumerable<Kept<T>>> Buffers { get; } = buffers;
-
-        public Func<T, IReadOnlySet<AppLogField>, T> Redact { get; } = redact;
 
         public List<Action<Kept<T>>> Listeners { get; } = [];
     }

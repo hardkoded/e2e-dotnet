@@ -325,5 +325,5 @@ internal static class ContainerLabel
 
     // Upstream redacts each node field once, when it builds the observation; the port keeps raw nodes, so the text is redacted here.
     private static string? Read(string? text, Redactor redactor) =>
-        E2E.Agent.RedactField(text, ObservationLimits.Text, redactor);
+        E2E.Agent.RedactField(text, redactor);
 }

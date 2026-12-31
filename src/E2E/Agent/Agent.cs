@@ -1583,18 +1583,13 @@ public sealed partial class Agent
     // No upstream equivalent: upstream redacts each node field once, when it builds the observation (redactNode).
     // The port keeps the raw nodes, since the engine reads a node's name, role, and test id as the page wrote them
     // (WebEngineAdapter.RequireNoNewTwinAsync), so each place that shows or records a field redacts it.
-    internal static string? RedactField(string? text, int limit, Redactor redactor)
+    internal static string? RedactField(string? text, Redactor redactor)
     {
-        return text is null ? null : AgentObservation.RedactText(text, redactor, limit);
+        return text is null ? null : AgentObservation.RedactText(text, redactor);
     }
 
-    // The label as LabelOf reads it, redacted for the limit of the field it came from.
-    internal static string? RedactLabel(SemanticNode node, Redactor redactor)
-    {
-        return node.Name is not null
-            ? RedactField(node.Name, ObservationLimits.Name, redactor)
-            : RedactField(LabelOf(node), ObservationLimits.Text, redactor);
-    }
+    // The label as LabelOf reads it, redacted.
+    internal static string? RedactLabel(SemanticNode node, Redactor redactor) => RedactField(LabelOf(node), redactor);
 
     // The name the snapshot shows: the accessible name, else the text of a node that has none.
     // The model names a target by it, and the cache records it.
@@ -2576,7 +2571,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     Report = Report,
                     ProjectRoot = ProjectRoot,
                     Redact = text => Redactor.Redact(text),
-                    RedactCut = text => Redactor.RedactCut(text),
                     AiTrace = AttemptTrace,
                     Signal = () => Token(),
                     Reason = Reason,
@@ -2689,39 +2683,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// The records of the files fixtures kept for the attempt, such as a download, in registration order (upstream's <c>records</c> of
     /// <c>createAttemptArtifacts</c>). Settle the artifacts first for their size and digest.
     /// </summary>
-    public IReadOnlyList<ArtifactRecord> Attached
-    {
-        get
-        {
-            if (CreatedArtifacts is not { } artifacts)
-            {
-                return [];
-            }
-
-            // .NET-only: reports must use the final ledger, including values a later fill registered, so a download is scanned again.
-            var records = artifacts.Records;
-            if (ArtifactsDir is { } directory && Secrecy.RedactsDownloads(Redactor))
-            {
-                var redactor = Redactor;
-                var root = ResultsRootOf(directory);
-                records =
-                [
-                    .. records.Select(record =>
-                        record.Kind == ArtifactKind.Download
-                        && record.Path is { } path
-                        && ArtifactPaths.IsTextLike(record.MediaType)
-                            ? record with
-                            {
-                                Redaction = ArtifactPaths.RedactDownload(Path.Combine(root, path), redactor),
-                            }
-                            : record
-                    ),
-                ];
-            }
-
-            return records;
-        }
-    }
+    public IReadOnlyList<ArtifactRecord> Attached => CreatedArtifacts?.Records ?? [];
 
     // The results directory the report paths are relative to: above the test's directory, which is above the rerun's in a rerun.
     private string ResultsRootOf(string directory)

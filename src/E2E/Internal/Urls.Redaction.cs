@@ -2,210 +2,82 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace E2E.Internal;
 
 public static partial class Urls
 {
-    private readonly record struct UrlSpan(int Start, int End, string Raw);
-
-    /// <summary>Finds the start of the RFC 3986 scheme immediately preceding <paramref name="sep"/> (<c>://</c>), advancing past leading digits and punctuation. Upstream's <c>schemeStartBefore</c>.</summary>
-    private static int? SchemeStartBefore(string text, int sep, int floor)
-    {
-        var start = sep;
-        while (start > floor && IsSchemeChar(text[start - 1]))
-        {
-            start--;
-        }
-
-        while (start < sep && !char.IsAsciiLetter(text[start]))
-        {
-            start++;
-        }
-
-        return start < sep ? start : null;
-    }
-
-    private static bool IsSchemeChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '+' or '.' or '-';
-
-    private static bool EndsSpan(char c) => char.IsWhiteSpace(c) || c is '"' or '<' or '>';
-
-    /// <summary>
-    /// Finds <c>scheme://...</c> URL spans in <paramref name="text"/> in linear time, avoiding regex backtracking on long messages while
-    /// preserving apostrophes, backticks, and nested <c>scheme://</c> values inside query strings and fragments. Upstream's <c>findUrlSpans</c>.
-    /// </summary>
-    private static List<UrlSpan> FindUrlSpans(string text)
-    {
-        var spans = new List<UrlSpan>();
-        var search = 0;
-        while (search < text.Length)
-        {
-            var sep = text.IndexOf("://", search, StringComparison.Ordinal);
-            if (sep == -1)
-            {
-                break;
-            }
-
-            if (SchemeStartBefore(text, sep, search) is not { } start)
-            {
-                search = sep + 3;
-                continue;
-            }
-
-            char? openQuote = start > 0 ? text[start - 1] : null;
-            // Cap before a subsequent scheme marker only while still outside query/fragment so nested redirect URLs stay inside the outer span.
-            var nextSep = text.IndexOf("://", sep + 3, StringComparison.Ordinal);
-            var cap = text.Length;
-            if (nextSep != -1 && SchemeStartBefore(text, nextSep, sep + 3) is { } nextStart)
-            {
-                var hasQueryOrHash = false;
-                for (var i = sep + 3; i < nextStart; i++)
-                {
-                    var c = text[i];
-                    if (c is '?' or '#')
-                    {
-                        hasQueryOrHash = true;
-                        break;
-                    }
-
-                    if (EndsSpan(c))
-                    {
-                        break;
-                    }
-                }
-
-                if (!hasQueryOrHash)
-                {
-                    cap = nextStart;
-                }
-            }
-
-            var end = sep + 3;
-            while (end < cap)
-            {
-                var ch = text[end];
-                if (EndsSpan(ch))
-                {
-                    break;
-                }
-
-                // Only treat ' or ` as a closing delimiter when the URL opened with that quote and is followed by whitespace/end.
-                if (ch is '\'' or '`' && ch == openQuote && (end + 1 == cap || char.IsWhiteSpace(text[end + 1])))
-                {
-                    break;
-                }
-
-                end++;
-            }
-
-            var advanceTo = end;
-            while (end > sep + 3 && text[end - 1] is ')' or ',' or '.' or ';' or ':' or '!' or '?')
-            {
-                end--;
-            }
-
-            spans.Add(new UrlSpan(start, end, text[start..end]));
-            search = advanceTo > sep + 3 ? advanceTo : sep + 3;
-        }
-
-        return spans;
-    }
-
-    /// <summary>True when a parsed URL carries userinfo, a query string, or a fragment. Upstream's <c>isSensitiveParsedUrl</c>.</summary>
-    private static bool IsSensitiveParsedUrl(WhatwgUrl parsed) =>
-        parsed.Username != "" || parsed.Password != "" || parsed.Search != "" || parsed.Hash != "";
-
-    /// <summary>Fallback check when a candidate URL fails to parse (malformed brackets with credentials or query). Upstream's <c>isSensitiveRawUrl</c>.</summary>
-    private static bool IsSensitiveRawUrl(string raw)
-    {
-        var sep = raw.IndexOf("://", StringComparison.Ordinal);
-        if (sep == -1)
-        {
-            return false;
-        }
-
-        var body = raw[(sep + 3)..];
-        var slash = body.IndexOf('/');
-        var authority = slash == -1 ? body : body[..slash];
-        return authority.Contains('@', StringComparison.Ordinal)
-            || body.Contains('?', StringComparison.Ordinal)
-            || body.Contains('#', StringComparison.Ordinal);
-    }
-
-    /// <summary>Residual query/fragment token (<c>callback?code=...</c>, <c>/cb?token=...</c>, <c>.//cb?t=1</c>) after <c>scheme://</c> redaction. Upstream's <c>RESIDUAL_QUERY_OR_HASH</c>.</summary>
-    [GeneratedRegex(@"\S[?#]\S", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex ResidualQueryOrHash();
-
-    /// <summary>Protocol-relative userinfo (<c>//user:pass@host</c>) after <c>scheme://</c> redaction. Upstream's <c>PROTOCOL_RELATIVE_USERINFO</c>.</summary>
     [GeneratedRegex(
-        @"(?:^|[\s""'`(,=<:])//[^\s""<>/?#]+@",
+        @"[a-z][a-z0-9+.-]{0,31}://[^\s""<>]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex UrlInText();
+
+    [GeneratedRegex(
+        @"(^|[\s""'`(,=<:])//[^\s""<>/?#]{1,2048}@",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 2000
     )]
-    private static partial Regex ProtocolRelativeUserinfo();
+    private static partial Regex UserinfoWithoutScheme();
 
-    /// <summary>
-    /// True when <paramref name="text"/> still contains an unredacted query/fragment marker or protocol-relative userinfo after
-    /// <see cref="RedactUrlsInText"/>. Navigation failure paths fail closed to a generic fallback when this triggers. Upstream's <c>hasResidualSensitiveUrl</c>.
-    /// </summary>
-    internal static bool HasResidualSensitiveUrl(string text) =>
-        ResidualQueryOrHash().IsMatch(text) || ProtocolRelativeUserinfo().IsMatch(text);
+    [GeneratedRegex(
+        @"((?:^|[\s""'`(,=<:])\.{0,2}/[^\s""<>?#]{0,2048})([?#][A-Za-z0-9_%$~-][^\s""<>]*)",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex QueryOfRootedPath();
 
-    /// <summary>True when free-form text contains a sensitive <c>scheme://</c> URL or residual query/fragment/protocol-relative userinfo. Upstream's <c>containsSensitiveUrl</c>.</summary>
-    internal static bool ContainsSensitiveUrl(string text)
+    [GeneratedRegex(
+        @"[?#][A-Za-z0-9_%$~-][A-Za-z0-9_%$.~+-]{0,255}(?:\[[A-Za-z0-9_%-]{0,255}\]){0,8}=[^\s""<>]*",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex NamedQueryValue();
+
+    private const string TrailingPunctuationChars = "),.;:!?'`";
+
+    // The punctuation a match ends in, which belongs to the sentence around a URL.
+    private static string Trailing(string match)
     {
-        foreach (var span in FindUrlSpans(text))
+        var end = match.Length;
+        while (end > 0 && TrailingPunctuationChars.Contains(match[end - 1], StringComparison.Ordinal))
         {
-            var parsed = WhatwgUrl.Parse(span.Raw);
-            if (parsed is not null ? IsSensitiveParsedUrl(parsed) : IsSensitiveRawUrl(span.Raw))
-            {
-                return true;
-            }
+            end--;
         }
 
-        return HasResidualSensitiveUrl(text);
+        return match[end..];
     }
 
-    /// <summary>Strips userinfo, query strings, and fragments from <c>scheme://</c> URLs inside free-form error text. Upstream's <c>redactUrlsInText</c>.</summary>
+    /// <summary>
+    /// Strips what may carry a credential from URLs inside free-form error text: userinfo, query strings, and fragments of
+    /// <c>scheme://</c> URLs, userinfo after a bare <c>//</c>, the query of a rooted path, and named query values. Upstream's
+    /// <c>redactUrlsInText</c>.
+    /// </summary>
     internal static string RedactUrlsInText(string text)
     {
-        var spans = FindUrlSpans(text);
-        if (spans.Count == 0)
-        {
-            return text;
-        }
-
-        var output = new StringBuilder();
-        var cursor = 0;
-        foreach (var (start, end, raw) in spans)
-        {
-            var parsed = WhatwgUrl.Parse(raw);
-            if (parsed is not null)
-            {
-                if (!IsSensitiveParsedUrl(parsed))
+        var redacted = UrlInText()
+            .Replace(
+                text,
+                match =>
                 {
-                    continue;
+                    var after = Trailing(match.Value);
+                    var raw = match.Value[..^after.Length];
+                    if (WhatwgUrl.Parse(raw) is not { } parsed)
+                    {
+                        return raw.AsSpan().IndexOfAny('@', '?', '#') >= 0 ? "<redacted-url>" + after : match.Value;
+                    }
+
+                    var href = parsed.Href;
+                    parsed.ClearSensitiveParts();
+                    return parsed.Href == href ? match.Value : parsed.Href + after;
                 }
-
-                parsed.ClearSensitiveParts();
-                output.Append(text, cursor, start - cursor).Append(parsed.Href);
-            }
-            else
-            {
-                if (!IsSensitiveRawUrl(raw))
-                {
-                    continue;
-                }
-
-                output.Append(text, cursor, start - cursor).Append("<redacted-url>");
-            }
-
-            cursor = end;
-        }
-
-        return cursor == 0 ? text : output.Append(text, cursor, text.Length - cursor).ToString();
+            );
+        redacted = UserinfoWithoutScheme().Replace(redacted, "$1//");
+        redacted = QueryOfRootedPath()
+            .Replace(redacted, match => match.Groups[1].Value + Trailing(match.Groups[2].Value));
+        return NamedQueryValue().Replace(redacted, match => Trailing(match.Value));
     }
 
     /// <summary>

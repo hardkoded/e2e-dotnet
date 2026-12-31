@@ -156,7 +156,6 @@ internal static class SessionProcess
             LoadConfig = path => Task.Run(() => E2EConfig.Load(path)),
             LoadEngineConfig = session =>
                 Task.Run(() => Config.LoadEngineConfig(options.Cwd, options.ConfigPath, session, options.Gateway)),
-            WithholdOutput = output is null ? static load => load() : load => output.WithholdDuringAsync(load),
             TrackWork = output is null ? null : output.TrackWork,
             Secrets = options.Secrets,
             Headed = options.Headed,

@@ -31,12 +31,6 @@ internal sealed class SessionHostOptions
     public Func<EngineSession, Task<E2EConfig>>? LoadEngineConfig { get; init; }
 
     /// <summary>
-    /// Runs one config load that registers the config's secrets, holding what anyone prints until it ends. Upstream's
-    /// <c>withholdOutput</c>, which <c>e2e mcp</c> points at <c>SessionOutput.withholdDuring</c>.
-    /// </summary>
-    public Func<Func<Task<E2EConfig>>, Task<E2EConfig>> WithholdOutput { get; init; } = static load => load();
-
-    /// <summary>
     /// Every secret value the process knows. .NET-only: upstream's <c>processSecrets</c> is a module global; the port hands the
     /// ledger in so <c>e2e mcp</c> redacts what user code prints with the same values the host registers.
     /// </summary>
@@ -506,25 +500,19 @@ internal class SessionHost : IDisposable
         var origin = source.File is { } located
             ? _hints.OriginConfig(located)
             : _hints.OriginEngine(source.Engine!.Engine.Package);
-        // Known to the process before anything can fail with one, so an open failure is redacted like any other text, and before what the load printed is released.
-        var config = await _options
-            .WithholdOutput(async () =>
-            {
-                var loaded = source.File is { } path
-                    ? await _options.LoadConfig(path).ConfigureAwait(false)
-                    : await (
-                        _options.LoadEngineConfig
-                        ?? throw new ConfigurationException(
-                            "INVALID_ARGUMENT",
-                            _hints.OpenName + ": this server opens no session without a config file"
-                        )
-                    )(source.Engine!)
-                        .ConfigureAwait(false);
-                _secrets.Add(loaded.AllSecrets);
-                _secrets.Add(_options.Credentials());
-                return loaded;
-            })
-            .ConfigureAwait(false);
+        // Known to the process before anything can fail with one, so an open failure is redacted like any other text.
+        var config = source.File is { } path
+            ? await _options.LoadConfig(path).ConfigureAwait(false)
+            : await (
+                _options.LoadEngineConfig
+                ?? throw new ConfigurationException(
+                    "INVALID_ARGUMENT",
+                    _hints.OpenName + ": this server opens no session without a config file"
+                )
+            )(source.Engine!)
+                .ConfigureAwait(false);
+        _secrets.Add(config.AllSecrets);
+        _secrets.Add(_options.Credentials());
         var secrets = config.AllSecrets;
         var target = ResolveTarget(config, options.Target, source.File is not null);
         if (options.Path is not null && string.IsNullOrEmpty(target.App.Url) && target.App.Service is null)
@@ -1352,9 +1340,8 @@ internal class SessionHost : IDisposable
     }
 
     /// <summary>
-    /// <paramref name="text"/> without the credentials, query strings, and fragments of <paramref name="path"/> or of any URL it quotes,
-    /// or <c>navigation failed</c> when a query or fragment is still left. Upstream's <c>scrub</c> in the <c>open_session</c> handler of
-    /// <c>mcp/session.ts</c>,.
+    /// The opening error's text with the path's own URL spans replaced by <paramref name="shown"/> and every other URL in it
+    /// scrubbed. Upstream's <c>scrub</c> in the <c>open_session</c> handler of <c>mcp/session.ts</c>.
     /// </summary>
     internal static string ScrubOpening(string text, string path, string? baseHref, string shown)
     {
@@ -1371,8 +1358,7 @@ internal class SessionHost : IDisposable
             cleaned = ReplaceUrlSpan(cleaned, path, shown);
         }
 
-        cleaned = Urls.RedactUrlsInText(cleaned);
-        return Urls.HasResidualSensitiveUrl(cleaned) ? "navigation failed" : cleaned;
+        return Urls.RedactUrlsInText(cleaned);
     }
 
     private static string ReplaceUrlSpan(string text, string needle, string replacement)

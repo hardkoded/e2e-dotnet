@@ -25,36 +25,26 @@ internal sealed class SessionOutput
 {
     private readonly Action<string> _sink;
     private readonly StreamRedactor _redactor;
-    private readonly string _prefix;
     private readonly Lock _gate = new();
-
-    /// <summary>Config loads in flight: until each ends, what anyone prints is held.</summary>
-    private int _loading;
-
-    /// <summary>Whether a load in flight failed, so its secrets are unknown and what is held cannot be redacted.</summary>
-    private bool _loadFailed;
 
     /// <summary>Tool calls in flight: a held tail is released only once none is, since any of them may be partway through a value.</summary>
     private int _calls;
-
-    private List<string> _held = [];
 
     /// <summary>Whether the last text passed on ended its line.</summary>
     private bool _atLineStart = true;
 
     /// <summary>Prints to <paramref name="sink"/>, the operator's stderr, redacting with <paramref name="ledger"/>. Both streams share one redactor: they land on one stderr, where a value split across them reads whole.</summary>
-    public SessionOutput(Action<string> sink, SecretLedger ledger, string prefix = "e2e mcp")
+    public SessionOutput(Action<string> sink, SecretLedger ledger)
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(ledger);
         _sink = sink;
         _redactor = new StreamRedactor(ledger);
-        _prefix = prefix;
     }
 
     /// <summary>
     /// One write of user code, redacted across writes: the tail a later write could complete into a value waits for
-    /// it, or for the end of the tool calls in flight. Held while a config loads.
+    /// it, or for the end of the tool calls in flight.
     /// </summary>
     public void Write(OutputStream stream, string text)
     {
@@ -62,12 +52,6 @@ internal sealed class SessionOutput
         _ = stream;
         lock (_gate)
         {
-            if (_loading > 0)
-            {
-                _held.Add(text);
-                return;
-            }
-
             Emit(_redactor.Push(text));
         }
     }
@@ -81,7 +65,7 @@ internal sealed class SessionOutput
         }
     }
 
-    /// <summary>A line of the server's that carries user text (an error nobody caught): redacted and held like what user code writes.</summary>
+    /// <summary>A line of the server's that carries user text (an error nobody caught): redacted like what user code writes.</summary>
     public void Report(string line)
     {
         lock (_gate)
@@ -91,9 +75,8 @@ internal sealed class SessionOutput
     }
 
     /// <summary>
-    /// A line about an error that ends the process, so nothing will release it later: redacted and written now. A
-    /// config load in flight means its secrets are unknown, so the line is withheld with the rest. .NET-only:
-    /// upstream's process exits through its own handler, which runs <c>end</c>.
+    /// A line about an error that ends the process, so nothing will release it later: redacted and written now.
+    /// .NET-only: upstream's process exits through its own handler, which runs <c>end</c>.
     /// </summary>
     public void ReportFatal(string line)
     {
@@ -101,53 +84,7 @@ internal sealed class SessionOutput
         lock (_gate)
         {
             var text = (_atLineStart ? "" : "\n") + line + "\n";
-            if (_loading > 0)
-            {
-                _held.Add(text);
-                Withhold();
-                return;
-            }
-
             Emit(_redactor.Push(text) + _redactor.Flush());
-        }
-    }
-
-    /// <summary>
-    /// Runs <paramref name="load"/>, a config load that registers the config's secrets, holding what anyone prints
-    /// until it ends: the load may print a value before the process knows it is one. Released redacted once every
-    /// load in flight succeeded; withheld when one failed, since the secrets of a config that did not load are unknown.
-    /// </summary>
-    public async Task<T> WithholdDuringAsync<T>(Func<Task<T>> load)
-    {
-        ArgumentNullException.ThrowIfNull(load);
-        lock (_gate)
-        {
-            _loading++;
-        }
-
-        try
-        {
-            return await load().ConfigureAwait(false);
-        }
-        catch
-        {
-            lock (_gate)
-            {
-                _loadFailed = true;
-            }
-
-            throw;
-        }
-        finally
-        {
-            lock (_gate)
-            {
-                _loading--;
-                if (_loading == 0)
-                {
-                    ReleaseHeld();
-                }
-            }
         }
     }
 
@@ -195,56 +132,19 @@ internal sealed class SessionOutput
         lock (_gate)
         {
             _calls--;
-            if (_calls == 0 && _loading == 0)
+            if (_calls == 0)
             {
-                Emit(_redactor.FlushCut());
+                Emit(_redactor.Flush());
             }
         }
     }
 
-    /// <summary>Releases what is still held, redacted; nothing more will follow. Output held for a load still in flight is withheld.</summary>
+    /// <summary>Releases what is still held, redacted; nothing more will follow.</summary>
     public void End()
     {
         lock (_gate)
         {
-            if (_loading > 0)
-            {
-                Withhold();
-            }
-
             Emit(_redactor.Flush());
-        }
-    }
-
-    private void ReleaseHeld()
-    {
-        if (_loadFailed)
-        {
-            Withhold();
-            return;
-        }
-
-        var held = _held;
-        _held = [];
-        foreach (var text in held)
-        {
-            Emit(_redactor.Push(text));
-        }
-    }
-
-    private void Withhold()
-    {
-        var bytes = _held.Sum(text => Encoding.UTF8.GetByteCount(text));
-        _held = [];
-        _loadFailed = false;
-        if (bytes > 0)
-        {
-            Log(
-                _prefix
-                    + ": [warning] withheld "
-                    + bytes.ToString(CultureInfo.InvariantCulture)
-                    + " bytes of output printed while a config failed to load: its secrets are unknown, so the output cannot be redacted"
-            );
         }
     }
 

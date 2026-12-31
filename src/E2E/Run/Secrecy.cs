@@ -256,16 +256,16 @@ internal static class Secrecy
         }
     }
 
-    /// <summary>The read-only ledger <see cref="StaticSecretLedger(IReadOnlyList{Secret})"/> hands out: upstream's <c>Pick&lt;SecretLedger, 'redact' | 'entries' | 'redactFragments'&gt;</c>.</summary>
+    /// <summary>The read-only ledger <see cref="StaticSecretLedger(IReadOnlyList{Secret})"/> hands out: upstream's <c>Pick&lt;SecretLedger, 'redact' | 'entries' | 'containsSecret'&gt;</c>.</summary>
     internal sealed class StaticLedger(IReadOnlyList<(string Name, string Value)> entries)
     {
         private readonly Redactor _redactor = Redactor.For(entries);
 
         public string Redact(string text) => _redactor.Redact(text);
 
-        public string RedactFragments(string text) => _redactor.RedactFragments(text);
-
         public IReadOnlyList<(string Name, string Value)> Entries() => entries;
+
+        public bool ContainsSecret(string text) => _redactor.ContainsSecret(text);
     }
 
     /// <summary>The cached state of a <see cref="StaticOutputLedger(IReadOnlyList{Secret})"/>: its values and the redactor over them and the provider keys known when it last looked.</summary>
@@ -292,12 +292,10 @@ internal static class Secrecy
         }
     }
 
-    /// <summary>The read-only ledger <see cref="StaticOutputLedger(IReadOnlyList{Secret})"/> hands out: upstream's <c>Pick&lt;SecretLedger, 'redact' | 'redactFragments'&gt;</c>.</summary>
+    /// <summary>The read-only ledger <see cref="StaticOutputLedger(IReadOnlyList{Secret})"/> hands out: upstream's <c>Pick&lt;SecretLedger, 'redact'&gt;</c>.</summary>
     internal sealed class OutputLedger(StaticOutputLedgerState state)
     {
         public string Redact(string text) => state.Current().Redact(text);
-
-        public string RedactFragments(string text) => state.Current().RedactFragments(text);
     }
 
     private static readonly RealmSlot<SharedSecrets> SharedSlot = new(Brands.SharedSecretsBrand);

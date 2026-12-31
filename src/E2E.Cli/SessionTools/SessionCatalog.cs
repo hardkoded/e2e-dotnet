@@ -1315,13 +1315,7 @@ internal sealed class SessionCatalog
         {
             parts.Add(
                 Quote(
-                    TextRules.Normalize(
-                        AgentObservation.RedactText(
-                            name,
-                            redactor,
-                            named ? ObservationLimits.Name : ObservationLimits.Text
-                        )
-                    )
+                    TextRules.Normalize(AgentObservation.RedactText(name, redactor))
                 )
             );
         }
@@ -1331,14 +1325,14 @@ internal sealed class SessionCatalog
             parts.Add(
                 "text "
                     + Quote(
-                        TextRules.Normalize(AgentObservation.RedactText(node.Text!, redactor, ObservationLimits.Text))
+                        TextRules.Normalize(AgentObservation.RedactText(node.Text!, redactor))
                     )
             );
         }
 
         if (node.States?.Secure is not true && node.Value is not null)
         {
-            parts.Add("value " + Quote(AgentObservation.RedactText(node.Value, redactor, ObservationLimits.Text)));
+            parts.Add("value " + Quote(AgentObservation.RedactText(node.Value, redactor)));
         }
 
         // Every state that holds in the contract's order, but `empty`, a state engines add to a located node for `toBeEmpty` alone.

@@ -98,9 +98,6 @@ internal static class Server
                 DefaultTarget = options.Target,
                 MaxSessions = options.MaxSessions,
                 Secrets = options.Secrets,
-                WithholdOutput = options.Output is { } output
-                    ? load => output.WithholdDuringAsync(load)
-                    : static load => load(),
                 TrackWork = options.Output is { } trackedOutput ? trackedOutput.TrackWork : null,
                 Log = (level, message) => Log(server, options, ParseLevel(level), message),
             }

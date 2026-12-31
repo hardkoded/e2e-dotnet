@@ -69,8 +69,8 @@ internal static class SnapshotText
         var shown = node.Text;
         var name = TextRules.Collapse(
             string.IsNullOrEmpty(node.Name)
-                ? AgentObservation.RedactText(shown ?? "", redactor, ObservationLimits.Text)
-                : AgentObservation.RedactText(node.Name!, redactor, ObservationLimits.Name)
+                ? AgentObservation.RedactText(shown ?? "", redactor)
+                : AgentObservation.RedactText(node.Name!, redactor)
         );
         if (name.Length > 0)
         {
@@ -79,7 +79,7 @@ internal static class SnapshotText
 
         if (!string.IsNullOrEmpty(node.Name))
         {
-            var text = TextRules.Collapse(AgentObservation.RedactText(shown ?? "", redactor, ObservationLimits.Text));
+            var text = TextRules.Collapse(AgentObservation.RedactText(shown ?? "", redactor));
             if (text.Length > 0 && text != name)
             {
                 builder.Append(" text=\"").Append(text).Append('"');
@@ -121,7 +121,7 @@ internal static class SnapshotText
         {
             builder
                 .Append(" value=\"")
-                .Append(AgentObservation.RedactText(node.Value!, redactor, ObservationLimits.Text))
+                .Append(AgentObservation.RedactText(node.Value!, redactor))
                 .Append('"');
         }
 
@@ -256,10 +256,8 @@ internal static class SnapshotText
     }
 
     /// <summary>
-    /// The selection a line shows, or null for none. A secure field has none. A selection that may show part of a
-    /// secret is dropped, as upstream's <c>selectionMayHoldSecret</c> does, since no whole-value match sees it: the
-    /// field's value or text holds a secret, whole or cut short at its end; or one of them was cut at its limit and the
-    /// selection lies in neither, so it may come from the cut-off rest, which the runner never sees.
+    /// The selection a line shows, or null for none. A secure field has none, and neither does a field whose value or
+    /// text holds a secret, since a selection may show part of it (upstream's <c>holdsSecret</c>).
     /// </summary>
     internal static string? Selection(SemanticNode node, Redactor redactor)
     {
@@ -268,28 +266,11 @@ internal static class SnapshotText
             return null;
         }
 
-        var fields = new[] { node.Value, node.Text }.OfType<string>().ToList();
-        if (
-            fields.Any(field =>
-                !string.Equals(
-                    AgentObservation.RedactText(field, redactor, ObservationLimits.Text),
-                    field,
-                    StringComparison.Ordinal
-                )
-            )
-        )
-        {
-            return null;
-        }
-
-        if (
-            fields.Any(field => field.Length == ObservationLimits.Text)
-            && !fields.Any(field => field.Contains(node.Selection!, StringComparison.Ordinal))
-        )
-        {
-            return null;
-        }
-
-        return AgentObservation.RedactText(node.Selection!, redactor, ObservationLimits.Text);
+        var holdsSecret = new[] { node.Value, node.Text }
+            .OfType<string>()
+            .Any(field =>
+                !string.Equals(AgentObservation.RedactText(field, redactor), field, StringComparison.Ordinal)
+            );
+        return holdsSecret ? null : AgentObservation.RedactText(node.Selection, redactor);
     }
 }

@@ -932,7 +932,7 @@ public static class Explore
                     Cwd = projectRoot,
                     ChangedSince = changedSince,
                     CancellationToken = cancellationToken,
-                    Redact = Secrecy.StaticOutputLedger(secrets).RedactFragments,
+                    Redact = Secrecy.StaticOutputLedger(secrets).Redact,
                 }
             )
             .ConfigureAwait(false);

@@ -602,7 +602,7 @@ internal static class TestFilters
                     );
                 }
             },
-            Redact = text => redactor.RedactFragments(text),
+            Redact = text => redactor.Redact(text),
         };
 
         // A call that leaves nothing out, its note ending in the detail, so a long one is what the cut shortens, and scoring what `thrown`
