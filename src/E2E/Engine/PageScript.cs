@@ -2898,7 +2898,7 @@ internal static class PageScript
 
     // Whether an element is a frame, the only element a frame locator can enter.
     public const string IsFrameElement = """
-        (el) => el.tagName === "IFRAME" || el.tagName === "FRAME"
+        (el) => el.tagName.toUpperCase() === "IFRAME" || el.tagName.toUpperCase() === "FRAME"
         """;
 
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
