@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.Versioning;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
@@ -53,11 +54,13 @@ public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
 
     [FactSkipOnWindows]
     [UnsupportedOSPlatform("windows")]
-    public async Task Takes_its_own_directory_from_the_window_the_launch_ends_on_when_the_splash_it_waited_for_closes_during_setup()
+    public async Task Reads_the_pages_of_a_packaged_app_whose_splash_window_closes_while_the_app_opens()
     {
-        var launched = _apps.AppWith(
+        // A packaged app's binary: no app path on the command line, and no inspector to report one.
+        await using var context = await PublicApp.LaunchAsync(
             """
-            app.on('window-all-closed', () => {}); app.whenReady().then(() => {
+            app.on('window-all-closed', () => undefined);
+            app.whenReady().then(() => {
               const splash = new BrowserWindow({ show: false });
               splash.webContents.once('did-finish-load', () => setTimeout(() => {
                 splash.destroy();
@@ -65,34 +68,23 @@ public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
               }, 150));
               splash.loadFile(require('node:path').join(__dirname, 'bundle', 'splash', 'index.html'));
             });
-            """
+            """,
+            executable: $"#!/bin/sh\nshift\nexec \"{ElectronBinary.Binary()}\" \"$(dirname \"$0\")\" \"$@\"\n",
+            files: new Dictionary<string, string>
+            {
+                ["bundle/splash/index.html"] = "<title>splash</title>",
+                ["bundle/ui/index.html"] = "<title>ui</title><h1>Welcome</h1><a href=\"../other/index.html\">Other</a>",
+                ["bundle/other/index.html"] = "<title>other</title><h1>Other</h1>",
+            },
+            packaged: true
         );
-        foreach (var part in new[] { "splash", "ui" })
-        {
-            Directory.CreateDirectory(Path.Combine(launched.Directory, "bundle", part));
-            File.WriteAllText(Path.Combine(launched.Directory, "bundle", part, "index.html"), $"<title>{part}</title>");
-        }
+        await context.App.OpenAsync();
 
-        // A packaged app's binary: no app path on the command line, and no inspector to report one.
-        var wrapper = Path.Combine(launched.Directory, "packaged");
-        File.WriteAllText(
-            wrapper,
-            $"#!/bin/sh\nshift\nexec \"{ElectronBinary.Binary()}\" \"{launched.Directory}\" \"$@\"\n"
-        );
-        File.SetUnixFileMode(wrapper, (UnixFileMode)0b111_101_101);
-        var setup = launched.Setup with
-        {
-            Executable = wrapper,
-            ProjectRoot = launched.Directory,
-            App = new EngineAppInfo(),
-            UserDataDir = Path.Combine(launched.Directory, "data"),
-        };
-        await launched.App.LaunchAsync(setup, Operation());
-        Assert.Equal("ui", await launched.Windows.Require().Page.TitleAsync());
-        Assert.Equal(
-            ElectronExecutable.RealPath(Path.Combine(launched.Directory, "bundle", "ui")),
-            launched.App.AppDirectory
-        );
+        Assert.Equal("ui", await context.Screen.TitleAsync());
+        Assert.Contains("Welcome", await context.Screen.TreeAsync(), StringComparison.Ordinal);
+
+        await context.Screen.GetByRole("link", "Other").TapAsync();
+        await Expect.That(context.Screen.GetByRole("heading")).ToHaveTextAsync("Other");
     }
 
     private static OperationContext Operation() =>

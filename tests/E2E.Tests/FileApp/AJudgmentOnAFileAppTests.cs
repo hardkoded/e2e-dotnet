@@ -28,14 +28,14 @@ public sealed class AJudgmentOnAFileAppTests : IAsyncLifetime
                     {
                         await session.App.OpenAsync();
                         await session.Agent.AssertAsync("the page shows Home");
-                    }), new("judges from the tree with vision on", async session =>
+                    }), new("judges with vision on", async session =>
                     {
                         await session.App.OpenAsync();
                         await session.Agent.AssertAsync(
                             "the page shows Home",
                             new AssertOptions { Vision = VisionMode.On }
                         );
-                    }), new("refuses a judgment from pixels alone", async session =>
+                    }), new("judges from pixels alone", async session =>
                     {
                         await session.App.OpenAsync();
                         await session.Agent.AssertAsync(
@@ -53,31 +53,11 @@ public sealed class AJudgmentOnAFileAppTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Sends_the_judge_the_tree_and_no_screenshot_with_vision_on_too()
+    public void Sends_the_judge_a_screenshot_when_vision_asks_for_one()
     {
-        Assert.Equal(
-            E2E.Reports.AttemptStatus.Passed,
-            RunProject.ResultByTitle(_outcome, "judges from the tree").Attempts[0].Status
+        Assert.All(_outcome.Report.Run.Results, result =>
+            Assert.Equal(E2E.Reports.AttemptStatus.Passed, result.Attempts[^1].Status)
         );
-        Assert.Equal(
-            E2E.Reports.AttemptStatus.Passed,
-            RunProject.ResultByTitle(_outcome, "judges from the tree with vision on").Attempts[0].Status
-        );
-        Assert.Equal([0, 0], _calls.Select(call => call.Messages.Sum(message => message.Images?.Count ?? 0)));
-    }
-
-    [Fact]
-    public void Refuses_vision_only_before_any_model_call()
-    {
-        var attempt = RunProject.ResultByTitle(_outcome, "refuses a judgment from pixels alone").Attempts[0];
-        Assert.Equal("POLICY_DENIED", attempt.Error!.Code);
-        Assert.Contains("no screenshot of an app opened from a file", attempt.Error.Message, StringComparison.Ordinal);
-        Assert.Equal(2, _calls.Count);
-    }
-
-    [Fact]
-    public void Keeps_no_screenshot_of_the_judged_screen()
-    {
-        Assert.Empty(Screenshots(_outcome));
+        Assert.Equal([0, 1, 1], _calls.Select(call => call.Messages.Sum(message => message.Images?.Count ?? 0)));
     }
 }

@@ -124,7 +124,6 @@ internal sealed partial class AppProcess
     /// <summary>The exit of an app a failed launch killed, which the next quit waits for.</summary>
     private Task<ProcessExit>? _exiting;
 
-    private string? _directory;
     private Task _queue = Task.CompletedTask;
 
     /// <summary>Creates the app process of one surface.</summary>
@@ -288,18 +287,6 @@ internal sealed partial class AppProcess
     /// <summary>.NET-only: what a test reports as running instead of the launched app. Upstream's tests spy on <c>app.running</c>.</summary>
     internal bool? RunningOverride { get; set; }
 
-    /// <summary>The directory the running app's own pages are in, once it launched; see <see cref="FileBound.AppDirectory"/>.</summary>
-    public string? AppDirectory
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _directory;
-            }
-        }
-    }
-
     private RunningApp? App
     {
         get
@@ -435,7 +422,6 @@ internal sealed partial class AppProcess
             app = _app;
             _app = null;
             _exit = null;
-            _directory = null;
         }
 
         if (exiting is not null)
@@ -531,10 +517,15 @@ internal sealed partial class AppProcess
             // as the wait for one ran out still gets the operation's time to connect its main process and place its downloads:
             // with none left, an app with an inspector would be taken for one with none, and save downloads where it likes.
             TimeSpan Left() => Max(TimeSpan.FromMilliseconds(1), budget.Waits.Remaining(budget.Clock.GetUtcNow()));
-            var reported = await Timing
+            await Timing
                 .RaceAbortAsync(
-                    async () =>
-                        await RaceAsync(SetUpAsync(app, setup, Left), AsString(quitEarly)).ConfigureAwait(false),
+                    () =>
+                    {
+                        var setUp = SetUpAsync(app, setup, Left);
+                        Ignore(setUp);
+                        Ignore(quitEarly);
+                        return Task.WhenAny(setUp, quitEarly).Unwrap();
+                    },
                     operation.Signal,
                     "setting up the app"
                 )
@@ -543,21 +534,6 @@ internal sealed partial class AppProcess
             while (first.IsClosed())
             {
                 first = await WindowAsync().ConfigureAwait(false);
-            }
-
-            var appPath = setup.App.AppPath;
-            // The window the launch ends on, which need not be the first registered: that one may be a splash or a blank page.
-            var directory = FileBound.AppDirectory(
-                new AppFiles(
-                    reported,
-                    appPath is null ? null : Path.GetFullPath(appPath, setup.ProjectRoot),
-                    first.Url(),
-                    setup.ProjectRoot
-                )
-            );
-            lock (_gate)
-            {
-                _directory = directory;
             }
 
             // The window that loaded is the one read, not one still on its way.
@@ -852,12 +828,6 @@ internal sealed partial class AppProcess
     {
         await quitEarly.ConfigureAwait(false);
         throw new InvalidOperationException("the app quit");
-    }
-
-    private static async Task<string?> AsString(Task quitEarly)
-    {
-        await quitEarly.ConfigureAwait(false);
-        return null;
     }
 
     /// <summary>The first of the app's open windows, in the order they were registered (see <see cref="Windows.Open"/>), to have a parsed document: a window is read from then on.</summary>
@@ -1256,7 +1226,7 @@ internal sealed partial class AppProcess
     /// What a launch does once the app has a window that loaded: its main process connected, its downloads placed, its versions reported.
     /// Resolves to the app path the main process reports, or null when it cannot be asked.
     /// </summary>
-    private async Task<string?> SetUpAsync(RunningApp app, LaunchSetup setup, Func<TimeSpan> left)
+    private async Task SetUpAsync(RunningApp app, LaunchSetup setup, Func<TimeSpan> left)
     {
         // Only now is an app with no inspector known to have none: the address is printed before the app's own code runs.
         // One that printed it is being connected to, and that has a bound of its own.
@@ -1310,19 +1280,6 @@ internal sealed partial class AppProcess
             Versions = versions;
             setup.Attempt.Environment?.Invoke(versions);
         }
-
-        if (main is null)
-        {
-            return null;
-        }
-
-        var path = await Budgets
-            .AnswerWithinAsync(
-                main.EvaluateAsync("({ app: electronApp }) => electronApp.getAppPath()", null),
-                Min(left(), AnswerTime)
-            )
-            .ConfigureAwait(false);
-        return path is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
     }
 
     /// <summary>

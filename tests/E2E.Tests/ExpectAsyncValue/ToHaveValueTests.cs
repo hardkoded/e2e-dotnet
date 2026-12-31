@@ -123,7 +123,7 @@ public sealed class ToHaveValueTests
         var locator = ScreenFixture.Create(secure).GetByRole("textbox");
         await Denied(() => locator.TextContentAsync());
         await Denied(() => locator.InputValueAsync());
-        await Denied(() => locator.GetAttributeAsync("type"));
+        await Denied(() => locator.GetAttributeAsync("value"));
         Assert.True(await locator.IsEnabledAsync());
         Assert.True(await locator.IsVisibleAsync());
     }

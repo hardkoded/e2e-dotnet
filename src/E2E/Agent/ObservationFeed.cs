@@ -356,7 +356,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             throw SemanticOnlyDenied(ex);
         }
 
-        Urls.CheckObservedLocation(observation.Location, Scope?.BaseUrl);
         if (!PixelsAllowed && observation.IsPixelsOnly())
         {
             throw SemanticOnlyDenied();

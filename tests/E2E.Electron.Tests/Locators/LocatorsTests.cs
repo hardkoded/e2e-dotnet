@@ -262,7 +262,7 @@ public sealed class LocatorsTests
     }
 
     [Fact]
-    public async Task Answers_a_test_on_a_local_file_outside_the_app_refuses_the_agent_there_and_leaves_the_file_out_of_the_trace()
+    public async Task Reads_a_window_on_a_local_file_outside_the_app_for_a_test_the_agent_and_the_trace()
     {
         var projectRoot = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
         var surface = new ElectronSurface(
@@ -346,8 +346,7 @@ public sealed class LocatorsTests
                 async () => string.Join('|', await HeadingsAsync(outside, OperationContext.Test)),
                 names => names == "Outside heading"
             );
-            var refused = await Assert.ThrowsAnyAsync<Exception>(() => HeadingsAsync(outside, OperationContext.Agent));
-            Assert.Equal("POLICY_DENIED", (refused as E2EException)?.Code);
+            Assert.Equal(["Outside heading"], await HeadingsAsync(outside, OperationContext.Agent));
             Assert.Equal(["Inside heading"], await HeadingsAsync(inside, OperationContext.Agent));
 
             string traced;
@@ -357,7 +356,7 @@ public sealed class LocatorsTests
             }
 
             Assert.Contains("Inside heading", traced);
-            Assert.DoesNotContain("Outside heading", traced);
+            Assert.Contains("Outside heading", traced);
         }
         finally
         {

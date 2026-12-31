@@ -155,7 +155,7 @@ public sealed class PixelsTests : IAsyncLifetime
             await launched.LaunchAsync();
             try
             {
-                await ElectronCapture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () => null);
+                await ElectronCapture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require());
                 return "taken";
             }
             catch (Exception error)
@@ -177,25 +177,6 @@ public sealed class PixelsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Gives_no_screenshot_of_a_window_that_left_the_app_while_it_was_captured()
-    {
-        var show = OperatingSystem.IsLinux() ? "true" : "false";
-        var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {show}, width: 300, height: 200 }}).loadURL('data:text/html,<title>Loaded</title>'));"
-        );
-        await launched.LaunchAsync();
-        // In the app when the screenshot is asked for, gone from it once the capture is done.
-        var answers = new Queue<string?>([null, "the window left the app"]);
-        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () =>
-                answers.Count > 0 ? answers.Dequeue() : null
-            )
-        );
-        Assert.Equal("POLICY_DENIED", refused.Code);
-        Assert.Matches("left the app", refused.Message);
-    }
-
-    [Fact]
     public async Task Gives_no_screenshot_when_the_window_loaded_another_document_while_it_was_captured()
     {
         var show = OperatingSystem.IsLinux() ? "true" : "false";
@@ -204,18 +185,9 @@ public sealed class PixelsTests : IAsyncLifetime
         );
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
-        // In the app at both checks, with another document loaded in between, as two navigations would leave it.
-        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, () =>
-            {
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(0);
-                    window.Page.DocumentChanged();
-                });
-                return null;
-            })
-        );
+        var capture = ElectronCapture.ScreenshotBytesAsync(new DevTools(), window);
+        window.Page.DocumentChanged();
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() => capture);
         Assert.Equal("POLICY_DENIED", refused.Code);
         Assert.Matches("loaded another document", refused.Message);
     }
@@ -329,7 +301,6 @@ public sealed class PixelsTests : IAsyncLifetime
         var png = await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             launched.Windows.Require(),
-            () => null,
             new EngineScreenshotOptions(true)
         );
         var image = Inspect(png);
@@ -350,12 +321,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         await window.Page.EvaluateAsync<object>("() => scrollTo(0, 500)");
-        var png = await ElectronCapture.ScreenshotBytesAsync(
-            new DevTools(),
-            window,
-            () => null,
-            new EngineScreenshotOptions(true)
-        );
+        var png = await ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, new EngineScreenshotOptions(true));
         var image = Inspect(png);
         Assert.Equal(0, image.Red);
         Assert.Equal([0, 0, 0], image.At(100, 120));
@@ -377,12 +343,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var window = launched.Windows.Require();
         await Reading.PollAsync(() => window.Page.EvaluateAsync<double>("() => devicePixelRatio"), 1.5);
         var whole = Inspect(
-            await ElectronCapture.ScreenshotBytesAsync(
-                new DevTools(),
-                window,
-                () => null,
-                new EngineScreenshotOptions(true)
-            )
+            await ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, new EngineScreenshotOptions(true))
         );
         // 200 CSS pixels wide and 1580 tall, at 1.5 image pixels each.
         Assert.Equal((300, 2370, 0), (whole.Width, whole.Height, whole.Red));
@@ -390,7 +351,6 @@ public sealed class PixelsTests : IAsyncLifetime
             await ElectronCapture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
-                () => null,
                 new EngineScreenshotOptions(true, new BoundingBox(0, 900, 100, 40))
             )
         );
@@ -408,7 +368,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions(true))
+            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, new EngineScreenshotOptions(true))
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("past the 16384 pixels", refused.Message);
@@ -416,7 +376,6 @@ public sealed class PixelsTests : IAsyncLifetime
             await ElectronCapture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
-                () => null,
                 new EngineScreenshotOptions(true, new BoundingBox(0, 18000, 100, 100))
             )
         );
@@ -434,7 +393,6 @@ public sealed class PixelsTests : IAsyncLifetime
         var png = await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             window,
-            () => null,
             new EngineScreenshotOptions(true, new BoundingBox(10, 1500, 50, 40))
         );
         var image = Inspect(png);
@@ -444,7 +402,6 @@ public sealed class PixelsTests : IAsyncLifetime
             ElectronCapture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
-                () => null,
                 new EngineScreenshotOptions(true, new BoundingBox(0, 5000, 10, 10))
             )
         );

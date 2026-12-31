@@ -121,24 +121,6 @@ public sealed class AFileAppUrlTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_what_a_model_would_observe_once_the_page_has_left_the_directory()
-    {
-        var check = (string? location, string? app) => E2E.Internal.Urls.CheckObservedLocation(location, app);
-        check(At("site/pages/about.html"), FileBase);
-        check(At("site/index.html") + "#top", FileBase);
-        check("https://other.test/x", FileBase);
-        check("about:blank", FileBase);
-        check(null, FileBase);
-        Denied("a file app stays in the directory of the app's file", () => check(At("secret.html"), FileBase));
-        Denied("stays in the directory", () => check(At("site/linked.html"), FileBase));
-        Denied("opens a file, not a directory", () => check(At("site/pages") + "/", FileBase));
-        Denied("stays in the directory", () => check("file:///", FileBase));
-        // Another app's observations are not this rule's: an http app cannot be led to a file at all.
-        check(At("secret.html"), "http://localhost:3000/");
-        check(At("secret.html"), null);
-    }
-
-    [Fact]
     public void Stays_denied_on_a_target_whose_app_is_not_a_file()
     {
         Denied("forbidden URL scheme: file:", () => Resolve(At("site/index.html"), "http://localhost:3000/app/"));

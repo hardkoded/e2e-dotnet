@@ -146,7 +146,7 @@ public sealed class EngineMembersTests
     }
 
     [Fact]
-    public async Task Does_not_expose_a_secure_field_through_its_class_assertion()
+    public async Task Answers_a_class_assertion_on_a_password_field()
     {
         await using var windowed = await Windowed.StartAsync(
             new FakeEngineBehavior
@@ -165,9 +165,7 @@ public sealed class EngineMembersTests
         );
         var locator = windowed.Session.Screen.GetByLabel("PIN");
 
-        var refused = await Assert.ThrowsAsync<TestException>(() => Expect.That(locator).ToHaveClassAsync("valid"));
-
-        Assert.Equal("POLICY_DENIED", refused.Code);
+        await Expect.That(locator).ToHaveClassAsync("valid");
     }
 
     [Fact]

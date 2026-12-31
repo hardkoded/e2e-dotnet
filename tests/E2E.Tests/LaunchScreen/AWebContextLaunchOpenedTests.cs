@@ -448,6 +448,47 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Lets_tests_and_agents_read_a_local_page_a_link_opened_outside_the_app_directory()
+    {
+        var root = Directory.CreateTempSubdirectory("e2e-file-site-").FullName;
+        try
+        {
+            var index = Path.Combine(root, "site", "index.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(index)!);
+            await File.WriteAllTextAsync(index, "<a href=\"../outside.html\">Open file</a>");
+            await File.WriteAllTextAsync(Path.Combine(root, "outside.html"), "<h1>Private file</h1>");
+            var url = new Uri(index).AbsoluteUri;
+            var seen = "";
+            var reader = new AgentAct.TestExecutor("reader", async (step, token) =>
+            {
+                seen = (await step.ObserveAsync(null, token)).Text;
+                return AgentAct.ExecutorKit.Passed("read");
+            });
+            await using var context = (WebContext)
+                await Launch.LaunchAsync(
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true }),
+                    new LaunchOptions
+                    {
+                        App = new LaunchApp { Url = url },
+                        Cwd = root,
+                        Agents = new Dictionary<string, AgentOptions> { ["default"] = new() { Executor = reader } },
+                    }
+                );
+
+            await context.App.OpenAsync();
+            await context.Screen.GetByRole("link", "Open file").TapAsync();
+            await Expect.That(context.Screen.GetByRole("heading", "Private file")).ToBeVisibleAsync();
+            Assert.Contains("Private file", await context.Screen.TreeAsync(), StringComparison.Ordinal);
+            await context.Agent.ActAsync("Read this screen");
+            Assert.Contains("Private file", seen, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Redacts_configured_secrets_in_override_validation_errors()
     {
         const string Token = "not_a_locale_12345";
