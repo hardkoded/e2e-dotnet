@@ -14156,7 +14156,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         overrides.Url ?? Request.Url,
                         overrides.Method ?? Request.Method,
                         headers,
-                        site
+                        site,
+                        beneath: overrides.Headers
                     );
                 }
 

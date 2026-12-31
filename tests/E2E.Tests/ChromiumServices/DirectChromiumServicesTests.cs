@@ -116,9 +116,74 @@ public sealed class DirectChromiumServicesTests
         Assert.Equal([site.Url + "orders"], routed);
     }
 
+    // Partial: upstream also reads the hop through its CDP waitForRequest, and drops the headers of a route that only copies
+    // the request's own (its replayed, #4999).
+    [Fact]
+    public async Task Partial_leaves_the_headers_of_the_page_and_of_a_route_on_a_redirect_that_drops_the_configured_ones()
+    {
+        using var other = await TinySite.StartAsync(async context =>
+        {
+            context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+            context.Response.AddHeader("Access-Control-Allow-Headers", "*");
+            await WriteAsync(
+                context,
+                "application/json",
+                JsonSerializer.Serialize(
+                    new[] { context.Request.Headers["x-gate"], context.Request.Headers["user-agent"] }
+                )
+            );
+        });
+        using var site = await TinySite.StartAsync(context =>
+        {
+            if (context.Request.Url!.AbsolutePath == "/cross-cors")
+            {
+                context.Response.StatusCode = 302;
+                context.Response.RedirectLocation = other.Url + "cors-dynamic";
+                context.Response.Close();
+                return Task.CompletedTask;
+            }
+
+            return TinySite.RespondAsync(context, Page);
+        });
+        await using var context = await Launch.LaunchAsync(
+            WebEngine.Create(
+                new WebEngineOptions
+                {
+                    Headless = true,
+                    Headers = new Dictionary<string, string> { ["User-Agent"] = "gatekeeper" },
+                }
+            ),
+            new LaunchOptions { App = new LaunchApp { Url = site.Url } }
+        );
+        var web = Assert.IsType<WebContext>(context);
+        await web.GotoAsync("/");
+        var agent = await web.EvaluateAsync<string>("() => navigator.userAgent");
+        const string Echoed = "() => fetch('/cross-cors', { headers: { 'X-Gate': 'page' } }).then((r) => r.json())";
+
+        Assert.Equal<string>(["page", agent!], (await web.EvaluateAsync<string[]>(Echoed))!);
+
+        await web.RouteAsync(new Regex("/cross-cors$"), route =>
+            route.ContinueAsync(
+                new RouteContinueOverrides
+                {
+                    Headers = new Dictionary<string, string>(route.Request.Headers) { ["x-gate"] = "route" },
+                }
+            )
+        );
+        Assert.Equal<string>(["route", agent!], (await web.EvaluateAsync<string[]>(Echoed))!);
+    }
+
     [Fact]
     public async Task Recognizes_a_worker_redirect_when_only_the_Network_ID_survives_across_origins()
     {
+        var app = string.Empty;
+        var crossed = new TaskCompletionSource<(
+            string Method,
+            string? Gate,
+            string? ContentType,
+            string? ContentLanguage,
+            string? ContentLocation
+        )>(TaskCreationOptions.RunContinuationsAsynchronously);
         var received = new TaskCompletionSource<(
             string Method,
             string? Gate,
@@ -126,19 +191,24 @@ public sealed class DirectChromiumServicesTests
             string? ContentLanguage,
             string? ContentLocation
         )>(TaskCreationOptions.RunContinuationsAsynchronously);
+        static (string, string?, string?, string?, string?) HopOf(System.Net.HttpListenerRequest request) =>
+            (
+                request.HttpMethod,
+                request.Headers["x-gate"],
+                request.Headers["content-type"],
+                request.Headers["content-language"],
+                request.Headers["content-location"]
+            );
         using var other = await TinySite.StartAsync(context =>
         {
-            if (context.Request.Url!.AbsolutePath == "/echo")
+            if (context.Request.Url!.AbsolutePath == "/cross")
             {
-                received.TrySetResult(
-                    (
-                        context.Request.HttpMethod,
-                        context.Request.Headers["x-gate"],
-                        context.Request.Headers["content-type"],
-                        context.Request.Headers["content-language"],
-                        context.Request.Headers["content-location"]
-                    )
-                );
+                crossed.TrySetResult(HopOf(context.Request));
+                context.Response.StatusCode = 302;
+                context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+                context.Response.RedirectLocation = app + "echo";
+                context.Response.Close();
+                return Task.CompletedTask;
             }
 
             return TinySite.RespondAsync(context, Page);
@@ -154,16 +224,23 @@ public sealed class DirectChromiumServicesTests
                 );
             }
 
+            if (context.Request.Url.AbsolutePath == "/echo")
+            {
+                received.TrySetResult(HopOf(context.Request));
+                context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+            }
+
             if (context.Request.Url.AbsolutePath == "/cross")
             {
                 context.Response.StatusCode = 303;
-                context.Response.RedirectLocation = other.Url + "echo";
+                context.Response.RedirectLocation = other.Url + "cross";
                 context.Response.Close();
                 return Task.CompletedTask;
             }
 
             return TinySite.RespondAsync(context, Page);
         });
+        app = site.Url;
         await using var context = await Launch.LaunchAsync(
             WebEngine.Create(
                 new WebEngineOptions
@@ -192,8 +269,11 @@ public sealed class DirectChromiumServicesTests
             "() => new Promise((resolve) => { const worker = new Worker('/worker.js'); worker.onmessage = (event) => resolve(event.data); worker.postMessage(''); })"
         );
 
-        var hop = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.Equal(("GET", "open", (string?)null, (string?)"fr", (string?)"/orders"), hop);
+        var second = await crossed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var third = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        // The redirected GET drops the copied Content-Type and, off the app's origin, the configured headers.
+        Assert.Equal(("GET", (string?)null, (string?)null, (string?)"fr", (string?)null), second);
+        Assert.Equal(("GET", (string?)"open", (string?)null, (string?)"fr", (string?)"/orders"), third);
         Assert.Equal([(site.Url + "cross", (string?)"text/plain;charset=UTF-8")], routed);
         var browser = WebEngineAdapter.SurfaceOf(web.Browser.Session!)!.Context().Browser!;
         Assert.Equal(0, E2E.Engine.Network.RedirectHeaders.Count(browser));
