@@ -742,8 +742,8 @@ internal static class HostTestFilters
             throw new ArgumentException(rawError, nameof(raw));
         }
 
-        var normalized = raw.Normalize(NormalizationForm.FormC);
-        var title = Redactor.For(secrets).Redact(raw).Normalize(NormalizationForm.FormC);
+        var normalized = JavaScriptNormalize.Normalize(raw, NormalizationForm.FormC);
+        var title = JavaScriptNormalize.Normalize(Redactor.For(secrets).Redact(raw), NormalizationForm.FormC);
         if (title != normalized && Ids.ValidateTitle(title) is { } error)
         {
             throw new ArgumentException(error + " once secret values are redacted", nameof(raw));

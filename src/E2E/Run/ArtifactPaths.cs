@@ -488,7 +488,11 @@ internal static partial class ArtifactPaths
 
         // Accents come off first, so `café` reads `cafe`, not words split at each accent.
         var plain = new StringBuilder();
-        foreach (var letter in string.Join(' ', titlePath).Normalize(NormalizationForm.FormKD).ToLowerInvariant())
+        foreach (
+            var letter in JavaScriptNormalize
+                .Normalize(string.Join(' ', titlePath), NormalizationForm.FormKD)
+                .ToLowerInvariant()
+        )
         {
             if (
                 CharUnicodeInfo.GetUnicodeCategory(letter)

@@ -1043,16 +1043,17 @@ internal static partial class ReadSelector
     /// match the engine never saw: a <c>*</c> capture earlier in the selector returns an element the chain only passed through.
     /// <c>locator.evaluateAll</c> calls it with the matched elements. A caller pinning handles evaluates it on the first handle with every
     /// handle in <c>elements</c>, so it runs in the frame the handles belong to; <c>page.evaluate</c> would reject handles taken inside an
-    /// iframe. Upstream's <c>takeReadsFunction</c>.
+    /// iframe. The reads are answered as <see cref="Transfer.EncodeJsonTransfer"/> sends them, with <c>base64</c> as its own, so a lone
+    /// surrogate crosses the protocol. Upstream's <c>takeReadsFunction</c>.
     /// </summary>
-    public const string TakeReadsFunction = """
+    public const string TakeReadsFunction = $$"""
         (subject, arg) =>
-          (Array.isArray(subject) ? subject : (arg.elements ?? [])).map((element) => {
+          ({{Transfer.EncodeJsonTransfer}})((Array.isArray(subject) ? subject : (arg.elements ?? [])).map((element) => {
             const reads = element[Symbol.for("e2e.locate.reads")];
             const read = reads?.get(arg.token) ?? null;
             reads?.delete(arg.token);
             return read;
-          })
+          }), arg.base64)
         """;
 
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).

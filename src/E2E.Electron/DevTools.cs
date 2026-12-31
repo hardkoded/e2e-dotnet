@@ -270,7 +270,7 @@ internal class DevTools
     // The page's answer may hold a lone surrogate, which only this read takes.
     private static readonly JsonSerializerOptions s_read = new(s_wire)
     {
-        Converters = { new LoneSurrogateStringConverter() },
+        Converters = { new LoneSurrogateStringConverter(), new LoneSurrogateDictionaryConverter() },
     };
 
     /// <summary>

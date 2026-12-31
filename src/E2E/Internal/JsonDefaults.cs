@@ -23,11 +23,11 @@ internal static class JsonDefaults
 
     /// <summary>
     /// Options that read what a page answered: nested past the default depth, bounded at <see cref="ObservationDepth"/>, with
-    /// strings that may hold a lone surrogate.
+    /// strings and dictionary keys that may hold a lone surrogate.
     /// </summary>
     public static readonly JsonSerializerOptions ObservationOptions = new(Options)
     {
         MaxDepth = ObservationDepth,
-        Converters = { new LoneSurrogateStringConverter() },
+        Converters = { new LoneSurrogateStringConverter(), new LoneSurrogateDictionaryConverter() },
     };
 }

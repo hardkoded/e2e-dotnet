@@ -28,9 +28,15 @@ internal sealed class LoneSurrogateStringConverter : JsonConverter<string>
             throw new JsonException("The JSON value is not a string.");
         }
 
+        return ReadString(ref reader);
+    }
+
+    /// <summary>The string or property name the reader is on, a lone surrogate included.</summary>
+    internal static string ReadString(ref Utf8JsonReader reader)
+    {
         try
         {
-            return reader.GetString();
+            return reader.GetString()!;
         }
         catch (InvalidOperationException)
         {
