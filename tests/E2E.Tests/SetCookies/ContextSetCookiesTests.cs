@@ -63,8 +63,8 @@ public sealed class ContextSetCookiesTests
                 Assert.Equal(
                     [
                         ("admin", "", "/admin", true, "Strict", (long?)null),
-                        ("lang", "en", "/", false, "Lax", null),
-                        ("session", "root", "/", false, "Lax", null),
+                        ("lang", "en", "/", false, null, null),
+                        ("session", "root", "/", false, null, null),
                         ("theme", "dark", "/", false, "Lax", tomorrow),
                     ],
                     cookies

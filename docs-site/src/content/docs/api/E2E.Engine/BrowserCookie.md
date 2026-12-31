@@ -108,7 +108,7 @@ public string? SameSite { get; init; }
 ```
 
 
-`Strict`, `Lax`, or `None`.
+`Strict`, `Lax`, or `None`. A cookie read on Chromium with no `SameSite` attribute has null.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
