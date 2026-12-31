@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Desktop;
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E.Desktop.Tests.Png;
@@ -103,5 +104,18 @@ public sealed class WindowImageTests
     public void Refuses_a_capture_whose_window_is_not_the_size_expected()
     {
         Assert.Null(DesktopPng.WindowImage(Capture(30, 24, (6, 3, 16, 10)), 40, 10));
+    }
+
+    [Fact]
+    public void WindowPng_returns_raw_bytes_untouched_when_unclipped_and_crops_directly_when_clipped()
+    {
+        var raw = Capture(16, 10, (0, 0, 16, 10));
+        var direct = DesktopPng.WindowPng(raw, 16, 10);
+        Assert.Equal(WindowPngKind.Ok, direct.Kind);
+        Assert.Same(raw, direct.Data);
+        var clipped = DesktopPng.WindowPng(raw, 16, 10, new Rect(2, 3, 6, 4));
+        Assert.Equal(WindowPngKind.Ok, clipped.Kind);
+        AssertSize(ImageOps.DecodePng(clipped.Data!), 6, 4);
+        Assert.Equal((WindowPngKind.Outside, null), DesktopPng.WindowPng(raw, 16, 10, new Rect(50, 50, 4, 4)));
     }
 }
