@@ -90,7 +90,7 @@ internal sealed class TestLineHarness
                     _screenshotTaken
                         ? PointTap.ImagePointToViewport(
                             new Point(x, y),
-                            new ExecutorPixels([], "image/png", 1600, 1200, 2, 0),
+                            new ExecutorPixels([], "image/png", 1600, 1200, 2),
                             new TraceViewport(800, 600)
                         )
                         : null,
