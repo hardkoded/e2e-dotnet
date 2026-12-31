@@ -545,11 +545,8 @@ public static class AgentTools
         var typeText = verbs.Contains(ExecutorVerb.TypeText);
         return verb.Name switch
         {
-            "type" when typeText && !verbs.Contains(ExecutorVerb.Type) => WithoutTarget(
-                FillFocused,
-                "Type a plain-text value into whatever has focus. The value is inserted at the caret; set replace to clear it first. Several fields can be typed in one turn."
-            ),
-            "type" when typeText => FillFocused,
+            "type" when typeText && !verbs.Contains(ExecutorVerb.Type) => FocusedType(),
+            "type" when typeText => EitherType(verbs.Contains(ExecutorVerb.TapAt)),
             "press" when verbs.Contains(ExecutorVerb.PressKey) && !verbs.Contains(ExecutorVerb.Press) => WithoutTarget(
                 verb,
                 "Press a key such as Enter, Escape, or Tab on whatever has focus. Shift with an arrow key extends the selection in a field one step per press, and the screen then shows the selected text as selection=\"...\"."
@@ -602,21 +599,58 @@ public static class AgentTools
     internal const string ReplaceDescription =
         "Select all and delete before typing, for a field that visibly holds text you must remove; default false. Leave it off for an empty field.";
 
+    // Upstream's `replace` description of the type tool on an engine that takes both forms.
+    internal static string TargetedReplaceDescription(bool canTapAt) =>
+        "Whether to replace existing text before typing. With target, defaults to true (replaces the node's value); set false to tap the target's center by id and insert where the tap places the caret without clearing (omit target to keep the current caret"
+        + (canTapAt ? ", or use tap_at then type without target for exact placement" : "")
+        + "). Without target, defaults to false (inserts at the caret); set true to select all and delete before typing.";
+
+    // Upstream's `replace` description of the type_at tool.
+    private static string PointReplaceDescription(bool canTapAt) =>
+        "Whether to replace existing text before typing. On a listed control, defaults to true (replaces its value); set false to tap the control's center by id (not at x, y) and insert where that tap places the caret"
+        + (canTapAt ? " (use tap_at then type without target for exact caret placement)" : "")
+        + ". On an unlisted point, defaults to false (inserts at the caret); set true to select all and delete before typing.";
+
+    // Upstream's type tool on an engine that types into focus and cannot fill: no target.
+    private static ModelTool FocusedType() =>
+        WithoutTarget(
+            Tool(
+                "type",
+                "",
+                Extend(
+                    Target,
+                    $$"""{ "value": { "type": "string" }, "replace": { "type": "boolean", "description": "{{ReplaceDescription}}" } }""",
+                    "value"
+                )
+            ),
+            "Type a plain-text value into whatever has focus. The value is inserted at the caret; set replace to clear it first. Several fields can be typed in one turn."
+        );
+
     // With a keyboard, a fill with no target types into whatever has focus (upstream's type with typeText): how a field the tree does not
     // list gets its text after a tap_at gave it focus.
-    private static readonly ModelTool FillFocused = Tool(
-        "type",
-        "Type a plain-text value into one input node, or into whatever has focus when target is omitted. With target the value replaces the node's value. "
-            + "After tap_at on a field the screen does not list, call type with NO target (not the document or a container id): the value is inserted at the caret of the focused field; set replace to clear it first. "
-            + "Several fields can be typed in one turn.",
-        WithOptionalTarget(
-            Extend(
-                Target,
-                $$"""{ "value": { "type": "string" }, "replace": { "type": "boolean", "description": "Without target: {{ReplaceDescription}}" } }""",
-                "value"
+    private static ModelTool EitherType(bool canTapAt) =>
+        Tool(
+            "type",
+            "Type a plain-text value into one input node, or into whatever has focus when target is omitted. With target, the value replaces the node's value by default (replace omitted or true); set replace to false to tap the node's center by id and insert where the tap places the caret instead of clearing existing text (in a long or multi-line field the tap may land mid-text; omit target to insert at the current caret"
+                + (canTapAt ? ", or call tap_at then type without target for exact placement" : "")
+                + "). After tap_at on a field the screen does not list, call type with NO target (not the document or a container id): the value is inserted at the caret of the focused field; set replace to true to clear it first. "
+                + "Several fields can be typed in one turn.",
+            WithOptionalTarget(
+                Extend(
+                    Target,
+                    new JsonObject
+                    {
+                        ["value"] = new JsonObject { ["type"] = "string" },
+                        ["replace"] = new JsonObject
+                        {
+                            ["type"] = "boolean",
+                            ["description"] = TargetedReplaceDescription(canTapAt),
+                        },
+                    }.ToJsonString(),
+                    "value"
+                )
             )
-        )
-    );
+        );
 
     // The tap family names the keys it holds for the click, on an engine that declares them.
     private static ModelTool HoldingModifiers(ModelTool verb) =>
@@ -1440,16 +1474,31 @@ public static class AgentTools
 
         if (verbs.Contains(ExecutorVerb.Type) || keyboard)
         {
+            var canTapAt = verbs.Contains(ExecutorVerb.TapAt);
             tools.Add(
                 Tool(
                     "type_at",
                     keyboard
-                        ? "Type a plain-text value into the field at a point in the latest screenshot, for a field the screen does not list. A listed input under the point is filled by id, replacing its value; anything else is tapped to focus it and typed into through the keyboard, inserting at the caret unless replace is set. Last resort: when the screen lists the field, type by id."
+                        ? "Type a plain-text value into the field at a point in the latest screenshot, for a field the screen does not list. A listed input under the point is acted on by id, replacing its value unless replace is false (which taps the control's center by id and inserts through the keyboard"
+                            + (
+                                canTapAt
+                                    ? "; use tap_at then type without target to place the caret at an exact point"
+                                    : ""
+                            )
+                            + "). Anything else is tapped at the point to focus it and typed into through the keyboard, inserting at the caret unless replace is set. Last resort: when the screen lists the field, type by id."
                         : "Type a plain-text value into the input at a point in the latest screenshot, replacing its value. Aim at the field itself; a point on nothing listed fails. Last resort: when the screen lists the field, type by id.",
                     keyboard
                         ? Extend(
                             PointXY,
-                            $$"""{ "value": { "type": "string" }, "replace": { "type": "boolean", "description": "{{ReplaceDescription}}" } }""",
+                            new JsonObject
+                            {
+                                ["value"] = new JsonObject { ["type"] = "string" },
+                                ["replace"] = new JsonObject
+                                {
+                                    ["type"] = "boolean",
+                                    ["description"] = PointReplaceDescription(canTapAt),
+                                },
+                            }.ToJsonString(),
                             "x",
                             "y",
                             "value"

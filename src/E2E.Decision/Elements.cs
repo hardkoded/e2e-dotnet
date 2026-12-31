@@ -445,7 +445,7 @@ public static partial class Elements
                 }
 
                 // Paths come from the text model, as typed values do.
-                if (verbs.Contains(ExecutorVerb.Upload) && fileInput && canType)
+                if (verbs.Contains(ExecutorVerb.Upload) && (fileInput || pressable) && canType)
                 {
                     operations.Add(Operation.Upload);
                 }

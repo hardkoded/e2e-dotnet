@@ -344,6 +344,13 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await using var context = await OpenAsync(browser: browser);
         await context.App.OpenAsync();
         await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/empty"));
+        var queried = await Assert.ThrowsAsync<TestException>(() =>
+            context.Screen.NavigateAsync("/empty?token=PRIVATE")
+        );
+        Assert.Equal(
+            ("ACTION_FAILED", "navigation to /empty failed: net::ERR_ABORTED"),
+            (queried.Code, queried.Message)
+        );
         await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/download"));
     }
 
@@ -829,8 +836,11 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     {
         await using var context = await OpenAsync(LaunchTimeout);
         var started = Stopwatch.StartNew();
-        var navigateFailure = await Assert.ThrowsAnyAsync<TestException>(() => context.Screen.NavigateAsync("/hangs"));
+        var navigateFailure = await Assert.ThrowsAnyAsync<TestException>(() =>
+            context.Screen.NavigateAsync("/hangs#PRIVATE")
+        );
         started.Stop();
+        Assert.Equal("navigation to /hangs failed: operation timed out", navigateFailure.Message);
         Assert.Equal("test", ErrorSerializer.Classify(navigateFailure).Category);
         Assert.InRange(started.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
         var title = await Assert.ThrowsAnyAsync<TestException>(() => ((WindowScreen)context.Screen).TitleAsync());

@@ -115,7 +115,11 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
     private const string CurrentScreen = "Current screen (";
     private const string NoTree = "semantic capture unavailable";
 
+    // How many screens before the shown one an id is still looked up in (upstream's MAX_EARLIER_SCREENS).
+    private const int MaxEarlierScreens = 7;
+
     private ShownScreen? _shown;
+    private readonly List<ShownScreen> _earlier = [];
     private ShownScreenshot? _screenshot;
     private string? _screenshotDigest;
 
@@ -212,10 +216,44 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
     /// <summary>The newest screenshot the model holds; the coordinate space of <c>tap_at</c> (upstream's <c>latestScreenshot</c>).</summary>
     public ShownScreenshot? LatestScreenshot => _screenshot;
 
+    /// <summary>The line of a node on the newest screen that lists it, this one or one of the few before (upstream's <c>listedLine</c>).</summary>
+    public string? ListedLine(string id)
+    {
+        var key = id.StartsWith('#') ? id[1..] : id;
+        if (_shown is not null && _shown.ById.TryGetValue(key, out var current))
+        {
+            return current;
+        }
+
+        for (var index = _earlier.Count - 1; index >= 0; index--)
+        {
+            if (_earlier[index].ById.TryGetValue(key, out var line))
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    private void SetShown(ShownScreen? next)
+    {
+        if (_shown is not null)
+        {
+            _earlier.Add(_shown);
+            if (_earlier.Count > MaxEarlierScreens)
+            {
+                _earlier.RemoveAt(0);
+            }
+        }
+
+        _shown = next;
+    }
+
     // Takes a screen as the one later updates are compared with (upstream's private `hold`).
     private void Hold(ExecutorObservation observation)
     {
-        _shown = observation.TreeUnavailable ? null : Index(observation);
+        SetShown(observation.TreeUnavailable ? null : Index(observation));
         _seen = (observation.Tabs, observation.Path ?? _seen?.Path);
     }
 
@@ -258,12 +296,12 @@ internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = 
         if (previous is null)
         {
             var notes = MovedSinceSeen(observation);
-            _shown = next;
+            SetShown(next);
             _seen = (next.Tabs, next.Path ?? _seen?.Path);
             return lead + notes + Full(observation, next);
         }
 
-        _shown = next;
+        SetShown(next);
         var located = NewLocation(next.Path);
         _seen = (next.Tabs, next.Path ?? _seen?.Path);
         var closed = !options.KeyboardNote || options.Lead is null ? "" : KeyboardNoteFor(previous, next);

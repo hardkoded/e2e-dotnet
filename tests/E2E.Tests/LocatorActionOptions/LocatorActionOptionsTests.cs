@@ -165,6 +165,16 @@ public sealed class LocatorActionOptionsTests
     }
 
     [Fact]
+    public async Task Fill_refuses_an_unset_value_such_as_process_env_PASSWORD_with_no_variable_before_any_action()
+    {
+        var (screen, performed) = BoxScreen();
+        var error = await Assert.ThrowsAsync<TestException>(() => screen.GetByLabel("Agree").FillAsync((string)null!));
+        Assert.Equal("INVALID_ARGUMENT", error.Code);
+        Assert.Contains("fill takes a string or a Secret", error.Message, StringComparison.Ordinal);
+        Assert.Empty(performed);
+    }
+
+    [Fact]
     public async Task SetInputFiles_hands_an_empty_list_to_the_engine_which_clears_the_input()
     {
         var (screen, received) = BoxScreen();

@@ -500,7 +500,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
 
                 return _options.Redact(text) != text
                     ? LinePlan.None("the text holds a secret value; fill it with type_secret for a line")
-                    : await TypedAsync(target, text, token).ConfigureAwait(false);
+                    : await TypedAsync(target, text, args, token).ConfigureAwait(false);
             }
 
             case "type_secret":
@@ -779,7 +779,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
                 return LinePlan.None("the text holds a secret value; fill it with type_secret for a line");
             }
 
-            return await TypedAsync(hit.ControlId, value, token).ConfigureAwait(false);
+            return await TypedAsync(hit.ControlId, value, args, token).ConfigureAwait(false);
         }
 
         if (name == "select_at")
@@ -864,28 +864,27 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         );
     }
 
-    /// <summary>A typed value as the line spells it: a credential's username by its name, anything else as written (upstream's <c>typed</c>).</summary>
-    private async Task<LinePlan> TypedAsync(string? reference, string value, CancellationToken token)
+    /// <summary>
+    /// A typed value as the line spells it: a credential's username by its name, anything else as written. With <c>replace</c> false the
+    /// line taps the node and types at the caret, as the step did (upstream's <c>typed</c>).
+    /// </summary>
+    private async Task<LinePlan> TypedAsync(string? reference, string value, JsonElement args, CancellationToken token)
     {
         var credential = _options.Fills?.Credentials.FirstOrDefault(candidate => candidate.Username == value);
-        return credential is null
-            ? await OnTargetAsync(
-                    reference,
-                    locator => locator + ".FillAsync(" + SessionCatalog.Quote(value) + ")",
-                    token
-                )
-                .ConfigureAwait(false)
-            : await OnTargetAsync(
-                    reference,
-                    locator =>
-                        locator
-                        + ".FillAsync(Credentials.User("
-                        + SessionCatalog.Quote(credential.Name)
-                        + ").Username)",
-                    token,
-                    ReplayInput.CredentialUsername
-                )
-                .ConfigureAwait(false);
+        var expression = credential is null
+            ? SessionCatalog.Quote(value)
+            : "Credentials.User(" + SessionCatalog.Quote(credential.Name) + ").Username";
+        var insert = args.TryGetProperty("replace", out var replace) && replace.ValueKind == JsonValueKind.False;
+        return await OnTargetAsync(
+                reference,
+                locator =>
+                    insert
+                        ? locator + ".TapAsync(); await Screen.Keyboard.TypeAsync(" + expression + ")"
+                        : locator + ".FillAsync(" + expression + ")",
+                token,
+                credential is null ? null : ReplayInput.CredentialUsername
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>How a test names a secret <c>type_secret</c> filled: a credential's password, or a config secret (upstream's <c>secretExpression</c>).</summary>

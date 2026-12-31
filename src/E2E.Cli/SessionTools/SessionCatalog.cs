@@ -253,7 +253,7 @@ internal sealed class SessionCatalog
                         screen,
                         "type",
                         "type",
-                        "Replace the text in a field with text. Without a target, the text is typed into whatever has focus (a field the screen does not list, after tap_at gave it focus): it is inserted at the caret, and replace clears the field first.",
+                        "Replace the text in a field with text; with replace false, tap the field and insert at the caret the tap places. Without a target, the text is typed into whatever has focus (a field the screen does not list, after tap_at gave it focus): it is inserted at the caret, and replace clears the field first.",
                         Schema(
                             typeTarget,
                             ("text", Property("string", "The text the field should hold"), true),
@@ -262,7 +262,9 @@ internal sealed class SessionCatalog
                                 new JsonObject
                                 {
                                     ["type"] = "boolean",
-                                    ["description"] = AgentTools.ReplaceDescription,
+                                    ["description"] = verbs.Contains(ExecutorVerb.Type)
+                                        ? AgentTools.TargetedReplaceDescription(verbs.Contains(ExecutorVerb.TapAt))
+                                        : AgentTools.ReplaceDescription,
                                 },
                                 false
                             )

@@ -64,6 +64,13 @@ public sealed class WithoutSentenceStopTests
         "Oslo"
     )]
     [InlineData("the full stop after the minutes of a time", "Set the time to 10:30.", "30.", "30")]
+    [InlineData("the full stop after the minutes of a time with a full-width colon", "把时间设为10：30.", "30.", "30")]
+    [InlineData(
+        "the full stop after a value joined to another by a colon",
+        "Log in with alice:secret.",
+        "secret.",
+        "secret"
+    )]
     public void Drops_the_full_stop(string name, string instruction, string answer, string typed)
     {
         _ = name;
@@ -93,6 +100,10 @@ public sealed class WithoutSentenceStopTests
         null,
         "Your order has shipped."
     )]
+    [InlineData("a value after a full-width colon, which takes no space", "在备注中输入：Done.", null, "Done.")]
+    [InlineData("a value after a numbered label with a full-width colon", "在备注1：Done.", null, "Done.")]
+    [InlineData("a number after a full-width colon", "在备注中输入：42.", null, "42.")]
+    [InlineData("a full-width time the goal gives after a colon", "Type exactly: 10：30.", null, "10：30.")]
     [InlineData(
         "a domain the goal asks to end with a dot",
         "Set the domain to example.com. Keep the trailing dot.",

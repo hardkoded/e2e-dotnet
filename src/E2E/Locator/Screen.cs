@@ -1435,7 +1435,12 @@ public sealed class Locator
     /// </summary>
     public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(value);
+        // Such as Environment.GetEnvironmentVariable("PASSWORD")! with no variable.
+        if (value is null)
+        {
+            throw new TestException("INVALID_ARGUMENT", "fill takes a string or a Secret, got null");
+        }
+
         return ActAsync(new LocatorAction.Fill(value), options, cancellationToken);
     }
 

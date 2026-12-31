@@ -65,7 +65,7 @@ internal interface IArtifactSink
 /// Opens and resets the app under test. A relative URL is resolved against
 /// <see cref="BaseUrl"/>; no URL opens the base URL.
 /// </summary>
-public class App
+public partial class App
 {
     private readonly ITargetSession _session;
     private readonly string? _baseUrl;
@@ -290,7 +290,8 @@ public class App
         AppOpenOptions? openOptions = null
     )
     {
-        return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
+        var label = url is null ? "" : Urls.NavigationLabel(url, LabelBase);
+        return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", label, async () =>
         {
             if (url is not null && RefuseWithoutNavigate() is { } refused)
             {
@@ -312,9 +313,24 @@ public class App
             {
                 // The engine joins a path to the target's `app.linkBase` and checks the scheme: `APP_URL_REQUIRED` for a path with no base,
                 // `POLICY_DENIED` for a refused scheme.
-                await _session
-                    .App.OpenLinkAsync(url, context.WithSignal(Token(cancellationToken)), EngineOptionsOf(options))
-                    .ConfigureAwait(false);
+                try
+                {
+                    await _session
+                        .App.OpenLinkAsync(url, context.WithSignal(Token(cancellationToken)), EngineOptionsOf(options))
+                        .ConfigureAwait(false);
+                }
+                catch (Exception cause) when (cause is not OperationCanceledException)
+                {
+                    // Upstream's navigate reports a failed link as failedOpen does any other navigation: nothing of the URL in it.
+                    var failed = FailedOpen(_baseUrl, LabelBase, url, cause);
+                    if (ReferenceEquals(failed, cause))
+                    {
+                        throw;
+                    }
+
+                    throw failed;
+                }
+
                 return;
             }
 
@@ -732,6 +748,34 @@ public class App
             && aggregate.InnerExceptions.Any(each => CauseHasSensitiveUrl(each, seen));
     }
 
+    // Upstream's BROWSER_ERROR_TEXT, read off the start of Playwright's message, which has no errorText of its own.
+    [GeneratedRegex(
+        @"^(?:\w+\.\w+: )?(?<reason>net::ERR_[A-Z0-9_]{1,64}|Download is starting|Navigation failed \([A-Z0-9_]{1,64}\))(?![A-Za-z0-9_])",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex BrowserErrorText();
+
+    // Upstream's navigationReason: why a navigation failed, in words that hold nothing of its URL.
+    private static string? NavigationReason(Exception cause)
+    {
+        if (Time.IsOperationTimeout(cause))
+        {
+            return "operation timed out";
+        }
+
+        var seen = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+        for (var current = cause; current is not null && seen.Add(current); current = current.InnerException)
+        {
+            if (BrowserErrorText().Match(current.Message) is { Success: true } match)
+            {
+                return match.Groups["reason"].Value;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Preserves the error category and a scrubbed diagnostic without carrying a credential-bearing driver message or nested cause into the
     /// report. Returns <paramref name="cause"/> itself when nothing in it is sensitive. Upstream's <c>failedOpen</c>.
@@ -768,7 +812,9 @@ public class App
         }
 
         var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
-        var fallback = label == "" ? "navigation failed" : $"navigation to {label} failed";
+        var reason = NavigationReason(cause);
+        var fallback =
+            "navigation" + (label == "" ? "" : $" to {label}") + " failed" + (reason is null ? "" : $": {reason}");
         // When the caller's own input or base URL carried sensitive parts, never echo driver text.
         if (label != trimmed || resolvedSensitive)
         {

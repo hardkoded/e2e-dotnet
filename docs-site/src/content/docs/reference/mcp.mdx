@@ -124,7 +124,7 @@ On a large screen, hidden nodes and long lists, such as table rows, fold into on
 An action takes the node id as its `target` and reports only what changed since the last screen (`added`, `changed`, `removed`). A failed action starts with the tool, the node, and the code (`tap n9999 failed: LOCATOR_NOT_FOUND: ...`) and still reports the screen changes.
 
 - On an engine that declares tap modifiers (web), `tap`, `double_tap`, and `right_click` take `modifiers` (`Shift`, `Control`, `Alt`, `Meta`, `ControlOrMeta`).
-- `type` takes the whole value; without a `target` (web) it types into whatever has focus, and `replace` clears first. `type_secret {target, name}` appears only when the config declares `credentials` or `secrets`, and the value never leaves the server.
+- `type` takes the whole value; with a `target` it replaces the field's value unless `replace` is `false`, which taps the field and inserts at the caret the tap places (the test line is `TapAsync(); await Screen.Keyboard.TypeAsync(...)`). Without a `target` (web) it types into whatever has focus, and `replace` clears first. `type_secret {target, name}` appears only when the config declares `credentials` or `secrets`, and the value never leaves the server.
 - `navigate` opens a path or an http or https URL; any other scheme is `POLICY_DENIED`.
 - `resize_viewport` (200 to 4096 per side), `switch_tab {tab}` and `close_tab` (numbered from 1; the last tab stays), and `dismiss_keyboard` print no test line.
 - `upload {target, files}` takes project-relative or `sample:<name>` files.

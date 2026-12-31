@@ -87,6 +87,12 @@ public sealed class PointToolsTests
             NoteOf(await session.RunAsync("type_at", """{ "x": 20, "y": 220, "value": "ada@example.test" }"""))
         );
         Assert.Equal(
+            "Test line: await Screen.GetByRole(\"textbox\", \"Notes\").TapAsync(); await Screen.Keyboard.TypeAsync(\" + append\");",
+            NoteOf(
+                await session.RunAsync("type_at", """{ "x": 20, "y": 220, "value": " + append", "replace": false }""")
+            )
+        );
+        Assert.Equal(
             "Test line: await Screen.GetByRole(\"textbox\", \"Notes\").PressAsync(\"Enter\");",
             NoteOf(await session.RunAsync("press_at", """{ "x": 20, "y": 220, "key": "Enter" }"""))
         );

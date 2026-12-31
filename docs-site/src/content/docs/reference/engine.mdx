@@ -203,7 +203,7 @@ The agent offers the model only the verbs the engine's declarations unlock. A ve
 | `right_click` | `secondaryTap` |
 | `hover` | `hover` |
 | `drag` | `dragTo` |
-| `type` | `fill`, or `Keyboard` without a target |
+| `type` | `fill` (plus `tap` and `Keyboard` with a target and `replace: false`), or `Keyboard` without a target |
 | `type_secret` | `fill` |
 | `press` | `press`, or `Keyboard` without a target |
 | `select` | `selectOption` |
@@ -220,7 +220,7 @@ The agent offers the model only the verbs the engine's declarations unlock. A ve
 | `hover_at` | `hover` in `PointerActionKinds`, or the `hover` verb |
 | `drag_at` | `dragTo` in `PointerActionKinds`, or the `drag` verb |
 | `swipe_at` | `swipeTo` in `PointerActionKinds`, with no `dragTo` there |
-| `type_at` | the `type` verb, or `Keyboard` |
+| `type_at` | the `type` verb, or `Keyboard`; on a listed control with `replace: false`, the `tap` verb and `Keyboard` |
 | `press_at` | the `press` verb, or `Keyboard` |
 | `select_at` | the `select` verb |
 
