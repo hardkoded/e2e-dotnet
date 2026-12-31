@@ -389,7 +389,7 @@ public sealed class AgentJudgmentTierTests
         Assert.Contains(judged["events"]!.AsArray(), each => (string?)each!["kind"] == "model");
     }
 
-    // Upstream also checks the policy version the system prompt names, which the port does not have.
+    // Upstream's "never exposes application-authored instructions as policy" checks the policy version the system prompt names.
     [Fact]
     public async Task Puts_application_authored_instructions_after_the_policy_in_a_context_block()
     {
@@ -408,6 +408,11 @@ public sealed class AgentJudgmentTierTests
         var system = judge.Requests[0].System;
         var block = "<project-context>\n" + Context + "\n</project-context>";
         Assert.EndsWith(block, system, StringComparison.Ordinal);
+        Assert.Contains("policy-0.3", system, StringComparison.Ordinal);
+        Assert.True(
+            system.IndexOf("policy-0.3") < system.IndexOf(Context),
+            "the policy version comes before the application context"
+        );
         Assert.True(system.Length > block.Length, "the policy comes first");
     }
 
