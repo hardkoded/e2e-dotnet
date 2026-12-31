@@ -209,7 +209,7 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 | Locate | Every `Screen` query, and CSS selectors through [`Locator`](#locator) on a screen's `ElectronScreenMembers`. |
 | `MeasureViewportIntersection` | `ToBeInViewportAsync`. |
 | `Back`, `Restart`, `Reset` | `BackAsync`, `RestartAsync`, `ClearStateAsync` (served as `Context.Storage.ClearAsync()`), and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector cannot say, so it is not waited for); with `AppOpenOptions.Restart` it launches it again. The agent cannot close the app's only window. |
-| Artifacts | Screenshots of the window, or with `FullPage` of the whole page, with password fields painted black, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
+| Artifacts | Screenshots of the window, or with `FullPage` of the whole page, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
 | `Storage` | Not declared. A setup test fails with `UNSUPPORTED_CAPABILITY` when it saves its session. |
 
 ### The Electron context
@@ -659,7 +659,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 ## Security
 
 - **Isolated environment:** the app gets only the variables under [Environment](#environment). Pass anything your app needs with [`Env`](#env).
-- **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`. A page script that replaces a built-in the reader calls, such as `Element.prototype.matches`, can hide a password field from e2e, which then reads its value as a plain field's. See [where redaction stops](/reference/security/#redaction).
+- **Password fields:** password values can't be read. Screenshots show the window as drawn: nothing is painted over. A page script that replaces a built-in the reader calls, such as `Element.prototype.matches`, can hide a password field from e2e, which then reads its value as a plain field's. See [where redaction stops](/reference/security/#redaction).
 - **Local files:** a window that leaves your app's directory for another local file is observed, captured, and logged like any other page.
 - **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
 - **Secrets:** `EvaluateAsync` and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`, and so does every `Keyboard` method given a `Secret`. `App.OpenAsync`'s `ElectronAppOpenOptions` takes only strings, so a `Secret` cannot reach its arguments or variables. Fill a secret into a field with a locator's `FillAsync()`.

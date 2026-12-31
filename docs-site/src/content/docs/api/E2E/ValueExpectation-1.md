@@ -415,7 +415,7 @@ public void ToHaveProperty(IReadOnlyList<object> path)
 ```
 
 
-Requires the property at `path`, one key per element, to exist.
+Requires the property at `path`, one key per element, to exist. An element may be an empty key.
 
 **Parameters**
 
@@ -452,7 +452,7 @@ public void ToHaveProperty(string path)
 ```
 
 
-Requires the property at the dotted `path` to exist. A key that holds a dot needs the list form.
+Requires the property at the dotted `path` to exist. A key that holds a dot needs the list form; the list form also accepts an empty key.
 
 **Parameters**
 

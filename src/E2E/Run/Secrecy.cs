@@ -143,13 +143,6 @@ internal static class Secrecy
     }
 
     /// <summary>
-    /// Whether pixels leave an engine session: the engine masked at least as many regions as the secure nodes it observed. Pixels that are
-    /// not leave no session, whoever asked for them. Upstream's <c>pixelsProvenMasked</c>.
-    /// </summary>
-    public static bool PixelsProvenMasked(ObservationRedaction redaction) =>
-        redaction.MaskedRegionCount >= redaction.SecureNodeCount;
-
-    /// <summary>
     /// A ledger of the static values of <paramref name="secrets"/> alone, built once per list. What text produced before any session
     /// exists is redacted with: every process resolving the same config redacts it alike. A provider-backed value is not known yet and is
     /// not in it. Shared, so it is handed out read-only. Upstream's <c>staticSecretLedger</c>.

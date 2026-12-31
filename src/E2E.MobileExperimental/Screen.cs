@@ -330,47 +330,6 @@ internal static class Screens
         return found is not null && Support.SameRect(Nodes.RectOf(found.Node), Nodes.RectOf(entry.Node)) ? found : null;
     }
 
-    public static IReadOnlyList<Rect>? SecureBounds(Screen screen)
-    {
-        ArgumentNullException.ThrowIfNull(screen);
-        if (!screen.Read.Complete)
-        {
-            return null;
-        }
-
-        var bounds = new List<Rect>();
-        foreach (var entry in screen.Index.Where(entry => entry.Node.States?.Secure == true))
-        {
-            if (Nodes.RectOf(entry.Node) is not { } rect)
-            {
-                return null;
-            }
-
-            bounds.Add(rect);
-        }
-
-        return bounds;
-    }
-
-    public static bool SameSecureBounds(Screen before, Screen after)
-    {
-        ArgumentNullException.ThrowIfNull(before);
-        ArgumentNullException.ThrowIfNull(after);
-        var was = SecureBounds(before);
-        var now = SecureBounds(after);
-        if (was is null || was.Count != now?.Count)
-        {
-            return false;
-        }
-
-        if (before.Viewport != after.Viewport)
-        {
-            return false;
-        }
-
-        return was.Select((rect, index) => Support.SameRect(rect, now[index])).All(same => same);
-    }
-
     private static bool KeepsViews(
         IReadOnlyDictionary<uint, Rect> before,
         IReadOnlyDictionary<uint, Rect> now,

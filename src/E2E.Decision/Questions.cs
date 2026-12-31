@@ -17,7 +17,7 @@ public sealed class DecisionRequest
 
     public required IReadOnlyDictionary<string, DecisionQuestion> Questions { get; init; }
 
-    /// <summary>Masked viewport pixels the model sees beside the state, when vision is on and pixels were granted. A text-only provider rejects it before the request.</summary>
+    /// <summary>Viewport pixels the model sees beside the state, when vision is on and pixels were granted. A text-only provider rejects it before the request.</summary>
     public Screenshot? Screenshot { get; init; }
 }
 

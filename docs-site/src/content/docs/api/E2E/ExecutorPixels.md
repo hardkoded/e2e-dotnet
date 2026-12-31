@@ -1,6 +1,6 @@
 ---
 title: "ExecutorPixels"
-description: "Masked viewport pixels cleared for model input: the engine's capture, sized for the model, and its proven mask count."
+description: "Viewport pixels for model input: the engine's capture, sized for the model."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record ExecutorPixels : IEquatable<ExecutorPixels>
 ```
 
 
-Masked viewport pixels cleared for model input: the engine's capture, sized for the model, and its proven mask count.
+Viewport pixels for model input: the engine's capture, sized for the model.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -30,17 +30,17 @@ Masked viewport pixels cleared for model input: the engine's capture, sized for 
 ## Constructors
 
 <a id="E2E_ExecutorPixels__ctor_"></a>
-<a id="E2E_ExecutorPixels__ctor_System_Byte___System_String_System_Int32_System_Int32_System_Double_System_Int32_"></a>
+<a id="E2E_ExecutorPixels__ctor_System_Byte___System_String_System_Int32_System_Int32_System_Double_"></a>
 
-### ExecutorPixels(byte[], string, int, int, double, int)
+### ExecutorPixels(byte[], string, int, int, double)
 
 
 ```csharp
-public ExecutorPixels(byte[] Data, string MediaType, int Width, int Height, double Scale, int MaskedRegionCount)
+public ExecutorPixels(byte[] Data, string MediaType, int Width, int Height, double Scale)
 ```
 
 
-Masked viewport pixels cleared for model input: the engine's capture, sized for the model, and its proven mask count.
+Viewport pixels for model input: the engine's capture, sized for the model.
 
 **Parameters**
 
@@ -51,7 +51,6 @@ Masked viewport pixels cleared for model input: the engine's capture, sized for 
 | `Width` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Width in image pixels. |
 | `Height` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Height in image pixels. |
 | `Scale` | [double](https://learn.microsoft.com/dotnet/api/system.double) | Image pixels per viewport (CSS) pixel. |
-| `MaskedRegionCount` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | How many regions the engine covered. |
 
 ## Properties
 
@@ -82,21 +81,6 @@ public int Height { get; init; }
 
 
 Height in image pixels.
-
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
-<a id="E2E_ExecutorPixels_MaskedRegionCount_"></a>
-<a id="E2E_ExecutorPixels_MaskedRegionCount"></a>
-
-### MaskedRegionCount
-
-
-```csharp
-public int MaskedRegionCount { get; init; }
-```
-
-
-How many regions the engine covered.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 

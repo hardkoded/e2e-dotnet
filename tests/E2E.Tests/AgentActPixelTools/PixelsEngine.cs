@@ -47,7 +47,6 @@ internal sealed class PixelsEngine
                             Location = _route,
                             TreeUnavailable = true,
                             Pixels = WithholdPixels ? null : PixelsOf(Capture()),
-                            MaskedRegionCount = WithholdPixels ? null : 0,
                         };
                     }
 
@@ -59,7 +58,7 @@ internal sealed class PixelsEngine
 
                     try
                     {
-                        return snapshot with { Pixels = PixelsOf(Capture()), MaskedRegionCount = 0 };
+                        return snapshot with { Pixels = PixelsOf(Capture()) };
                     }
                     catch (EngineException ex) when (ex.Code == EngineErrorCodes.UnsupportedCapability)
                     {
@@ -169,7 +168,7 @@ internal sealed class PixelsEngine
             data[at + 3] = 255;
         }
 
-        var fresh = new EngineScreenshot(ImageOps.EncodePng(new RgbaImage(1280, 720, data)), 1, 0);
+        var fresh = new EngineScreenshot(ImageOps.EncodePng(new RgbaImage(1280, 720, data)), 1);
         Volatile.Write(ref _current, fresh);
         return fresh;
     }

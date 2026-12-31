@@ -14,19 +14,16 @@ namespace E2E.Electron.Tests.Capture;
 /// <summary>Ported from <c>describe('screenshotBytes')</c> in upstream's <c>packages/electron/tests/unit/capture.test.ts</c>.</summary>
 public sealed class ScreenshotBytesTests
 {
-    /// <summary>What the window's protocol session answers each command with: a document with nothing to mask, masks that stay placed, and an empty image.</summary>
+    /// <summary>What the window's protocol session answers each command with: a document and an empty image.</summary>
     private static JsonNode Answer(string method) =>
         method switch
         {
-            "DOMSnapshot.captureSnapshot" => JsonNode.Parse(
-                """{"documents":[{"nodes":{},"layout":{"nodeIndex":[]}}],"strings":[]}"""
-            )!,
             "Page.getFrameTree" => JsonNode.Parse("""{"frameTree":{"frame":{"id":"F"}}}""")!,
             "Page.createIsolatedWorld" => JsonNode.Parse("""{"executionContextId":1}""")!,
             "Page.getLayoutMetrics" => JsonNode.Parse(
                 """{"cssContentSize":{"width":400,"height":800},"cssVisualViewport":{"pageX":0,"pageY":0,"zoom":1}}"""
             )!,
-            "Runtime.evaluate" => JsonNode.Parse("""{"result":{"value":{"count":0,"boxes":"","placed":true}}}""")!,
+            "Runtime.evaluate" => JsonNode.Parse("""{"result":{"type":"undefined"}}""")!,
             "Page.captureScreenshot" => JsonNode.Parse("""{"data":""}""")!,
             _ => new JsonObject(),
         };
@@ -68,12 +65,7 @@ public sealed class ScreenshotBytesTests
                 {
                     NodeOps.ViewportSize => new E2E.Electron.Size { Width = 400, Height = 300 },
                     Masks.PixelRatio => 1d,
-                    _ => new MaskState
-                    {
-                        Count = 0,
-                        Boxes = "",
-                        Placed = true,
-                    },
+                    _ => null,
                 }
             );
         return new AppWindow(page, 1);
@@ -85,7 +77,7 @@ public sealed class ScreenshotBytesTests
         var window = WindowWith(page => page.DocumentChanged());
 
         var denied = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window)
+            ElectronCapture.ScreenshotBytesAsync(window)
         );
 
         Assert.Equal("POLICY_DENIED", denied.Code);
@@ -100,11 +92,7 @@ public sealed class ScreenshotBytesTests
     {
         var fullPageMethods = new List<string>();
         var touchWindow = WindowWith(_ => { }, emulatesTouch: true, methods: fullPageMethods);
-        await ElectronCapture.ScreenshotBytesAsync(
-            new DevTools(),
-            touchWindow,
-            new EngineScreenshotOptions(FullPage: true)
-        );
+        await ElectronCapture.ScreenshotBytesAsync(touchWindow, new EngineScreenshotOptions(FullPage: true));
         Assert.True(
             fullPageMethods.LastIndexOf("Emulation.setTouchEmulationEnabled")
                 > fullPageMethods.IndexOf("Page.captureScreenshot")
@@ -112,16 +100,12 @@ public sealed class ScreenshotBytesTests
 
         var viewportMethods = new List<string>();
         var viewportWindow = WindowWith(_ => { }, emulatesTouch: true, methods: viewportMethods);
-        await ElectronCapture.ScreenshotBytesAsync(new DevTools(), viewportWindow);
+        await ElectronCapture.ScreenshotBytesAsync(viewportWindow);
         Assert.DoesNotContain("Emulation.setTouchEmulationEnabled", viewportMethods);
 
         var mouseMethods = new List<string>();
         var mouseWindow = WindowWith(_ => { }, emulatesTouch: false, methods: mouseMethods);
-        await ElectronCapture.ScreenshotBytesAsync(
-            new DevTools(),
-            mouseWindow,
-            new EngineScreenshotOptions(FullPage: true)
-        );
+        await ElectronCapture.ScreenshotBytesAsync(mouseWindow, new EngineScreenshotOptions(FullPage: true));
         Assert.DoesNotContain("Emulation.setTouchEmulationEnabled", mouseMethods);
     }
 
@@ -129,11 +113,7 @@ public sealed class ScreenshotBytesTests
     public async Task Keeps_a_full_page_screenshot_when_the_window_then_refuses_to_emulate_a_touchscreen_and_fails_the_window_closed()
     {
         var refusing = WindowWith(_ => { }, emulatesTouch: true, refused: ["Emulation.setTouchEmulationEnabled"]);
-        await ElectronCapture.ScreenshotBytesAsync(
-            new DevTools(),
-            refusing,
-            new EngineScreenshotOptions(FullPage: true)
-        );
+        await ElectronCapture.ScreenshotBytesAsync(refusing, new EngineScreenshotOptions(FullPage: true));
         Assert.NotNull(refusing.Page.TouchEmulationError);
         Assert.Equal("ENGINE_FAILURE", refusing.Page.TouchEmulationError.Code);
         Assert.Contains(
@@ -148,7 +128,7 @@ public sealed class ScreenshotBytesTests
             refused: ["Page.captureScreenshot", "Emulation.setTouchEmulationEnabled"]
         );
         var error = await Assert.ThrowsAsync<ProtocolError>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), failing, new EngineScreenshotOptions(FullPage: true))
+            ElectronCapture.ScreenshotBytesAsync(failing, new EngineScreenshotOptions(FullPage: true))
         );
         Assert.Contains("Page.captureScreenshot: Internal error", error.Message, StringComparison.Ordinal);
     }

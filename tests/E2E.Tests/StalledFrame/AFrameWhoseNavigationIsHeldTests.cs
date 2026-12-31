@@ -78,7 +78,7 @@ public sealed class AFrameWhoseNavigationIsHeldTests
     }
 
     [Fact]
-    public async Task Leaves_the_observation_whole_and_its_pixels_proven_masked()
+    public async Task Leaves_the_observation_whole_and_its_pixels_captured()
     {
         await WithHeldFrameAsync(string.Empty, async (session, page) =>
         {
@@ -90,25 +90,7 @@ public sealed class AFrameWhoseNavigationIsHeldTests
 
             Assert.Equal(Width, ImageWidth(observation.Pixels!.Png));
             Assert.False(observation.Truncated);
-            Assert.Equal(0, observation.Pixels.MaskedRegionCount);
-            var pixels = await CapturePixelsAsync(page);
-            Assert.True(pixels.MaskingProven);
-        });
-    }
-
-    [Fact]
-    public async Task Masks_a_secure_field_the_parent_wrote_into_the_initial_document()
-    {
-        await WithHeldFrameAsync(string.Empty, async (_, page) =>
-        {
-            await page.EvaluateAsync(
-                "() => { document.querySelector('iframe').contentDocument.body.innerHTML = '<input type=\"password\" value=\"hunter2\">'; }"
-            );
-
-            var pixels = await CapturePixelsAsync(page);
-
-            Assert.Equal(1, pixels.MaskedRegionCount);
-            Assert.True(pixels.MaskingProven);
+            Assert.Equal(Width, ImageWidth((await CapturePixelsAsync(page)).Png));
         });
     }
 
@@ -119,12 +101,11 @@ public sealed class AFrameWhoseNavigationIsHeldTests
         {
             var pixels = await CapturePixelsAsync(page);
 
-            Assert.Equal(0, pixels.MaskedRegionCount);
-            Assert.True(pixels.MaskingProven);
+            Assert.Equal(Width, ImageWidth(pixels.Png));
         });
     }
 
-    private static Task<PixelCapture> CapturePixelsAsync(IPage page) =>
+    private static Task<EngineScreenshot> CapturePixelsAsync(IPage page) =>
         WebObserve.CapturePixelsAsync(
             page,
             new OperationBudget(Budget, "observe", CancellationToken.None),

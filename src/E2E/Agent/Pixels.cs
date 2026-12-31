@@ -13,7 +13,7 @@ namespace E2E;
 /// or a 1170 by 2532 phone is more image than a model needs to place a tap, and every image pixel is paid for on every
 /// turn it stays in the conversation. The long side is capped and the image resampled, and the scale (image pixels per
 /// CSS pixel) is reduced with it, so every coordinate a model reads off the image still maps onto the viewport through
-/// the same arithmetic. Masked regions stay masked: a box filter over black stays black.
+/// the same arithmetic.
 /// </summary>
 internal static class Pixels
 {
@@ -35,7 +35,7 @@ internal static class Pixels
     /// <summary>
     /// Resamples the image so its longer side is at most <paramref name="maxLongSide"/>, with a box filter over the
     /// source pixels each target pixel covers. Returns the input untouched when it already fits or cannot be decoded;
-    /// whatever else the caller's pixels carry (a masked-region count) rides along unchanged.
+    /// whatever else the caller's pixels carry rides along unchanged.
     /// </summary>
     public static EngineScreenshot DownscalePixels(EngineScreenshot pixels, int maxLongSide)
     {

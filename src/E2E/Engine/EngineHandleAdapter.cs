@@ -372,11 +372,6 @@ public static class EngineHandleAdapter
             Tabs = observation.Tabs,
             Truncated = observation.Truncated,
             TreeUnavailable = observation.TreeUnavailable,
-            // The image comes with its own count when the engine took it; a count with no image is the engine's withholding, which the session
-            // reads against the secure nodes. An engine session that already withheld the pixels reports the count it judged them by.
-            MaskedRegionCount = observation.Pixels?.MaskedRegionCount
-                ?? observation.MaskedRegionCount
-                ?? (observation.PixelsWithheld is null ? null : 0),
             Pixels = observation.Pixels is { } pixels
                 ? new ObservationPixels(
                     pixels.Png,

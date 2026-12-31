@@ -821,7 +821,7 @@ internal sealed class DeviceActions : IDeviceActions
     {
         ArgumentNullException.ThrowIfNull(session);
         session.RequireApp();
-        return session.MaskedScreenshotAsync(session.InputBudget("screenshot", cancellationToken), cancellationToken);
+        return session.TakeScreenshotAsync(session.InputBudget("screenshot", cancellationToken), cancellationToken);
     }
 
     public Task<EngineScreenshot> ScreenshotAsync(
@@ -832,7 +832,7 @@ internal sealed class DeviceActions : IDeviceActions
     {
         ArgumentNullException.ThrowIfNull(session);
         session.RequireApp();
-        return session.MaskedScreenshotAsync(
+        return session.TakeScreenshotAsync(
             session.InputBudget("screenshot", timeout, cancellationToken),
             cancellationToken
         );

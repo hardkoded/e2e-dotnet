@@ -951,46 +951,6 @@ public sealed class WebEngineLifecycleTests
         Assert.True(file.Length > 0);
     }
 
-    [Fact]
-    public async Task Masks_secure_fields_in_artifact_screenshots_and_restarts_the_counter_per_attempt()
-    {
-        using var site = await FixtureApp.StartAsync();
-        using var dir = new TempDirectory();
-        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
-        await using (var first = await StartWithArtifactsAsync(engine, site.Url, dir.Path))
-        {
-            await first.OpenAsync(site.Url + "login", CancellationToken.None);
-            Assert.Equal(
-                "screenshots/001-first.png",
-                await first.ScreenshotArtifactAsync("first", CancellationToken.None)
-            );
-        }
-
-        await using var second = await StartWithArtifactsAsync(engine, site.Url, dir.Path);
-        await second.OpenAsync(site.Url + "login", CancellationToken.None);
-        var nodes = WebSemanticsTests.Flatten((await second.ObserveAsync(CancellationToken.None)).Roots).ToList();
-        var user = nodes.First(node => node.Role == "textbox" && node.Name == "User");
-        var password = nodes.First(node => node.States?.Secure == true);
-        Assert.NotNull(user.Rect);
-        Assert.NotNull(password.Rect);
-        await second.PerformAsync(password, new LocatorAction.Fill("hunter2", Sensitive: true), CancellationToken.None);
-
-        var relative = await second.ScreenshotArtifactAsync("login", CancellationToken.None);
-        Assert.Equal("screenshots/001-login.png", relative);
-        var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(Path.Combine(dir.Path, relative)));
-        // The password field is covered by the opaque mask; the plain field is not.
-        Assert.Equal([0, 0, 0], PixelAtCentre(image, password.Rect));
-        Assert.Equal([255, 255, 255], PixelAtCentre(image, user.Rect));
-    }
-
-    private static byte[] PixelAtCentre(RgbaImage image, BoundingBox rect)
-    {
-        var x = (int)Math.Round(rect.X + (rect.Width / 2), MidpointRounding.AwayFromZero);
-        var y = (int)Math.Round(rect.Y + (rect.Height / 2), MidpointRounding.AwayFromZero);
-        var at = ((y * image.Width) + x) * 4;
-        return image.Data[at..(at + 3)];
-    }
-
     /// <summary>The segments as files: a local recording never links, so a link here is a failure.</summary>
     private static List<VideoFile> VideoFiles(IReadOnlyList<VideoSegment> segments) =>
         [

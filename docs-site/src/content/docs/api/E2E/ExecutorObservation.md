@@ -96,7 +96,7 @@ public ExecutorPixels? Pixels { get; init; }
 ```
 
 
-The masked pixels. Present when the call asked for them with [Pixels](/api/E2E/ExecutorObserveOptions/#E2E_ExecutorObserveOptions_Pixels) and they were granted.
+The pixels. Present when the call asked for them with [Pixels](/api/E2E/ExecutorObserveOptions/#E2E_ExecutorObserveOptions_Pixels) and they were granted.
 
 **Value:** [ExecutorPixels](/api/E2E/ExecutorPixels/)
 

@@ -216,7 +216,6 @@ Absolute rules:
                         size?.Width ?? 0,
                         size?.Height ?? 0,
                         pixels.Scale,
-                        pixels.MaskedRegionCount ?? 0,
                         input.WithholdTree,
                         observation.Revision
                     )
@@ -272,14 +271,7 @@ Absolute rules:
         location is null ? "" : " location=" + SnapshotText.Quote(location);
 
     // Describes the attached screenshot and its relation to the tree evidence.
-    private static string DescribePixels(
-        int width,
-        int height,
-        double scale,
-        int maskedRegionCount,
-        bool soleEvidence,
-        string revision
-    )
+    private static string DescribePixels(int width, int height, double scale, bool soleEvidence, string revision)
     {
         var lines = new List<string>
         {
@@ -302,14 +294,6 @@ Absolute rules:
         {
             lines.Add("It is a CSS-scale capture of the viewport, so its pixels are exactly the CSS pixels the");
             lines.Add("node geometry above uses.");
-        }
-
-        if (maskedRegionCount > 0)
-        {
-            lines.Add(
-                maskedRegionCount.ToString(CultureInfo.InvariantCulture)
-                    + " region(s) are masked for security; treat masked areas as unknown."
-            );
         }
 
         return string.Join('\n', lines);

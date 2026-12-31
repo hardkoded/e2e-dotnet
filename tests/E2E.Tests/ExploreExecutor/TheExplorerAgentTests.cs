@@ -156,7 +156,7 @@ public sealed class TheFindingToolTests
             return new ExecutorObservation("")
             {
                 Revision = "3",
-                Pixels = new ExecutorPixels([], "image/png", 1, 1, 1, 0),
+                Pixels = new ExecutorPixels([], "image/png", 1, 1, 1),
             };
         }
 

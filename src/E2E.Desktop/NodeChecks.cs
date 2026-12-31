@@ -143,8 +143,4 @@ internal static class NodeChecks
         && left.Y == right.Y
         && left.Width == right.Width
         && left.Height == right.Height;
-
-    /// <summary>Whether two lists of secure-field rects are the same, in order. Upstream's <c>sameRects</c>.</summary>
-    internal static bool SameRects(IReadOnlyList<Rect>? a, IReadOnlyList<Rect> b) =>
-        a is not null && a.Count == b.Count && a.Zip(b).All(pair => SameRect(pair.First, pair.Second));
 }

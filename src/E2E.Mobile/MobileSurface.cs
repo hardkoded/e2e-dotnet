@@ -1161,16 +1161,15 @@ internal sealed partial class MobileSurface
         var viewport = await ViewportForAsync(projected.Screen, budget, cancellationToken).ConfigureAwait(false);
         var shown = ShownViewport(viewport);
         Route = LocationFor(raw, projected, viewport) ?? "";
-        var (pixels, maskedRegionCount) =
+        var pixels =
             options?.Pixels == true
                 ? await CapturePixelsAsync(projected, viewport, options.Comparable, budget, cancellationToken)
                     .ConfigureAwait(false)
-                : (null, null);
+                : null;
         return new Observation
         {
             Route = Route,
             Pixels = pixels,
-            MaskedRegionCount = maskedRegionCount,
             Roots = [SnapshotProjection.ScreenRoot(projected.Roots, shown)],
             Viewport = new TraceViewport((int)Math.Round(shown.Width), (int)Math.Round(shown.Height)),
             Truncated = raw.Truncated || raw.Sparse,
@@ -1217,27 +1216,26 @@ internal sealed partial class MobileSurface
     public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
         ScreenshotAsync(ActionTimeout, cancellationToken);
 
-    /// <summary>The masked screenshot within <paramref name="timeout"/>, the operation budget its snapshot and capture share.</summary>
+    /// <summary>The screenshot within <paramref name="timeout"/>, the operation budget its snapshot and capture share.</summary>
     public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
         _runtime.Actions.ScreenshotAsync(this, timeout, cancellationToken);
 
     /// <summary>
-    /// A redacted screenshot as a PNG <see cref="Blob"/>, within <paramref name="timeout"/>, the operation budget its snapshot and capture
-    /// share. The device paints secure fields as dots, but the last typed character shows in clear, so every secure node's bounds are
-    /// painted over before the image leaves. An image that cannot be redacted is not returned at all (upstream's <c>screenshot</c> in
+    /// A screenshot as a PNG <see cref="Blob"/>, within <paramref name="timeout"/> (upstream's <c>screenshot</c> in
     /// <c>mobile/src/surface.ts</c>).
     /// </summary>
     public async Task<Blob> ScreenshotArtifactAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         _ = _artifactsDir ?? throw DeviceSupport.InvalidState("screenshot outside an attempt");
         RequireApp();
-        var masked = await MaskedScreenshotAsync(
+        var data = await ScreenshotBytesAsync(
                 normalizeStatusBar: false,
                 InputBudget("screenshot", timeout, cancellationToken),
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return Blob.FromBytes(masked.Png, "image/png");
+        cancellationToken.ThrowIfCancellationRequested();
+        return Blob.FromBytes(data, "image/png");
     }
 
     /// <summary>
@@ -1944,10 +1942,9 @@ internal sealed partial class MobileSurface
     /// before it replaces the known one. On Android a viewport agent-device reports is the window's, whatever its size after a rotation,
     /// so it always replaces the known one. A size read off the nodes is a dialog or a capture taken mid-rotation as often as the screen,
     /// so it replaces only a size the session read off nodes too and that one rotated, or a reported one turned a quarter, and the known
-    /// one stands for it otherwise. <c>reported</c> is whether agent-device reported the screen, which masking a screenshot in dp needs:
-    /// nodes may not span the window, and the same extent read twice proves no more than once. Upstream's <c>learnScreen</c>.
+    /// one stands for it otherwise. Upstream's <c>learnScreen</c>.
     /// </summary>
-    private (ViewportSize? Screen, bool Reported) LearnScreen(ViewportSize? read, bool reported)
+    private ViewportSize? LearnScreen(ViewportSize? read, bool reported)
     {
         var before = _knownViewport;
         if (Options.Platform == MobilePlatform.Ios)
@@ -1957,7 +1954,7 @@ internal sealed partial class MobileSurface
                 _knownViewport = seen;
             }
 
-            return (read, reported);
+            return read;
         }
 
         if (
@@ -1973,7 +1970,7 @@ internal sealed partial class MobileSurface
             _knownViewportReported = reported;
         }
 
-        return (_knownViewport, _knownViewportReported);
+        return _knownViewport;
     }
 
     /// <summary>Whether <paramref name="a"/> is <paramref name="b"/> turned a quarter: each side within a unit of <paramref name="b"/>'s other side, and not of the same side. Upstream's <c>turnedScreen</c>.</summary>
@@ -1995,7 +1992,7 @@ internal sealed partial class MobileSurface
             raw.RefsGeneration,
             SnapshotProjection.KeyboardBand(raw.Nodes, raw.Keyboard, raw.Viewport)
         );
-        var (screen, reported) = LearnScreen(projected.Viewport, raw.Viewport is not null);
+        var screen = LearnScreen(projected.Viewport, raw.Viewport is not null);
         var shown = Keyboard.KeyboardShownIn(raw, IsTruncated(raw));
         var ios = Options.Platform == MobilePlatform.Ios;
         var keyboardOn = _knownViewport ?? screen;
@@ -2012,7 +2009,6 @@ internal sealed partial class MobileSurface
         );
         projected.OriginUnknown = raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true;
         projected.Screen = screen;
-        projected.ScreenReported = reported;
         projected.Density = raw.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null;
         _latestScreen = projected;
         if (!keyboardCheck)

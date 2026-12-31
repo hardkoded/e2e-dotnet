@@ -88,9 +88,7 @@ internal sealed partial class DesktopSurface
     /// <summary>
     /// One snapshot of a window of the app the engine launched, projected: the window <paramref name="windowId"/> names, else the one the test made active
     /// (and no other while it is open), else the focused one, the visible ones, and the rest, in that order, the first one accessibility can read.
-    /// <paramref name="forMask"/> is a read that only places secure fields: it reads every node even with <c>snapshot: 'interactive'</c>, which leaves
-    /// out a secure node with no action of its own, and hands out no ids, so the ids of the screen the harness holds stay as they are.
-    /// <paramref name="whole"/> reads every node too, with ids, for a locator: a label left out of an interactive read would match nothing, and a
+    /// <paramref name="whole"/> reads every node even with <c>snapshot: 'interactive'</c>, for a locator: a label left out of an interactive read would match nothing, and a
     /// negative assertion on it pass. Only a locator's read lists the items of a long list that are out of view (<paramref name="offscreenItems"/>, which
     /// defaults to <paramref name="whole"/>), after the rest of the window: an observation leaves them out, so what the window shows (its toolbar,
     /// column headers, search field, and the rows on screen) fits the node budget however long the list is. Null, an empty screen, before <c>app.open()</c> and while the running app has no window; a copy of the app the
@@ -101,13 +99,9 @@ internal sealed partial class DesktopSurface
     private async Task<ProjectedScreen?> CaptureAsync(
         DesktopOperation operation,
         string? windowId = null,
-        bool forMask = false,
         bool whole = false,
         bool? offscreenItems = null
-    ) =>
-        Readable(
-            await ReadWindowsAsync(operation, windowId, forMask, whole, offscreenItems ?? whole).ConfigureAwait(false)
-        );
+    ) => Readable(await ReadWindowsAsync(operation, windowId, whole, offscreenItems ?? whole).ConfigureAwait(false));
 
     /// <summary>The screen of a read, as <c>CaptureAsync</c> answers; throws the retryable <c>NODE_STALE</c> of a read that found windows and could read none. Upstream's <c>readable</c>.</summary>
     private ProjectedScreen? Readable(WindowsRead read)
@@ -148,7 +142,6 @@ internal sealed partial class DesktopSurface
     private async Task<WindowsRead> ReadWindowsAsync(
         DesktopOperation operation,
         string? windowId = null,
-        bool forMask = false,
         bool whole = false,
         bool? offscreenItems = null
     )
@@ -188,7 +181,7 @@ internal sealed partial class DesktopSurface
             return read with { Failures = failures };
         }
 
-        var interactive = Options.InteractiveOnly && !forMask && !whole;
+        var interactive = Options.InteractiveOnly && !whole;
         ProjectedScreen? screen = null;
         foreach (var window in candidates)
         {
@@ -197,8 +190,7 @@ internal sealed partial class DesktopSurface
                 continue;
             }
 
-            // A mask needs only what is drawn, and an item out of view is not.
-            var offscreen = (offscreenItems ?? whole) && !forMask;
+            var offscreen = offscreenItems ?? whole;
             try
             {
                 var raw = await ReadAsync(
@@ -216,18 +208,6 @@ internal sealed partial class DesktopSurface
                         }
                     )
                     .ConfigureAwait(false);
-                if (forMask)
-                {
-                    var scratch = 0;
-                    return read with
-                    {
-                        Failures = failures,
-                        Screen = DesktopNodes.ProjectSnapshot(raw, _ =>
-                            "mask" + (++scratch).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        ),
-                    };
-                }
-
                 var projected = Project(
                     raw,
                     raw.Window?.Id ?? window.Id,
@@ -255,7 +235,7 @@ internal sealed partial class DesktopSurface
         // window coming, and its status items alone must not pass for its screen.
         var alone =
             screen is null && candidates.Count == 0 && (!windows.Any(window => window.System == true) || !InDock());
-        if (windowId is null && !forMask && (screen is not null || alone))
+        if (windowId is null && (screen is not null || alone))
         {
             var reading = new DriverCall
             {
@@ -466,8 +446,7 @@ internal sealed partial class DesktopSurface
         // the capture, whose own listings can drop a window that closed since and reorder the rest.
         var listed = _openWindows.InOrder(read.Windows);
         var active = listed.FindIndex(window => window.Id == screen.WindowId);
-        var withheld = false;
-        (EngineScreenshot Pixels, int Masked)? pixels = null;
+        EngineScreenshot? pixels = null;
         if (options?.Pixels == true)
         {
             try
@@ -481,14 +460,11 @@ internal sealed partial class DesktopSurface
             }
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
-                // A capture that failed (no Screen Recording permission) is no screenshot, as on the mobile engine, not masking that could not be proven.
-                withheld = ReferenceEquals(cause.InnerException, Unmasked);
+                // A capture that failed (no Screen Recording permission) is no screenshot, as on the mobile engine.
             }
         }
 
         _points.Taken(read.Where!, PointIn(screen));
-        // Pixels withheld for their secure fields still report the regions masked, none, so the harness reads masking it could not prove
-        // (MASKING_UNPROVEN), not a missing screenshot.
         var snapshot = SnapshotOf(screen);
         return new Observation
         {
@@ -498,8 +474,7 @@ internal sealed partial class DesktopSurface
             Viewport = snapshot.Viewport,
             Truncated = snapshot.Truncated,
             Tabs = listed.Count >= 2 && active >= 0 ? new EngineTabs(listed.Count, active) : null,
-            Pixels = pixels?.Pixels,
-            MaskedRegionCount = pixels is null ? (withheld ? 0 : null) : null,
+            Pixels = pixels,
         };
     }
 
@@ -540,7 +515,7 @@ internal sealed partial class DesktopSurface
         RequireApp();
         var operation = context.WithDeadline();
         // A locator reads the whole window whatever `snapshot` says, as on the mobile engine: the interactive read leaves out static text.
-        var read = await ReadWindowsAsync(operation, null, forMask: false, whole: true).ConfigureAwait(false);
+        var read = await ReadWindowsAsync(operation, null, whole: true).ConfigureAwait(false);
         var screen = Readable(read);
         if (screen is null)
         {

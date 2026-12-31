@@ -138,7 +138,7 @@ The engine reports these doctor checks. `e2e doctor` runs them for a `macos` tar
 | `Screens` | Each window is a [screen of the test's `Context`](/reference/context/): `ScreensAsync()` and `WaitForScreenAsync()`, and on each screen `TitleAsync`, `IsClosedAsync`, `IsActiveAsync`, `ActivateAsync`, and `CloseAsync`. No `NewScreenAsync`: only the app opens a window. |
 | Locate | Every `Screen` query except `GetByPlaceholder`. |
 | `Restart` | The only navigation member. `App.OpenAsync()` is served with `Restart`, a fresh launch, and `App.CloseAsync()` ends the app. |
-| `Artifacts` | Screenshots, with password fields painted black. No video: a `video` mode set on the target or a test fails the attempt with `UNSUPPORTED_CAPABILITY`. |
+| `Artifacts` | Screenshots of the window as drawn. No video: a `video` mode set on the target or a test fails the attempt with `UNSUPPORTED_CAPABILITY`. |
 | `Storage` | Not declared. A setup test fails with `UNSUPPORTED_CAPABILITY` when it saves its session. |
 | Workers | One worker per desktop target. |
 
@@ -451,8 +451,7 @@ A row's node id comes from its text, so two rows with the same text and no test 
 
 ## Security and cleanup
 
-- Password fields never expose their value and are painted black in screenshots.
-- If a screenshot can't cover a password field, or the window is deeper than `MaxDepth` or larger than a read takes, it fails with `POLICY_DENIED` instead of saving.
+- Password fields never expose their value. A screenshot shows the window as drawn: nothing is painted over.
 - Temporary state is cleaned up when the attempt ends. If an app gets killed mid-run, the next desktop run cleans up the leftover app process automatically.
 - The desktop engine serves one context at a time on a screen. Starting a context while the last one still restores the clipboard or quits its app fails with `UNSUPPORTED_CAPABILITY` ("the last one is still closing"). Wait for the close to finish first; the screen is free again once it settles, even when it fails.
 

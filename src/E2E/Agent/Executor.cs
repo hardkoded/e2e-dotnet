@@ -376,9 +376,8 @@ public sealed class ExecutorObserveOptions
     public bool Tree { get; init; }
 
     /// <summary>
-    /// Includes the masked pixels as <see cref="ExecutorObservation.Pixels"/>. They are granted only when the engine
-    /// captures pixels and its masking is proven. Otherwise
-    /// <see cref="ExecutorObservation.PixelsWithheld"/> says why.
+    /// Includes the pixels as <see cref="ExecutorObservation.Pixels"/>. They are granted only when the engine
+    /// captures pixels. Otherwise <see cref="ExecutorObservation.PixelsWithheld"/> says why.
     /// </summary>
     public bool Pixels { get; init; }
 }
@@ -421,21 +420,13 @@ public sealed class ExecutorNode
     public IReadOnlyList<ExecutorNode> Children { get; init; } = [];
 }
 
-/// <summary>Masked viewport pixels cleared for model input: the engine's capture, sized for the model, and its proven mask count.</summary>
+/// <summary>Viewport pixels for model input: the engine's capture, sized for the model.</summary>
 /// <param name="Data">The encoded image.</param>
 /// <param name="MediaType">The media type of <paramref name="Data"/>.</param>
 /// <param name="Width">Width in image pixels.</param>
 /// <param name="Height">Height in image pixels.</param>
 /// <param name="Scale">Image pixels per viewport (CSS) pixel.</param>
-/// <param name="MaskedRegionCount">How many regions the engine covered.</param>
-public sealed record ExecutorPixels(
-    byte[] Data,
-    string MediaType,
-    int Width,
-    int Height,
-    double Scale,
-    int MaskedRegionCount
-);
+public sealed record ExecutorPixels(byte[] Data, string MediaType, int Width, int Height, double Scale);
 
 /// <summary>A redacted, size-bounded observation an executor may show its model.</summary>
 /// <param name="Text">One node per line as <c>#id role "name" ...</c>, already secret-redacted.</param>
@@ -474,7 +465,7 @@ public sealed record ExecutorObservation(string Text)
     /// <summary>The redacted node tree. Present when the call asked for it with <see cref="ExecutorObserveOptions.Tree"/>.</summary>
     public IReadOnlyList<ExecutorNode>? Tree { get; init; }
 
-    /// <summary>The masked pixels. Present when the call asked for them with <see cref="ExecutorObserveOptions.Pixels"/> and they were granted.</summary>
+    /// <summary>The pixels. Present when the call asked for them with <see cref="ExecutorObserveOptions.Pixels"/> and they were granted.</summary>
     public ExecutorPixels? Pixels { get; init; }
 
     /// <summary>Why requested pixels were withheld.</summary>
@@ -852,7 +843,7 @@ public sealed class ExecutorQuestion
     /// <summary>Untrusted evidence and the instruction, which says what JSON the answer holds.</summary>
     public required string Prompt { get; init; }
 
-    /// <summary>The masked screenshots that belong to the prompt, in order; empty unless the call asked for pixels.</summary>
+    /// <summary>The screenshots that belong to the prompt, in order; empty unless the call asked for pixels.</summary>
     public IReadOnlyList<ExecutorImage> Images { get; init; } = [];
 
     /// <summary>The attempt the question belongs to, so a session can live across its questions.</summary>

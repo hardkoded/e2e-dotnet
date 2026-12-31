@@ -129,7 +129,6 @@ public sealed class CreateEngineSessionTests
         Assert.NotEqual(first.Revision, second.Revision);
         Assert.Equal("semantic", second.Kind);
         Assert.Equal(second.Revision, second.Tree!.Children![0].Ref.Revision);
-        Assert.Equal(new ObservationRedaction(0, 0), second.Redaction);
     }
 
     [Fact]

@@ -222,7 +222,7 @@ public sealed class ElementTableTests
     public void Offers_tap_at_only_with_pixels_a_step_that_locates_and_the_tapAt_verb()
     {
         var fixture = Context();
-        var pixels = new ExecutorPixels([], "image/png", 800, 600, 1, 0);
+        var pixels = new ExecutorPixels([], "image/png", 800, 600, 1);
         var space = SpaceOf(fixture.Ctx, [Node("a", "button", "Add")], "/", true, pixels, true);
         Assert.True(space.TapAt);
         Assert.Equal(Operation.TapAt, space.OperationNamed("tap_at"));

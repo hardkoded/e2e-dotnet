@@ -187,7 +187,7 @@ session has. Gotchas:
   first. `type_secret {target, name}` appears only when the config declares
   `credentials` or `secrets`.
 - `navigate` opens a path or an http or https URL; any other scheme is
-  `POLICY_DENIED`. `screenshot {path?}` masks secure fields; `path` must be a
+  `POLICY_DENIED`. `screenshot {path?}` shows the screen as drawn; `path` must be a
   `.png` inside the project, not hidden. It is checked as the filesystem spells
   it and saved to that spelling, whose absolute path comes back; one the
   filesystem cannot resolve (a symlink loop, an unreadable directory) is

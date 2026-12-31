@@ -571,14 +571,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         var size = Pixels.ReadPngSize(pixels.Png);
         return view with
         {
-            Pixels = new ExecutorPixels(
-                pixels.Png,
-                "image/png",
-                size?.Width ?? 0,
-                size?.Height ?? 0,
-                pixels.Scale,
-                pixels.MaskedRegionCount ?? 0
-            ),
+            Pixels = new ExecutorPixels(pixels.Png, "image/png", size?.Width ?? 0, size?.Height ?? 0, pixels.Scale),
         };
     }
 

@@ -655,34 +655,6 @@ public sealed class ProjectSnapshotTests
     }
 
     [Fact]
-    public void Keeps_a_secure_field_a_wrapper_would_hide_so_its_bounds_are_masked()
-    {
-        var screen = Project(
-            Node(
-                "window",
-                "W",
-                bounds: R(0, 0, 100, 100),
-                children: [Node("group", states: ["secure"], bounds: R(10, 10, 50, 20))]
-            )
-        );
-        Assert.Equal([R(10, 10, 50, 20)], screen.SecureRects);
-    }
-
-    [Fact]
-    public void Withholds_masking_for_a_secure_field_whose_box_has_no_area()
-    {
-        var screen = Project(
-            Node(
-                "window",
-                "W",
-                bounds: R(0, 0, 100, 100),
-                children: [Node("textfield", states: ["secure"], refId: "@s:e1", bounds: R(10, 10, 0, 0))]
-            )
-        );
-        Assert.Null(screen.SecureRects);
-    }
-
-    [Fact]
     public void Gives_a_control_its_title_as_its_text_and_an_input_none()
     {
         var root = Project("macos/sign-in-form").Root;
@@ -897,31 +869,11 @@ public sealed class ProjectSnapshotTests
     }
 
     [Fact]
-    public void Withholds_masking_when_a_secure_field_has_no_bounds_and_measures_rects_from_the_window()
-    {
-        Assert.Null(Project("macos/appkit-form").SecureRects);
-        var raw = Load("macos/appkit-form");
-        var bounded = raw with
-        {
-            Tree = raw.Tree with
-            {
-                Bounds = R(100, 50, 400, 300),
-                Children = [.. raw.Tree.Children!.Select(child => child with { Bounds = R(120, 90, 260, 22) })],
-            },
-        };
-        var screen = DesktopNodes.ProjectSnapshot(bounded, Minter());
-        Assert.Equal(400, screen.ViewportWidth);
-        Assert.Equal(300, screen.ViewportHeight);
-        Assert.Equal([R(20, 40, 260, 22)], screen.SecureRects);
-    }
-
-    [Fact]
     public void Measures_every_rect_from_the_window_on_a_real_capture()
     {
         var screen = Project("macos/sign-in-form");
         Assert.Equal(420, screen.ViewportWidth);
         Assert.Equal(352, screen.ViewportHeight);
-        Assert.Equal([R(19, 110, 262, 26)], screen.SecureRects);
         Assert.NotNull(screen.WindowId);
         var status = ByTestId(screen.Root, "status")!;
         Assert.Equal("text", status.Role);

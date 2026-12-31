@@ -41,9 +41,6 @@ internal static class EngineHandleWrap
             Truncated = observation.Truncated,
             TreeUnavailable = observation.TreeUnavailable,
             // A count with no image is the engine's withholding, which the session reads against the secure nodes.
-            MaskedRegionCount = observation.Pixels?.MaskedRegionCount
-                ?? observation.MaskedRegionCount
-                ?? (observation.PixelsWithheld is null ? null : 0),
             Pixels = observation.Pixels is { } pixels ? PixelsOf(pixels, observation) : null,
         };
     }

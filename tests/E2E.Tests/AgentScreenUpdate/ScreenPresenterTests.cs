@@ -42,7 +42,7 @@ public sealed class ScreenPresenterTests
             Viewport = new TraceViewport(1280, 720),
         };
 
-    private static ExecutorPixels Shot(byte value) => new([value], "image/png", 1, 1, 1, 0);
+    private static ExecutorPixels Shot(byte value) => new([value], "image/png", 1, 1, 1);
 
     [Fact]
     public void Retires_semantic_history_through_repeated_unavailable_captures_and_shows_recovery_whole()
@@ -317,19 +317,6 @@ public sealed class ScreenPresenterTests
             .Text;
         Assert.Contains("listed nodes unchanged; the screenshot changed", observed, StringComparison.Ordinal);
         Assert.DoesNotContain("Screen unchanged since", observed, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Treats_unproven_masking_as_one_screens_refusal_not_the_steps()
-    {
-        var presenter = new ScreenPresenter();
-        presenter.Open(Screen("b1", Home));
-        presenter.Present(Screen("b2", Home, pixelsWithheld: VisionDegradation.MaskingUnproven));
-        var later = presenter
-            .Present(Screen("b3", Home), new ScreenUpdateOptions { Lead = "Tapped #n3.", ExpectChange = true })
-            .Text;
-        Assert.DoesNotContain("No screenshot can be taken in this step", later, StringComparison.Ordinal);
-        Assert.Contains("a drawn change needs a screenshot to see", later, StringComparison.Ordinal);
     }
 
     [Fact]

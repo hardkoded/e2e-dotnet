@@ -3,7 +3,7 @@ title: MCP server (e2e mcp)
 description: "Reference for e2e mcp, the MCP server that lets coding agents like Claude Code and Cursor inspect your app, try locators, and read test lines."
 ---
 
-`e2e mcp` lets coding agents such as Claude Code and Cursor inspect your app, try locators, read test lines, and take masked screenshots while they write tests. It runs over stdio and uses the project's configured engine. This page ports upstream's `docs/reference/mcp.mdx`. For setup and what to ask the agent, see [Let the agent use the app](/coding-agents/#let-the-agent-use-the-app).
+`e2e mcp` lets coding agents such as Claude Code and Cursor inspect your app, try locators, read test lines, and take screenshots while they write tests. It runs over stdio and uses the project's configured engine. This page ports upstream's `docs/reference/mcp.mdx`. For setup and what to ask the agent, see [Let the agent use the app](/coding-agents/#let-the-agent-use-the-app).
 
 ```json title=".mcp.json"
 {
@@ -149,7 +149,7 @@ Each action answers with `Test line: await Screen.GetByRole("button", "Sign in")
 
 #### `screenshot`
 
-`screenshot {path?}` masks secure fields. `path` must be a `.png` inside the project, not hidden. It is checked as the filesystem spells it, and the file is saved to that spelling, whose absolute path the tool returns. A path outside the project, a hidden file, or one under a hidden directory is `POLICY_DENIED`; one the filesystem cannot resolve (a symlink loop, an unreadable directory) is `INVALID_ARGUMENT`.
+`screenshot {path?}` shows the screen as drawn: nothing is painted over. `path` must be a `.png` inside the project, not hidden. It is checked as the filesystem spells it, and the file is saved to that spelling, whose absolute path the tool returns. A path outside the project, a hidden file, or one under a hidden directory is `POLICY_DENIED`; one the filesystem cannot resolve (a symlink loop, an unreadable directory) is `INVALID_ARGUMENT`.
 
 #### Point tools
 

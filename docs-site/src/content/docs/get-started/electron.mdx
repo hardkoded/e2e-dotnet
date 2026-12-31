@@ -309,7 +309,7 @@ The engine adds `--no-sandbox` on Linux automatically. Leave Chromium's frame ra
 
 ## Security
 
-The app runs in an isolated environment, and password fields are never read and are painted black in screenshots. During each test the main process listens on an unauthenticated loopback port for `ElectronApp.EvaluateAsync()`. See [Security](/reference/electron/#security) for the details.
+The app runs in an isolated environment, and password fields are never read. Screenshots show the window as drawn. During each test the main process listens on an unauthenticated loopback port for `ElectronApp.EvaluateAsync()`. See [Security](/reference/electron/#security) for the details.
 
 ## Limits
 

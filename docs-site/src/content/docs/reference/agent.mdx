@@ -235,11 +235,11 @@ fail under `cache.strict` even after re-recording. `Cache.NotRecorded` reads
 - A value shown in several places must agree everywhere. Name the one you
   mean (`"the order summary total is $42.00"`) when only it matters.
 - `Vision`: `VisionMode.Off` (default) is the text snapshot, `On` adds a
-  masked screenshot, `Only` sends the screenshot alone (an overlay, a broken
+  screenshot, `Only` sends the screenshot alone (an overlay, a broken
   layout, a chart). A `Secret` fill does not turn the screenshot off: pixels
-  still reach the model with secure fields masked, so a secret the app shows
-  outside a secure field reaches the provider. `Only` fails with
-  `POLICY_DENIED` when the engine captures no pixels or masks fewer regions
+  still reach the model as the screen draws them, so a secret the app renders
+  in plain text reaches the provider. `Only` fails with `POLICY_DENIED` when
+  the engine captures no pixels.
 - On a custom executor, `Vision = VisionMode.Off` set on an `AssertAsync` call
   differs from leaving `Vision` out: it turns the executor's pixels off for that
   call, and needs `IStepExecutor.Vision`.
@@ -256,11 +256,10 @@ fail under `cache.strict` even after re-recording. `Cache.NotRecorded` reads
 Pixels reach `act` through its `screenshot` and point tools, an opening
 screenshot when the screen lists no interactive node (a canvas), and a
 screenshot when the engine's tree capture times out (`ObserveOptions.PixelFallback`;
-that step works from pixels alone and is not cached; with no masked screenshot
+that step works from pixels alone and is not cached; with no screenshot
 to replace the tree it ends `POLICY_DENIED`). A judgment gets pixels only with
 `Vision`. Once the model has taken a screenshot, every later action in the step
-answers with a fresh one; secure fields are masked, and an engine that masks
-fewer regions than the screen has secure fields gets none. The step report
+answers with a fresh one; nothing on it is painted over. The step report
 carries `visionInput` and `pixelBytes`. The point tools act at a point of the
 latest screenshot, given in that image's pixels; they are for a target the
 screen does not list.

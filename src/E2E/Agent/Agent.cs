@@ -652,7 +652,7 @@ public sealed partial class Agent
             )
             .ConfigureAwait(false);
 
-        // The redacted screenshot is kept whenever Screenshot allows it, on a passing judgment too.
+        // The screenshot is kept whenever Screenshot allows it, on a passing judgment too.
         var kept = screenshot == false ? null : await KeepEvidenceAsync(token, cancellationToken).ConfigureAwait(false);
         if (string.Equals(verdict.Status, "passed", StringComparison.Ordinal))
         {
@@ -871,9 +871,9 @@ public sealed partial class Agent
             }
         );
 
-    /// <summary>What one judgment reads: the screen as text, and the masked screenshot beside it when the call asked for vision.</summary>
+    /// <summary>What one judgment reads: the screen as text, and the screenshot beside it when the call asked for vision.</summary>
     /// <param name="Tree">The screen as the model reads it, rendered even when <see cref="VisionMode.Only"/> keeps it out of the request.</param>
-    /// <param name="Image">The masked screenshot sized for the model, or null when the call sent none.</param>
+    /// <param name="Image">The screenshot sized for the model, or null when the call sent none.</param>
     /// <param name="Observation">The prepared observation <see cref="Prompts.BuildPrompt"/> writes into the request (upstream's <c>PromptInput.observation</c>); its pixels are set only when the call sends the image.</param>
     /// <param name="WithholdTree">Whether the screenshot is the only evidence in the request (<see cref="VisionMode.Only"/>).</param>
     /// <param name="Shape">What two looks are compared by: the screen's listing and address (<see cref="AgentObservation.JudgmentShape"/>), and a digest of the image when there is one.</param>
@@ -1146,7 +1146,7 @@ public sealed partial class Agent
         return text + (text.Contains('\n', StringComparison.Ordinal) ? "\n" : "; ") + hint;
     }
 
-    // Keeps the redacted screenshot a judgment is evidenced by, after a secret fill too: it is the project's own artifact.
+    // Keeps the screenshot a judgment is evidenced by, after a secret fill too: it is the project's own artifact.
     // Best effort, never fails the step: none from an engine that captures none. Upstream's `captureEvidence` (`agent/index.ts`).
     private async Task<string?> KeepEvidenceAsync(CancellationToken token, CancellationToken cancellationToken)
     {
@@ -1942,7 +1942,7 @@ public sealed class AssertOptions
     public VisionMode? Vision { get; init; }
 
     /// <summary>
-    /// Keep a redacted screenshot of the judged screen under the attempt's results, and name it in
+    /// Keep a screenshot of the judged screen under the attempt's results, and name it in
     /// <see cref="AgentException.Screenshot"/> when the judgment fails. On by default.
     /// </summary>
     public bool? Screenshot { get; init; }
@@ -2320,7 +2320,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
             Timeout = ActionTimeout,
         };
 
-    /// <summary>A judgment of this attempt received a masked screenshot as model input.</summary>
+    /// <summary>A judgment of this attempt received a screenshot as model input.</summary>
     public bool VisionInput { get; set; }
 
     /// <summary>A judgment of this attempt asked for pixels and went without them.</summary>

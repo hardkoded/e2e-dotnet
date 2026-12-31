@@ -185,7 +185,7 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
   `INVALID_ARGUMENT` before any model call, for `AssertAsync`, `WaitForAsync`
   and `ExtractAsync`.
 - `Vision`: `VisionMode.Off` (default) is the text snapshot, `On` adds a
-  masked screenshot, `Only` sends the screenshot alone (docs/reference/agent.mdx,
+  screenshot, `Only` sends the screenshot alone (docs/reference/agent.mdx,
   "Vision and agreement"). On a custom executor, `Off` set on an `AssertAsync` call differs
   from leaving `Vision` out: it turns the executor's pixels off for that call,
   and needs `IStepExecutor.Vision`.
@@ -201,7 +201,7 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
   (`"the phone, or null when none is shown"`). A `[Description]` on a member
   or the type is the schema's `description`, which the model reads; secret
   values in it are masked.
-- `AssertAsync` keeps a redacted screenshot under
+- `AssertAsync` keeps a screenshot under
   `.e2e/results/<result>/attempt-<n>/screenshots/`, named by
   `AgentException.Screenshot` on a failure. `AssertOptions.Screenshot = false`
   keeps none.
@@ -251,7 +251,7 @@ Off-screen state (a database row) can land after `ActAsync` returns; use
 
 A redacted text snapshot of the screen (roles, names, text, states), and
 your `context`. Never raw HTML, cookies, headers, environment values, or a
-`Secret`'s value; password fields are masked, and a secure field's line reads
+`Secret`'s value; a password field's value is left out, and a secure field's line reads
 `value=<secure>` with the `[secure]` state. A line lists a node's `testid`,
 a link's `href`, and the `placeholder` of a field with no name. An `href` on
 the app's origin shows as its path, any other as the whole URL reduced to

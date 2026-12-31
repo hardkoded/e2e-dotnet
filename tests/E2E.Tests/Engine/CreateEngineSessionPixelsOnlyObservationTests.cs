@@ -92,7 +92,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                             Name = "vision",
                             Version = "1.0.0",
                             Platform = "toy",
-                            Observe = (_, _) => Task.FromResult(Snapshot.Of([], pixels: pixels, maskedRegionCount: 0)),
+                            Observe = (_, _) => Task.FromResult(Snapshot.Of([], pixels: pixels)),
                         }
                     )
                 ),
@@ -106,70 +106,5 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         Assert.Equal("root", observation.Tree!.Role);
         Assert.Empty(observation.Tree.Children ?? []);
         Assert.Same(pixels, observation.Pixels);
-        Assert.Equal(new ObservationRedaction(0, 0), observation.Redaction);
-    }
-
-    [Fact]
-    public async Task Keeps_pixels_only_when_the_masked_regions_cover_every_secure_node_and_marks_a_screenshot_it_cannot_keep_as_withheld()
-    {
-        var pixels = new ObservationPixels(new byte[8], "image/png", 4, 2, 1);
-        var pin = new SemanticNode(
-            new NodeRef("pin", ""),
-            Role: "textbox",
-            Name: "PIN",
-            States: new SemanticNodeStates(Secure: true)
-        );
-        var label = new SemanticNode(new NodeRef("label", ""), Role: "text", Name: "Sign in");
-        var raw = Snapshot.Of([pin, label]);
-        var session = EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions
-            {
-                Engine = EngineHandleBridge.ToSessionHandle(
-                    EngineManifest.DefineEngine(
-                        new EngineSpec
-                        {
-                            AppIdentity = (_, _) => "test-app",
-                            Name = "toy",
-                            Version = "1.0.0",
-                            Platform = "toy",
-                            Observe = (_, _) => Task.FromResult(raw),
-                        }
-                    )
-                ),
-                TargetName = "toy",
-            }
-        );
-
-        async Task<(ObservationPixels? Pixels, PixelsWithheld? Withheld)> Look(EngineSnapshot next)
-        {
-            raw = next;
-            var observation = await session.ObserveAsync(Snapshot.Operation, new ObserveOptions { Pixels = true });
-            Assert.Equal("semantic", observation.Kind);
-            return (observation.Pixels, observation.PixelsWithheld);
-        }
-
-        Assert.Equal((pixels, null), await Look(Snapshot.Of([pin, label], pixels: pixels, maskedRegionCount: 1)));
-
-        // Sent without proof, or withheld by the engine: either way the session keeps no image.
-        Assert.Equal((null, PixelsWithheld.MaskingUnproven), await Look(Snapshot.Of([pin, label], pixels: pixels)));
-        Assert.Equal(
-            (null, PixelsWithheld.MaskingUnproven),
-            await Look(Snapshot.Of([pin, label], maskedRegionCount: 0))
-        );
-
-        // No screenshot taken withholds nothing.
-        Assert.Equal((null, null), await Look(Snapshot.Of([pin, label])));
-
-        // One the engine withheld is withheld even where the tree shows nothing to mask: a tree read in part can leave a secure field out.
-        Assert.Equal(
-            (null, PixelsWithheld.MaskingUnproven),
-            await Look(Snapshot.Of([label], maskedRegionCount: 0) with { Truncated = true })
-        );
-
-        // A count no pixels request asked for withholds nothing either.
-        raw = Snapshot.Of([pin, label], maskedRegionCount: 0);
-        var unasked = await session.ObserveAsync(Snapshot.Operation);
-        Assert.Equal("semantic", unasked.Kind);
-        Assert.Null(unasked.PixelsWithheld);
     }
 }

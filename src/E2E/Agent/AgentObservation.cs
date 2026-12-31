@@ -144,11 +144,8 @@ internal sealed record PreparedObservation
 
     public bool? KeyboardVisible { get; init; }
 
-    /// <summary>The screenshot the session kept, its masked regions covering every secure node (<see cref="AgentObservation.PixelsForModel(PreparedObservation)"/> sizes it for the model); null when there is none or it is withheld.</summary>
+    /// <summary>The screenshot the session kept (<see cref="AgentObservation.PixelsForModel(PreparedObservation)"/> sizes it for the model); null when there is none or it is withheld.</summary>
     public EngineScreenshot? Pixels { get; init; }
-
-    /// <summary>Why pixels the observation carried are not part of it (upstream's <c>pixelsWithheld</c>).</summary>
-    public VisionDegradation? PixelsWithheld { get; init; }
 }
 
 /// <summary>An observation as the settle loop reads it: its shape, whether it is a screen in transition, and the loop itself.</summary>
@@ -317,23 +314,6 @@ internal static partial class AgentObservation
     }
 
     /// <summary>
-    /// Clears captured pixels for model input, or passes on why they are withheld (upstream's <c>clearPixels</c>). The session keeps pixels on
-    /// an observation only once their masked regions cover every secure node, and marks the rest
-    /// <see cref="PixelsWithheld.MaskingUnproven"/>, so the semantic tree still goes out without them.
-    /// </summary>
-    private static PixelsOutcome ClearPixels(SessionObservation observation) =>
-        observation.PixelsWithheld is { } withheld
-            ? new PixelsOutcome(null, VisionOf(withheld))
-            : new PixelsOutcome(observation.Screenshot(), null);
-
-    private static VisionDegradation VisionOf(PixelsWithheld withheld) =>
-        withheld switch
-        {
-            PixelsWithheld.MaskingUnproven => VisionDegradation.MaskingUnproven,
-            _ => throw new ArgumentOutOfRangeException(nameof(withheld), withheld, null),
-        };
-
-    /// <summary>
     /// Whether requested pixels become model input, decided once per observation for every tier that asks (upstream's <c>pixelsForModel</c>):
     /// the capture's own reasons, then the pixels themselves. The image is sized for the model here, once, not per capture.
     /// </summary>
@@ -341,29 +321,27 @@ internal static partial class AgentObservation
     {
         ArgumentNullException.ThrowIfNull(observation);
         return observation.Pixels is null
-            ? new PixelsOutcome(null, observation.PixelsWithheld ?? VisionDegradation.UnsupportedCapability)
+            ? new PixelsOutcome(null, VisionDegradation.UnsupportedCapability)
             : new PixelsOutcome(Pixels.SizeForModel(observation.Pixels), null);
     }
 
     /// <summary>
     /// <see cref="PixelsForModel(PreparedObservation)"/> for a look that is read without being prepared (.NET-only: the judgment reads the
-    /// raw look, which carries the same session-decided pixels).
+    /// raw look, which carries the same pixels).
     /// </summary>
     public static PixelsOutcome PixelsForModel(SessionObservation observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        var cleared = ClearPixels(observation);
-        return cleared.Pixels is null
-            ? new PixelsOutcome(null, cleared.Withheld ?? VisionDegradation.UnsupportedCapability)
-            : new PixelsOutcome(Pixels.SizeForModel(cleared.Pixels), null);
+        return observation.Screenshot() is { } shot
+            ? new PixelsOutcome(Pixels.SizeForModel(shot), null)
+            : new PixelsOutcome(null, VisionDegradation.UnsupportedCapability);
     }
 
     /// <summary>
     /// Turns one raw engine observation into redacted model input (upstream's <c>prepareObservation</c>). The text is the screen
     /// as the model reads it, cut at <see cref="PrepareObservationOptions.MaxBytes"/>; the node index and the tree hold every
     /// node with every string field redacted (<see cref="RedactNode"/>). A screen with no tree is answered with pixels alone, and
-    /// only when they are permitted and proven masked (<see cref="PixelsForModel(PreparedObservation)"/>). Pixels the masking of which cannot be
-    /// proven are withheld from a semantic observation, and its tree still goes out.
+    /// only when they are permitted.
     /// </summary>
     public static PreparedObservation PrepareObservation(
         SessionObservation observation,
@@ -374,13 +352,13 @@ internal static partial class AgentObservation
         ArgumentNullException.ThrowIfNull(options);
         var location = observation.Location is null ? null : options.Redactor.Redact(observation.Location);
         var path = PathOf(observation, options.Redactor);
-        var pixels = ClearPixels(observation);
+        var pixels = observation.Screenshot();
         var judgedLocation = location is null
             ? null
             : JudgeLocation(location, options.AppOrigin, text => options.Redactor.Redact(text));
         if (observation.IsPixelsOnly())
         {
-            if (!options.PixelsAllowed || pixels.Pixels is null)
+            if (!options.PixelsAllowed || pixels is null)
             {
                 throw new TestException(
                     "UNSUPPORTED_CAPABILITY",
@@ -400,7 +378,7 @@ internal static partial class AgentObservation
                 Text = ObservationFeed.UnavailableTreeMarker,
                 Bytes = Encoding.UTF8.GetByteCount(ObservationFeed.UnavailableTreeMarker),
                 Viewport = observation.TraceViewport(),
-                Pixels = pixels.Pixels,
+                Pixels = pixels,
             };
         }
 
@@ -431,8 +409,7 @@ internal static partial class AgentObservation
             RootId = RootIdOf(observation),
             Truncated = cut || observation.Truncated,
             KeyboardVisible = observation.KeyboardVisible,
-            Pixels = pixels.Pixels,
-            PixelsWithheld = pixels.Withheld,
+            Pixels = pixels,
         };
     }
 

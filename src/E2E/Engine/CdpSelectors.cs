@@ -8,14 +8,14 @@ using Microsoft.Playwright;
 
 namespace E2E.Engine;
 
-/// <summary>Registers the engine's selector engines in a CDP default context (upstream's <c>web/src/cdp-selectors.ts</c>); every locator and secure-field mask needs them.</summary>
+/// <summary>Registers the engine's selector engines in a CDP default context (upstream's <c>web/src/cdp-selectors.ts</c>); every locator needs them.</summary>
 internal static class CdpSelectors
 {
     /// <summary>
     /// Playwright seeds custom selectors only in newly created contexts, not the persistent context
     /// <c>ConnectOverCDPAsync</c> returns, and its public register API rejects an already registered name before reaching that
     /// context. This sends the same <c>registerSelectorEngine</c> message <c>Selectors.RegisterAsync</c> sends to a context
-    /// (upstream <c>registerCdpSelectors</c>). A Playwright that cannot take the message fails the connection: every locator and secure-field mask
+    /// (upstream <c>registerCdpSelectors</c>). A Playwright that cannot take the message fails the connection: every locator
     /// resolves through these engines.
     /// </summary>
     public static Task RegisterCdpSelectorsAsync(
@@ -49,7 +49,7 @@ internal static class CdpSelectors
         {
             throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
-                "this Playwright version cannot register selector engines in the CDP context; locators and secure-field masks need them",
+                "this Playwright version cannot register selector engines in the CDP context; locators need them",
                 retryable: false
             );
         }
@@ -158,7 +158,7 @@ internal static class CdpSelectors
             var channel = channelField.GetValue(context)
                 ?? throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
-                    "this Playwright version cannot register selector engines in the CDP context; locators and secure-field masks need them",
+                    "this Playwright version cannot register selector engines in the CDP context; locators need them",
                     retryable: false
                 );
             var parameters = register.GetParameters();
@@ -182,7 +182,7 @@ internal static class CdpSelectors
                 return register.Invoke(channel, [settings, options]) as Task
                     ?? throw new EngineException(
                         EngineErrorCodes.UnsupportedCapability,
-                        "this Playwright version cannot register selector engines in the CDP context; locators and secure-field masks need them",
+                        "this Playwright version cannot register selector engines in the CDP context; locators need them",
                         retryable: false
                     );
             }

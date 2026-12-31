@@ -643,13 +643,11 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
             );
         }
 
-        Task<Screen> Read() => ReadScreenFor(operation, budget, Settings.InteractiveSnapshots);
-        var first = await Read().ConfigureAwait(false);
+        var screen = await ReadScreenFor(operation, budget, Settings.InteractiveSnapshots).ConfigureAwait(false);
         var pixels =
             options?.Pixels == true
-                ? await _screenshots.Pixels(first, Read, options.Comparable, operation, budget).ConfigureAwait(false)
+                ? await _screenshots.Pixels(screen, options.Comparable, operation, budget).ConfigureAwait(false)
                 : null;
-        var screen = pixels?.Screen ?? first;
         _generation = new Dictionary<string, NodeBinding>(
             screen.Index.Select(entry => new KeyValuePair<string, NodeBinding>(
                 entry.Id,
@@ -664,14 +662,9 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
             snapshot = snapshot with { KeyboardVisible = keyboard is KeyboardInfo.Visible };
         }
 
-        if (pixels?.Pixels is not null)
-        {
-            snapshot = snapshot with { Pixels = pixels.Pixels };
-        }
-
         if (pixels is not null)
         {
-            snapshot = snapshot with { MaskedRegionCount = pixels.Masked };
+            snapshot = snapshot with { Pixels = pixels };
         }
 
         return snapshot;
@@ -894,9 +887,7 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
     private async Task<Blob> Image(EngineScreenshotOptions options, EngineCall operation, InputBudget budget)
     {
         _ = options;
-        var image = await _screenshots
-            .Image(() => ReadScreenFor(operation, budget, Settings.InteractiveSnapshots), operation, budget)
-            .ConfigureAwait(false);
+        var image = await _screenshots.Image(operation, budget).ConfigureAwait(false);
         return Blob.FromBytes(image, "image/png");
     }
 

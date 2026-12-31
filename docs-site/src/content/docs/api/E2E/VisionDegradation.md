@@ -36,7 +36,7 @@ MaskingUnproven = 0
 ```
 
 
-The engine masked fewer regions than the tree has secure nodes, so the image cannot be proven redacted.
+Only on results an earlier version wrote: its engine could not prove the screenshot masked.
 
 **Value:** [VisionDegradation](./)
 

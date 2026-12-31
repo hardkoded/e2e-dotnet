@@ -20,7 +20,6 @@ public sealed class AddedRootTests
             Revision = "1",
             CapturedAt = "",
             Viewport = snapshot.Viewport,
-            Redaction = new ObservationRedaction(0, 0),
             Tree = EngineSessionFactory.StampRevision(snapshot.Root, "1"),
         };
 

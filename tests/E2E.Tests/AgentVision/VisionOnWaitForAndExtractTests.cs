@@ -122,32 +122,6 @@ public sealed class VisionOnWaitForAndExtractTests
     }
 
     [Fact]
-    public async Task Degrades_to_the_tree_when_the_engine_masked_fewer_regions_than_the_tree_has_secure_nodes()
-    {
-        var world = World().Map("/login", page => page.Textbox("Password", "", secure: true));
-        var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "it does"));
-        var engine = new MaskingNothingEngine(world);
-        var result = await RunAsync(
-            async ctx =>
-            {
-                await ctx.Screen.NavigateAsync("/login");
-                await ctx.Agent.AssertAsync("a password field is shown", new AssertOptions { Vision = VisionMode.On });
-                var denied = await Assert.ThrowsAsync<AgentException>(() =>
-                    ctx.Agent.AssertAsync("a password field is shown", new AssertOptions { Vision = VisionMode.Only })
-                );
-                Assert.Equal("POLICY_DENIED", denied.Code);
-                Assert.Contains("MASKING_UNPROVEN", denied.Message, StringComparison.Ordinal);
-            },
-            engine.Engine,
-            judge
-        );
-
-        Assert.Null(result.Error);
-        Assert.Equal(1, judge.CallCount);
-        Assert.Null(judge.Requests[0].Messages[0].Images);
-    }
-
-    [Fact]
     public async Task Refuses_a_vision_mode_that_is_not_one_of_the_three()
     {
         var result = await RunAsync(
@@ -206,45 +180,5 @@ public sealed class VisionOnWaitForAndExtractTests
     private sealed class Reading
     {
         public required string Heading { get; init; }
-    }
-
-    /// <summary>An engine whose screenshots cover no region, whatever the tree lists.</summary>
-    private sealed class MaskingNothingEngine
-    {
-        public MaskingNothingEngine(DocumentWorld world)
-        {
-            var inner = E2E.Engine.DocumentEngine.Create(world);
-            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
-            {
-                var observe = handle.Observe!;
-                return handle with
-                {
-                    Observe = async (options, call) =>
-                    {
-                        var snapshot = await observe(options, call).ConfigureAwait(false);
-                        return options?.Pixels == true
-                            ? snapshot with
-                            {
-                                Pixels = new ObservationPixels(ScreenshotEngine.Png(), "image/png", 4, 2, 1),
-                                MaskedRegionCount = 0,
-                            }
-                            : snapshot;
-                    },
-                    Artifacts = new EngineArtifacts
-                    {
-                        Screenshot = (_, _) =>
-                            Task.FromException<Blob>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "screenshots is not supported by this engine."
-                                )
-                            ),
-                    },
-                };
-            });
-        }
-
-        /// <summary>The engine, over the document engine's.</summary>
-        public Engine<object> Engine { get; }
     }
 }

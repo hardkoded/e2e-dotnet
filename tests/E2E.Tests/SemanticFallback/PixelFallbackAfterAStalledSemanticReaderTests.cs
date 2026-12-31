@@ -10,17 +10,17 @@ using Microsoft.Playwright;
 namespace E2E.Tests.SemanticFallback;
 
 /// <summary>
-/// Upstream's <c>describe('masked fallback after a stalled semantic reader')</c> (<c>packages/web/tests/integration/semantic-fallback.test.ts</c>,
+/// Upstream's <c>describe('pixel fallback after a stalled semantic reader')</c> (<c>packages/web/tests/integration/semantic-fallback.test.ts</c>,
 /// e2e-inc/e2e at <c>f185ca8</c>). Upstream stalls the page's <c>evaluateHandle</c> with a spy; the port replaces
 /// <see cref="WebEngineAdapter.ReadFrame"/>, the call the reader runs in each frame.
 /// </summary>
 [Collection(BrowserCollection.Name)]
-public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
+public sealed class PixelFallbackAfterAStalledSemanticReaderTests
 {
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task Reserves_capture_time_and_takes_fresh_masked_pixels()
+    public async Task Reserves_capture_time_and_takes_fresh_pixels()
     {
         var operation = TimeSpan.FromSeconds(2);
         var stalled = false;
@@ -65,9 +65,8 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         Assert.True(started.Elapsed < operation);
         Assert.True(fallback.TreeUnavailable);
         Assert.Empty(fallback.Roots);
-        Assert.True(fallback.Pixels!.MaskedRegionCount >= 1);
-        var image = ImageOps.DecodePng(fallback.Pixels.Png);
-        Assert.Equal([0, 0, 0, 255], PixelAt(image, 40, 30));
+        var image = ImageOps.DecodePng(fallback.Pixels!.Png);
+        Assert.Equal([255, 0, 0, 255], PixelAt(image, 100, 45));
         Assert.Equal([0, 0, 255, 255], PixelAt(image, 200, 100));
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(password, new LocatorAction.Tap(), CancellationToken.None)

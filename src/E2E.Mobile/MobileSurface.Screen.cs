@@ -2056,7 +2056,7 @@ internal sealed partial class MobileSurface
     {
         var projected = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => "keyboard", raw.Viewport);
         var viewport = await ViewportForAsync(
-                LearnScreen(projected.Viewport, raw.Viewport is not null).Screen,
+                LearnScreen(projected.Viewport, raw.Viewport is not null),
                 input,
                 cancellationToken
             )
@@ -2406,87 +2406,42 @@ internal sealed partial class MobileSurface
             cancellationToken
         );
 
-    /// <summary>
-    /// The viewport as a screenshot for comparison: the status bar in a fixed state, and every secure node on the screen
-    /// painted over. Observes first so the regions describe the screen the pixels show. Throws when a secure field
-    /// cannot be covered, because an image that may hold a credential must not leave the engine.
-    /// </summary>
-    internal Task<EngineScreenshot> MaskedScreenshotAsync(InputBudget budget, CancellationToken cancellationToken) =>
-        MaskedScreenshotAsync(normalizeStatusBar: true, budget, cancellationToken);
+    /// <summary>The viewport as a screenshot for comparison: the status bar in a fixed state. Upstream's <c>screenshot</c>.</summary>
+    internal Task<EngineScreenshot> TakeScreenshotAsync(InputBudget budget, CancellationToken cancellationToken) =>
+        TakeScreenshotAsync(normalizeStatusBar: true, budget, cancellationToken);
 
     /// <summary>
-    /// <see cref="MaskedScreenshotAsync(InputBudget, CancellationToken)"/> with the status bar left as the device shows it when
-    /// <paramref name="normalizeStatusBar"/> is false, as an evidence screenshot is kept (upstream's <c>maskedScreenshot</c>).
+    /// <see cref="TakeScreenshotAsync(InputBudget, CancellationToken)"/> with the status bar left as the device shows it when
+    /// <paramref name="normalizeStatusBar"/> is false, as an evidence screenshot is kept.
     /// </summary>
-    internal async Task<EngineScreenshot> MaskedScreenshotAsync(
+    internal async Task<EngineScreenshot> TakeScreenshotAsync(
         bool normalizeStatusBar,
         InputBudget budget,
         CancellationToken cancellationToken
     )
     {
         var projected = Project(await SnapshotOrEmptyAsync(false, budget, cancellationToken).ConfigureAwait(false));
-        var secure = SecureBounds(projected)
-            ?? throw new ConfigurationException(
-                "POLICY_DENIED",
-                "a secure field on screen has no bounds to mask, so the screenshot is withheld"
-            );
-        var (data, density) = await RawScreenshotAsync(normalizeStatusBar, budget, cancellationToken)
-            .ConfigureAwait(false);
-        if (secure.Count > 0 && DensityChanged(projected, density))
-        {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                "the display density changed between the screen capture and the screenshot, so the secure fields on it can't be placed to mask them; screenshot withheld",
-                retryable: false
-            );
-        }
-
-        var viewport = _knownViewport;
-        var redacted = RedactSecure(data, secure, MaskScale(projected, viewport))
-            ?? throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                "the screenshot could not be read to mask the secure fields on screen; screenshot withheld",
-                retryable: false
-            );
-        if (redacted.SizeMismatch)
-        {
-            var remedy = InDp()
-                ? $". If the app window sits beside a side navigation bar, {DeviceErrors.PixelsOption} masks it"
-                : "";
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"the screenshot's size doesn't match the screen, so the secure fields on it can't be placed to mask them; screenshot withheld{remedy}",
-                retryable: false
-            );
-        }
-
-        var masked = redacted.Data!;
+        var data = await ScreenshotBytesAsync(normalizeStatusBar, budget, cancellationToken).ConfigureAwait(false);
         var scale = PixelScale(projected)
             ?? (
-                viewport is { Width: > 0 } known && DeviceSupport.ReadPngSize(masked) is { } size
+                _knownViewport is { Width: > 0 } known && DeviceSupport.ReadPngSize(data) is { } size
                     ? size.Width / known.Width
                     : 1
             );
-        return new EngineScreenshot(masked, scale, redacted.Masked);
+        return new EngineScreenshot(data, scale);
     }
 
     /// <summary>
-    /// Raw device pixels, and the display density agent-device labelled them with under dp. Upstream's <c>rawScreenshot</c>. A screenshot
-    /// agent-device labels <c>px</c> under dp read no display density, which no retry changes.
+    /// Raw device pixels. Upstream's <c>screenshotBytes</c>. A screenshot agent-device labels <c>px</c> under dp read no display density, which
+    /// no retry changes.
     /// </summary>
-    private Task<(byte[] Data, double? Density)> RawScreenshotAsync(
+    private Task<byte[]> ScreenshotBytesAsync(
         bool normalizeStatusBar,
         InputBudget budget,
         CancellationToken cancellationToken
     ) =>
         CaptureScreenshotAsync(
-            async (shot, file) =>
-            {
-                return (
-                    await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
-                    shot.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null
-                );
-            },
+            (shot, file) => File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken),
             normalizeStatusBar,
             budget,
             cancellationToken
@@ -2501,13 +2456,11 @@ internal sealed partial class MobileSurface
         Options.Coordinates == MobileCoordinates.Px ? 1 : projected.Density;
 
     /// <summary>
-    /// The viewport's pixels for an observation (upstream's <c>capturePixels</c>). Best effort: a screenshot that cannot be taken, or whose
-    /// secure fields cannot be proven covered, costs the observation its image, not the step, unless the operation's budget ran out or an
-    /// Android screenshot under dp has no display density, which no retry changes. A screen with a secure field that has no bounds to mask
-    /// takes none and reports no regions masked, so the harness knows the pixels were withheld, and so does one whose image is not the size of
-    /// the screen its labelled bounds describe or whose display density changed since the capture.
+    /// The viewport's pixels for an observation (upstream's <c>capturePixels</c>). Best effort: a screenshot that cannot be taken costs the
+    /// observation its image, not the step, unless the operation's budget ran out or an Android screenshot under dp has no display density,
+    /// which no retry changes.
     /// </summary>
-    private async Task<(EngineScreenshot? Pixels, int? MaskedRegionCount)> CapturePixelsAsync(
+    private async Task<EngineScreenshot?> CapturePixelsAsync(
         ProjectedSnapshot projected,
         ViewportSize viewport,
         bool comparable,
@@ -2515,17 +2468,10 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        if (SecureBounds(projected) is not { } secure)
-        {
-            // A secure field with no bounds cannot be masked: no image, and no region counts as masked (upstream's `{ masked: 0 }`).
-            return (null, 0);
-        }
-
         byte[] data;
-        double? density;
         try
         {
-            (data, density) = await RawScreenshotAsync(comparable, budget, cancellationToken).ConfigureAwait(false);
+            data = await ScreenshotBytesAsync(comparable, budget, cancellationToken).ConfigureAwait(false);
         }
         catch (EngineException cause)
             when (cause.Code == EngineErrorCodes.OperationTimeout || DeviceErrors.IsDensityUnknown(cause))
@@ -2534,118 +2480,18 @@ internal sealed partial class MobileSurface
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            return (null, null);
+            return null;
         }
 
-        if (secure.Count > 0 && DensityChanged(projected, density))
-        {
-            return (null, 0);
-        }
-
-        if (RedactSecure(data, secure, MaskScale(projected, viewport)) is not { } redacted)
-        {
-            return (null, null);
-        }
-
-        if (redacted.SizeMismatch)
-        {
-            return (null, 0);
-        }
-
-        if (DeviceSupport.ReadPngSize(redacted.Data!) is not { } size)
-        {
-            return (null, null);
-        }
-
-        return (
-            new EngineScreenshot(
-                redacted.Data!,
-                PixelScale(projected) ?? (viewport.Width > 0 ? size.Width / viewport.Width : 1),
-                redacted.Masked
-            ),
-            null
-        );
-    }
-
-    /// <summary>
-    /// How <see cref="RedactSecure"/> places secure bounds on a screenshot: as they are on Android under <see cref="MobileCoordinates.Px"/>, at
-    /// the capture's density under dp, and by the image's width over <paramref name="viewport"/>'s otherwise, where an image turned 90 degrees
-    /// from <paramref name="viewport"/> is masked at both turns. Under
-    /// <see cref="MobileCoordinates.Px"/> the image is checked against the capture's screen, reported or read off its nodes. Under dp it is
-    /// checked against the screen only when agent-device reported it, and withheld otherwise (see <see cref="LearnScreen"/>). Upstream's <c>maskScale</c>.
-    /// </summary>
-    private PointScale MaskScale(ProjectedSnapshot projected, ViewportSize? viewport)
-    {
-        if (Options.Coordinates == MobileCoordinates.Px)
-        {
-            return new PointScale.Physical(projected.Screen);
-        }
-
-        var screen = projected.ScreenReported ? projected.Screen : null;
-        return projected.Density is { } density
-            ? new PointScale.ByDensity(density, screen)
-            : new PointScale.ByWidth(viewport?.Width, viewport?.Height);
-    }
-
-    /// <summary>
-    /// Whether a dp screenshot is labelled with a display density other than the capture's: the density changed between the two, so the
-    /// capture's bounds no longer place its secure fields on the image. Upstream's <c>densityChanged</c>.
-    /// </summary>
-    private static bool DensityChanged(ProjectedSnapshot projected, double? density) =>
-        density is not null && density != projected.Density;
-
-    /// <summary>
-    /// The bounds of every secure node on the screen, in logical points, or null when one has none: no screenshot of that screen can be
-    /// masked (upstream's <c>secureBounds</c>).
-    /// </summary>
-    private static List<BoundingBox>? SecureBounds(ProjectedSnapshot projected)
-    {
-        var bounds = new List<BoundingBox>();
-        foreach (var entry in projected.Index)
-        {
-            if (entry.Node.States?.Secure is not true)
-            {
-                continue;
-            }
-
-            if (entry.Node.Rect is not { } rect)
-            {
-                return null;
-            }
-
-            bounds.Add(rect);
-        }
-
-        return bounds;
-    }
-
-    /// <summary>What <see cref="RedactSecure"/> made of an image: the masked bytes, or a size mismatch with the screen <see cref="PointScale"/> names.</summary>
-    private readonly record struct Redaction(byte[]? Data, int Masked, bool SizeMismatch);
-
-    /// <summary>
-    /// Paints the secure bounds black on a screenshot of the same screen, placed by <paramref name="scale"/>. Returns the masked bytes and how many
-    /// regions it painted, or null when the image cannot be read or edited: the caller then withholds the image rather than ship one it could not
-    /// prove redacted. An image that is not the screen <paramref name="scale"/> names is a size mismatch (see <see cref="ScreenshotMasking.MaskPng"/>).
-    /// Upstream's <c>redactSecure</c>.
-    /// </summary>
-    private static Redaction? RedactSecure(byte[] data, IReadOnlyList<BoundingBox> secure, PointScale scale)
-    {
-        if (secure.Count == 0)
-        {
-            return new Redaction(data, 0, false);
-        }
-
-        var rects = secure.Select(rect => new Rect(rect.X, rect.Y, rect.Width, rect.Height)).ToList();
-        try
-        {
-            return ScreenshotMasking.MaskPng(data, rects, scale) is { } masked
-                ? new Redaction(masked, rects.Count, false)
-                : new Redaction(null, 0, true);
-        }
-        catch (Exception cause) when (cause is InvalidDataException or InvalidOperationException)
+        if (DeviceSupport.ReadPngSize(data) is not { } size)
         {
             return null;
         }
+
+        return new EngineScreenshot(
+            data,
+            PixelScale(projected) ?? (viewport.Width > 0 ? size.Width / viewport.Width : 1)
+        );
     }
 
     internal static string Invariant(double value) => value.ToString("R", CultureInfo.InvariantCulture);

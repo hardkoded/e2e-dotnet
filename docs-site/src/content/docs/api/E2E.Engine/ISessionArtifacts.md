@@ -69,7 +69,7 @@ Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineSc
 ```
 
 
-Captures a redacted screenshot and returns an artifact-relative path; `options` fails with `UNSUPPORTED_CAPABILITY`
+Captures a screenshot and returns an artifact-relative path; `options` fails with `UNSUPPORTED_CAPABILITY`
 on an engine that cannot capture it.
 
 **Parameters**

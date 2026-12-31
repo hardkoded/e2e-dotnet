@@ -241,7 +241,7 @@ public sealed class SettleObservationTests
                         Children: []
                     ),
                 ],
-                Pixels = new EngineScreenshot([data], 1, 0),
+                Pixels = new EngineScreenshot([data], 1),
             };
         var before = Canvas(1);
         var after = Canvas(2).ToSession();

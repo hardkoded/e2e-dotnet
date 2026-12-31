@@ -71,7 +71,7 @@ public IReadOnlyList<ScreenshotClip>? MaskRegions { get; init; }
 
 Rectangles painted over before comparing, for content no locator reaches, such as a part of a canvas. Measured as `Clip` is:
 in CSS pixels from the viewport's top-left corner, or the page's with `FullPage`, never from the clip's or the locator's box.
-Painted beside [Mask](#E2E_ScreenshotOptions_Mask)'s boxes, after the engine masks secure fields; the part outside the screenshot is left out.
+Painted beside [Mask](#E2E_ScreenshotOptions_Mask)'s boxes; the part outside the screenshot is left out.
 
 **Value:** [IReadOnlyList&lt;ScreenshotClip&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

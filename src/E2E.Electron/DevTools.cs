@@ -865,22 +865,6 @@ internal class DevTools
         }
     }
 
-    /// <summary>One DOM snapshot of the window's main document, the only place one is captured; null while it has none. Upstream's <c>snapshot</c>.</summary>
-    public async Task<DomSnapshot?> SnapshotAsync(PageTarget page)
-    {
-        var captured = await page
-            .Session.SendAsync("DOMSnapshot.captureSnapshot", new { computedStyles = Array.Empty<string>() })
-            .ConfigureAwait(false);
-        var documents = captured.GetProperty("documents");
-        if (documents.GetArrayLength() == 0)
-        {
-            return null;
-        }
-
-        var strings = captured.GetProperty("strings").Deserialize<List<string>>() ?? [];
-        return new DomSnapshot(documents[0].Deserialize<SnapshotDocument>()!, strings);
-    }
-
     /// <summary>Upstream's <c>.catch(() =&gt; undefined)</c>: a command whose answer nothing waits for, and whose failure changes nothing.</summary>
     private static void Ignore(Task<JsonElement> command) =>
         _ = command.ContinueWith(

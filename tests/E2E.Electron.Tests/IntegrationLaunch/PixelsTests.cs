@@ -30,14 +30,10 @@ public sealed class PixelsTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _apps.DisposeAsync();
 
-    /// <summary>Runs <paramref name="reaction"/> in the page the moment the masks are placed. Upstream's <c>onMasks</c>.</summary>
-    private static string OnMasks(string reaction) =>
-        $"<script>new MutationObserver((records) => {{ for (const record of records) for (const node of record.addedNodes) if (node.popover) {{ {reaction} }} }}).observe(document.documentElement, {{ childList: true }});</script>";
-
     /// <summary>
     /// An app whose one window shows <paramref name="page"/>, at <paramref name="scale"/> device pixels per CSS pixel. The page is a file beside
     /// the main script, so none of its text becomes part of the script's code. It has no menu bar: on Linux one arrives after the page loads and
-    /// resizes the window, which can blank part of a whole-page capture or move an element from under its mask. Upstream's <c>pageApp</c>.
+    /// resizes the window, which can blank part of a whole-page capture. Upstream's <c>pageApp</c>.
     /// </summary>
     private LaunchApp.Launched PageApp(string page, int width, int height, int scale)
     {
@@ -57,7 +53,6 @@ public sealed class PixelsTests : IAsyncLifetime
     {
         var devtools = new DevTools();
         var result = await ElectronCapture.WithPixelsAsync(
-            devtools,
             await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             snapshot ?? Reading.WindowSnapshot,
             fullPage
@@ -66,115 +61,6 @@ public sealed class PixelsTests : IAsyncLifetime
     }
 
     private static Reading.Image Inspect(byte[] png) => new(png);
-
-    /// <summary>An observation with pixels of a window showing <paramref name="page"/>, and how many of its pixels are red. Upstream's <c>observed</c>.</summary>
-    private async Task<(bool Pixels, int Red, int? Masked)> ObservedAsync(string page)
-    {
-        var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 300, height: 200 }}).loadURL({Reading.DataUrl(page)}));"
-        );
-        await launched.LaunchAsync();
-        var window = launched.Windows.Require();
-        var devtools = new DevTools();
-        var result = await ElectronCapture.WithPixelsAsync(
-            devtools,
-            await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
-            Reading.WindowSnapshot
-        );
-        if (result.Pixels is null)
-        {
-            return (false, 0, result.MaskedRegionCount);
-        }
-
-        return (true, new Reading.Image(result.Pixels.Data).Red, result.MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Withholds_the_pixels_when_the_page_takes_the_masks_away()
-    {
-        var page =
-            "<body style=\"margin:0\"><iframe style=\"border:0;width:300px;height:200px\" srcdoc=\"<body style=margin:0;background:red>\"></iframe><script>new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) if (node.popover) node.remove(); }).observe(document.documentElement, { childList: true });</script></body>";
-        var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 300, height: 200 }}).loadURL({Reading.DataUrl(page)}));"
-        );
-        await launched.LaunchAsync();
-        var window = launched.Windows.Require();
-        var devtools = new DevTools();
-        var result = await ElectronCapture.WithPixelsAsync(
-            devtools,
-            await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
-            Reading.WindowSnapshot
-        );
-        Assert.Null(result.Pixels);
-        Assert.Equal(1, result.MaskedRegionCount);
-    }
-
-    [Fact]
-    public async Task Masks_a_nested_document_in_a_page_its_root_zooms()
-    {
-        var page =
-            "<html style=\"zoom:2\"><body style=\"margin:0\"><div style=\"height:20px\"></div><iframe style=\"border:0;margin-left:30px;width:100px;height:50px\" srcdoc=\"<body style=margin:0;background:red>\"></iframe></body></html>";
-        var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 400, height: 300 }}).loadURL({Reading.DataUrl(page)}));"
-        );
-        await launched.LaunchAsync();
-        var pixels = await PixelsAsync(launched.Windows.Require());
-        Assert.Equal(0, new Reading.Image(pixels!.Data).Red);
-    }
-
-    [Fact]
-    public async Task Paints_its_masks_over_the_apps_own_important_styles()
-    {
-        foreach (
-            var rule in new[]
-            {
-                "[popover]{opacity:0 !important}",
-                "div{opacity:0 !important}",
-                "div{background:transparent !important}",
-                "div{visibility:hidden !important}",
-            }
-        )
-        {
-            Assert.True(
-                (true, 0, (int?)1)
-                    == await ObservedAsync($"<style>{rule}</style><body style=\"margin:0\">{RedFrame}</body>"),
-                rule
-            );
-        }
-    }
-
-    [Fact]
-    public async Task Refuses_a_screenshot_when_a_password_field_appears_or_a_masked_element_moves_after_the_masks_are_placed()
-    {
-        async Task<string> Refusal(string reaction)
-        {
-            var page = $"<body style=\"margin:0\">{RedFrame}{OnMasks(reaction)}</body>";
-            var launched = _apps.AppWith(
-                $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 300, height: 200 }}).loadURL({Reading.DataUrl(page)}));"
-            );
-            await launched.LaunchAsync();
-            try
-            {
-                await ElectronCapture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require());
-                return "taken";
-            }
-            catch (Exception error)
-            {
-                return error.ToString();
-            }
-        }
-
-        Assert.Matches(
-            "appeared while the screenshot was taken",
-            await Refusal(
-                "const field = document.createElement('input'); field.type = 'password'; document.body.append(field);"
-            )
-        );
-        Assert.Matches(
-            "moved while the screenshot was taken",
-            await Refusal("document.querySelector('iframe').style.marginLeft = '60px';")
-        );
-    }
 
     [Fact]
     public async Task Gives_no_screenshot_when_the_window_loaded_another_document_while_it_was_captured()
@@ -185,7 +71,7 @@ public sealed class PixelsTests : IAsyncLifetime
         );
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
-        var capture = ElectronCapture.ScreenshotBytesAsync(new DevTools(), window);
+        var capture = ElectronCapture.ScreenshotBytesAsync(window);
         window.Page.DocumentChanged();
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() => capture);
         Assert.Equal("POLICY_DENIED", refused.Code);
@@ -193,21 +79,22 @@ public sealed class PixelsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Gives_each_of_two_captures_taken_at_once_its_own_masks()
+    public async Task Draws_both_in_each_of_several_screenshots_taken_at_once()
     {
+        var page = $"<body style=\"margin:0\">{Password}{RedFrame}</body>";
         var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 300, height: 200 }}).loadURL('data:text/html,<body style=\"margin:0\"><iframe style=\"border:0;width:300px;height:200px\" srcdoc=\"<body style=margin:0;background:red>\"></iframe></body>'));"
+            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 300, height: 200 }}).loadURL({Reading.DataUrl(page)}));"
         );
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
-        var devtools = new DevTools();
-        var raw = await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window));
-        var captures = await Task.WhenAll(
-            Enumerable.Range(1, 3).Select(_ => ElectronCapture.WithPixelsAsync(devtools, raw, Reading.WindowSnapshot))
+        var shots = await Task.WhenAll(
+            Enumerable.Range(1, 3).Select(_ => ElectronCapture.ScreenshotBytesAsync(window))
         );
-        foreach (var capture in captures)
+        foreach (var shot in shots)
         {
-            Assert.Equal([0, 0, 0], new Reading.Image(capture.Pixels!.Data).At(0, 0));
+            var image = Inspect(shot);
+            Assert.Equal([255, 0, 0], image.At(150, 20));
+            Assert.Equal([255, 0, 0], image.At(100, 90));
         }
     }
 
@@ -291,41 +178,18 @@ public sealed class PixelsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Masks_a_password_field_and_a_nested_document_below_the_viewport_in_a_whole_page_screenshot()
+    public async Task Draws_password_fields_above_and_below_a_scrolled_window_in_a_whole_page_screenshot()
     {
         var page =
-            $"<body style=\"margin:0;background:white\"><div style=\"height:900px\"></div>{Password}<div style=\"height:200px\"></div>{RedFrame}<div style=\"height:200px\"></div></body>";
-        // One image pixel per CSS pixel, so the field's place in the page is its place in the file.
-        var launched = PageApp(page, 300, 200, 1);
-        await launched.LaunchAsync();
-        var png = await ElectronCapture.ScreenshotBytesAsync(
-            new DevTools(),
-            launched.Windows.Require(),
-            new EngineScreenshotOptions(true)
-        );
-        var image = Inspect(png);
-        Assert.True(image.Height > 1300);
-        Assert.Equal(0, image.Red);
-        Assert.Equal([0, 0, 0], image.At(100, 920));
-    }
-
-    // The masks are fixed boxes measured at the current scroll: this holds only while the capture paints them where they show.
-    [Fact]
-    public async Task Masks_fields_above_below_and_fixed_to_the_bottom_of_a_scrolled_window_in_a_whole_page_screenshot()
-    {
-        var fixedField =
-            "<input type=\"password\" value=\"pinned\" style=\"position:fixed;bottom:0;left:0;border:0;width:200px;height:30px;background:red\">";
-        var page =
-            $"<body style=\"margin:0;background:white\"><div style=\"height:100px\"></div>{Password}<div style=\"height:900px\"></div>{Password}<div style=\"height:300px\"></div>{fixedField}</body>";
+            $"<body style=\"margin:0;background:white\"><div style=\"height:100px\"></div>{Password}<div style=\"height:900px\"></div>{Password}<div style=\"height:300px\"></div></body>";
         var launched = PageApp(page, 300, 200, 1);
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         await window.Page.EvaluateAsync<object>("() => scrollTo(0, 500)");
-        var png = await ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, new EngineScreenshotOptions(true));
+        var png = await ElectronCapture.ScreenshotBytesAsync(window, new EngineScreenshotOptions(true));
         var image = Inspect(png);
-        Assert.Equal(0, image.Red);
-        Assert.Equal([0, 0, 0], image.At(100, 120));
-        Assert.Equal([0, 0, 0], image.At(100, 1060));
+        Assert.Equal([255, 0, 0], image.At(150, 120));
+        Assert.Equal([255, 0, 0], image.At(150, 1060));
         Assert.Equal(500, await window.Page.EvaluateAsync<double>("() => scrollY"));
     }
 
@@ -342,20 +206,18 @@ public sealed class PixelsTests : IAsyncLifetime
         );
         var window = launched.Windows.Require();
         await Reading.PollAsync(() => window.Page.EvaluateAsync<double>("() => devicePixelRatio"), 1.5);
-        var whole = Inspect(
-            await ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, new EngineScreenshotOptions(true))
-        );
+        var whole = Inspect(await ElectronCapture.ScreenshotBytesAsync(window, new EngineScreenshotOptions(true)));
         // 200 CSS pixels wide and 1580 tall, at 1.5 image pixels each.
-        Assert.Equal((300, 2370, 0), (whole.Width, whole.Height, whole.Red));
+        Assert.Equal((300, 2370), (whole.Width, whole.Height));
+        Assert.Equal([255, 0, 0], whole.At(200, 1380));
         var clipped = Inspect(
             await ElectronCapture.ScreenshotBytesAsync(
-                new DevTools(),
                 window,
-                new EngineScreenshotOptions(true, new BoundingBox(0, 900, 100, 40))
+                new EngineScreenshotOptions(true, new BoundingBox(100, 900, 100, 40))
             )
         );
         Assert.Equal((150, 60), (clipped.Width, clipped.Height));
-        Assert.Equal([0, 0, 0], clipped.At(10, 10));
+        Assert.Equal([255, 0, 0], clipped.At(75, 30));
         var pixels = await PixelsAsync(window, fullPage: true);
         Assert.Equal((200, 1580, 1.0), (pixels!.Width, pixels.Height, pixels.Scale));
     }
@@ -368,13 +230,12 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, new EngineScreenshotOptions(true))
+            ElectronCapture.ScreenshotBytesAsync(window, new EngineScreenshotOptions(true))
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("past the 16384 pixels", refused.Message);
         var clipped = Inspect(
             await ElectronCapture.ScreenshotBytesAsync(
-                new DevTools(),
                 window,
                 new EngineScreenshotOptions(true, new BoundingBox(0, 18000, 100, 100))
             )
@@ -391,7 +252,6 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var png = await ElectronCapture.ScreenshotBytesAsync(
-            new DevTools(),
             window,
             new EngineScreenshotOptions(true, new BoundingBox(10, 1500, 50, 40))
         );
@@ -400,7 +260,6 @@ public sealed class PixelsTests : IAsyncLifetime
         Assert.Equal([0, 128, 0], image.At(0, 0));
         var outside = await Assert.ThrowsAnyAsync<E2EException>(() =>
             ElectronCapture.ScreenshotBytesAsync(
-                new DevTools(),
                 window,
                 new EngineScreenshotOptions(true, new BoundingBox(0, 5000, 10, 10))
             )

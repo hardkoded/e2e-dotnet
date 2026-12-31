@@ -11,17 +11,17 @@ using Microsoft.Playwright;
 namespace E2E.Tests.ScreenshotNavigation;
 
 /// <summary>
-/// An artifact screenshot taken while the page navigates captures the document showing, masked, instead of failing because the
-/// document its masks were resolved in went away (upstream <c>screenshot-navigation.test.ts</c>). Upstream spies on
+/// An artifact screenshot taken while the page navigates captures the document showing instead of failing because the
+/// document it was taken of went away (upstream <c>screenshot-navigation.test.ts</c>). Upstream spies on
 /// <c>page.screenshot</c>; the port hands the engine's <c>CapturePage</c> seam the same stand-in.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class SurfaceScreenshotWhileNavigatingTests
 {
-    /// <summary>The race Playwright reports when the document a capture's masks were resolved in is replaced.</summary>
+    /// <summary>The race Playwright reports when the document a capture is taken of is replaced.</summary>
     private const string Race = "page.screenshot: Execution context was destroyed, most likely because of a navigation";
 
-    /// <summary><c>/hop?n=&lt;n&gt;</c> holds a white password field on a white page and moves on to the next hop a moment after it loads, up to 40.</summary>
+    /// <summary><c>/hop?n=&lt;n&gt;</c> holds a red password field on a white page and moves on to the next hop a moment after it loads, up to 40.</summary>
     private static Task<TinySite> StartHoppingSiteAsync() =>
         TinySite.StartAsync(context =>
         {
@@ -33,7 +33,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
                 context,
                 $$"""
                 <!doctype html><title>Hop {{hop}}</title>
-                <style>body { margin: 0; background: #fff; } input { position: absolute; left: 20px; top: 20px; width: 120px; height: 40px; border: 0; background: #fff; color: #fff; }</style>
+                <style>body { margin: 0; background: #fff; } input { position: absolute; left: 20px; top: 20px; width: 120px; height: 40px; border: 0; background: #f00; color: #f00; }</style>
                 <input type="password" value="hunter22">
                 <script>if ({{hop}} < 40) setTimeout(() => { location.href = '/hop?n={{hop + 1}}'; }, 1);</script>
                 """
@@ -41,13 +41,13 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
         });
 
     [Fact]
-    public Task Captures_each_screenshot_masked_while_the_page_hops_between_documents() =>
+    public Task Captures_each_screenshot_while_the_page_hops_between_documents() =>
         WithSessionAsync(null, TimeSpan.FromSeconds(10), async (session, page, site) =>
         {
             await page.GotoAsync(site.Url + "hop?n=0");
             for (var shot = 0; shot < 10; shot++)
             {
-                await ExpectMaskedShotAsync(session, "hop-" + shot);
+                await ExpectShotAsync(session, "hop-" + shot);
             }
         });
 
@@ -76,14 +76,14 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             async (session, page, site) =>
             {
                 await page.GotoAsync(site.Url + "hop?n=40");
-                await ExpectMaskedShotAsync(session, "late-event");
+                await ExpectShotAsync(session, "late-event");
             }
         );
         Assert.Equal(2, captures);
     }
 
     [Fact]
-    public async Task Takes_the_capture_again_masked_of_the_document_that_replaced_the_one_its_masks_were_resolved_in()
+    public async Task Takes_the_capture_again_of_the_document_that_replaced_the_one_it_was_taken_of()
     {
         var captures = 0;
         await WithSessionAsync(
@@ -101,7 +101,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             async (session, page, site) =>
             {
                 await page.GotoAsync(site.Url + "hop?n=40");
-                await ExpectMaskedShotAsync(session, "replaced");
+                await ExpectShotAsync(session, "replaced");
             }
         );
         Assert.Equal(2, captures);
@@ -174,11 +174,11 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
         Assert.Equal(1, captures);
     }
 
-    /// <summary>Takes a screenshot and asserts the password field is covered by the opaque mask, not left white.</summary>
-    private static async Task ExpectMaskedShotAsync(E2ESession session, string label)
+    /// <summary>Takes a screenshot and asserts the password field is drawn as the page draws it.</summary>
+    private static async Task ExpectShotAsync(E2ESession session, string label)
     {
         var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await session.Screen.ScreenshotAsync(label)));
-        Assert.Equal([0, 0, 0, 255], PixelAt(image, 80, 40));
+        Assert.Equal([255, 0, 0, 255], PixelAt(image, 80, 40));
         Assert.Equal([255, 255, 255, 255], PixelAt(image, 200, 150));
     }
 

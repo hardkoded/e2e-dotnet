@@ -19,7 +19,7 @@ public sealed class ObservationShapeTests
                 {
                     Route = "/",
                     Roots = [new SemanticNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
-                    Pixels = new EngineScreenshot(data, 1, 0),
+                    Pixels = new EngineScreenshot(data, 1),
                 }
             ).ToSession()
         );

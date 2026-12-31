@@ -916,8 +916,8 @@ public interface IEngineSession : IAsyncDisposable
         ClearStateAsync(cancellationToken);
 
     /// <summary>
-    /// Captures the viewport as a PNG for <c>toHaveScreenshot</c>, with animations stopped, the text caret hidden,
-    /// and every secure field covered before the image leaves the engine. Engines that declare
+    /// Captures the viewport as a PNG for <c>toHaveScreenshot</c>, with animations stopped and the text caret hidden.
+    /// Engines that declare
     /// <see cref="EngineCapabilities.Screenshot"/> implement it.
     /// </summary>
     Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
@@ -949,8 +949,8 @@ public interface IEngineSession : IAsyncDisposable
     ) => ScreenshotAsync(context with { Timeout = timeout }, cancellationToken);
 
     /// <summary>
-    /// Captures a redacted screenshot into the attempt's artifact directory and returns its artifact-relative path, <c>screenshots/NNN-label.png</c>.
-    /// Every secure field is covered before the file is written. Upstream's <c>session.artifacts.screenshot</c>; an engine that keeps none
+    /// Captures a screenshot into the attempt's artifact directory and returns its artifact-relative path, <c>screenshots/NNN-label.png</c>.
+    /// Upstream's <c>session.artifacts.screenshot</c>; an engine that keeps none
     /// fails with <c>UNSUPPORTED_CAPABILITY</c>, as upstream's guard does.
     /// </summary>
     Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
@@ -1001,7 +1001,7 @@ public interface IEngineSession : IAsyncDisposable
         );
 
     /// <summary>
-    /// The redacted screenshot as a PNG <see cref="Blob"/>, for the session to number, name, and write: upstream's <c>artifacts.screenshot(options, call)</c>.
+    /// The screenshot as a PNG <see cref="Blob"/>, for the session to number, name, and write: upstream's <c>artifacts.screenshot(options, call)</c>.
     /// .NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
     /// they write instead.
     /// </summary>
@@ -1093,19 +1093,18 @@ public interface IEngineSession : IAsyncDisposable
 }
 
 /// <summary>A captured viewport: PNG bytes, and how many image pixels one viewport (CSS) pixel takes.</summary>
-/// <param name="Png">The image, with every secure field covered.</param>
+/// <param name="Png">The image.</param>
 /// <param name="Scale">Image pixels per viewport (CSS) pixel.</param>
-/// <param name="MaskedRegionCount">How many regions the engine covered, so a caller can prove the image is at least as redacted as the tree. Null when the engine cannot say.</param>
 /// <param name="Scroll">
 /// How far the page is scrolled, in CSS pixels, on a capture of the whole page (<see cref="ObserveOptions.FullPage"/>): where the viewport's
 /// top-left corner, and so every node rect, sits in the image. Null means the image starts at the viewport's corner.
 /// </param>
-public sealed record EngineScreenshot(byte[] Png, double Scale, int? MaskedRegionCount = null, Point? Scroll = null);
+public sealed record EngineScreenshot(byte[] Png, double Scale, Point? Scroll = null);
 
 /// <summary>
 /// What <c>ScreenshotArtifactAsync</c> captures when it is not the viewport. Upstream's <c>EngineScreenshotOptions</c>.
 /// </summary>
-/// <param name="FullPage">The whole scrollable page, every secure field on it masked. An engine that cannot capture it throws <c>UNSUPPORTED_CAPABILITY</c>.</param>
+/// <param name="FullPage">The whole scrollable page. An engine that cannot capture it throws <c>UNSUPPORTED_CAPABILITY</c>.</param>
 /// <param name="Clip">
 /// The part of the page to keep, in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked.
 /// Keep the part of it on the page; throw <c>INVALID_ARGUMENT</c> when none of it is. Null keeps the whole page.
