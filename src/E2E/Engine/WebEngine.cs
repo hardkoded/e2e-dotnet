@@ -4145,7 +4145,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
                         )
                     {
-                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
+                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1, sent: budget.Sent);
                     }
 
                     if (Crashed(shown))
@@ -4173,7 +4173,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // A lookup the deadline abandoned still pins its list when it settles.
                 WebSupport.DisposePinWhenSettled(lookup);
-                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
+                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1, sent: budget.Sent);
             }
         }
 
@@ -4210,7 +4210,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         )
                     {
                         WebSupport.DisposeWhenSettled(resolving);
-                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
+                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1, sent: budget.Sent);
                     }
                     catch
                     {
@@ -4227,7 +4227,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 WebSupport.DisposePinWhenSettled(lookup);
 
                 // As upstream, the deadline cutting off any part of an action is the action's cut-off.
-                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
+                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1, sent: budget.Sent);
             }
             catch
             {
@@ -8681,7 +8681,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
                     {
                         // As upstream's viewport swipe, a scroll the deadline cut off may have moved the page.
-                        throw WebErrors.ClassifyAction(ex, swipe);
+                        throw WebErrors.ClassifyAction(ex, swipe, sent: budget.Sent);
                     }
                 }));
 
@@ -8725,7 +8725,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
                         )
                     {
-                        throw WebErrors.ClassifyAction(ex, new LocatorAction.ScrollTo(edge));
+                        throw WebErrors.ClassifyAction(ex, new LocatorAction.ScrollTo(edge), sent: budget.Sent);
                     }
                 }));
 
@@ -14537,6 +14537,9 @@ internal sealed class OperationBudget
         _unsent = false;
     }
 
+    /// <summary>Whether input has gone out (upstream's <c>CallBudget.sent</c>).</summary>
+    public bool Sent => !_unsent;
+
     /// <summary>Why the running wait is not done yet, or null while it cannot say; null once the wait ends.</summary>
     public Func<EngineException?>? Waiting
     {
@@ -14979,7 +14982,12 @@ internal static partial class WebErrors
         PostDispatchPattern().IsMatch(framed ? log : InterceptedAttemptPattern().Replace(log, ""));
 
     /// <summary>Classifies a failed locator action. A timeout after the input was dispatched may have committed.</summary>
-    public static E2EException ClassifyAction(Exception rawCause, LocatorAction action, bool framed = false)
+    public static E2EException ClassifyAction(
+        Exception rawCause,
+        LocatorAction action,
+        bool framed = false,
+        bool sent = false
+    )
     {
         // `scrollTo` reports its own budget with the reason it ran out, which core quotes; a scroll toward an edge is safe to repeat, so it is
         // not input to guard.
@@ -15003,7 +15011,8 @@ internal static partial class WebErrors
             return (EngineException)rawCause;
         }
 
-        if (InputCutOff(rawCause, kind) is { } cut)
+        // Only once the input has gone out can a deadline before its answer mean the input may have been dispatched.
+        if (sent && InputCutOff(rawCause, kind) is { } cut)
         {
             return cut;
         }

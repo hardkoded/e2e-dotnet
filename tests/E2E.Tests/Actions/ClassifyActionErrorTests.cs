@@ -276,11 +276,22 @@ public sealed class ClassifyActionErrorTests
     }
 
     [Fact]
-    public void Treats_an_action_the_operation_deadline_cut_off_as_uncertain_Playwright_never_said_whether_the_input_landed()
+    public void Keeps_an_action_the_operation_deadline_cut_off_before_any_input_as_the_engine_reported_it()
     {
         var cut = new EngineException(EngineErrorCodes.OperationTimeout, "tap timed out", retryable: false);
 
         var error = Assert.IsType<EngineException>(WebErrors.ClassifyAction(cut, Tap));
+
+        Assert.Equal(EngineErrorCodes.OperationTimeout, error.Code);
+        Assert.Same(cut, error);
+    }
+
+    [Fact]
+    public void Cuts_an_action_the_operation_deadline_cut_off_after_input_to_uncertain_may_have_committed()
+    {
+        var cut = new EngineException(EngineErrorCodes.OperationTimeout, "tap timed out", retryable: false);
+
+        var error = Assert.IsType<EngineException>(WebErrors.ClassifyAction(cut, Tap, sent: true));
 
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", error.Code);
         Assert.False(error.Retryable);
