@@ -4,7 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.Support;
 
@@ -20,11 +20,11 @@ internal sealed class FakePage
     public FakePage(string address = "file:///app/index.html", Func<string?>? title = null)
     {
         _title = title ?? (() => "");
-        Connection = new Cdp.Connection(new ScriptedTransport(Answer));
+        Connection = new E2E.Engine.Cdp.Connection(new ScriptedTransport(Answer));
         Page = new PageTarget("target", Connection.Root, address);
     }
 
-    public Cdp.Connection Connection { get; }
+    public E2E.Engine.Cdp.Connection Connection { get; }
 
     public PageTarget Page { get; }
 

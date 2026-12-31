@@ -6,7 +6,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron;
 

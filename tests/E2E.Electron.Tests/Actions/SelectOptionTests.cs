@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using E2E.Electron.InPage;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
+using E2E.Engine.InPage;
 using ElectronActions = E2E.Electron.Actions;
 using WindowRegistry = E2E.Electron.Windows;
 

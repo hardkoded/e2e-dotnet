@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using E2E.Electron.InPage;
 using E2E.Engine;
+using E2E.Engine.InPage;
 using E2E.Internal;
 
 namespace E2E.Electron;
@@ -38,22 +38,22 @@ internal static class Actionability
     /// that the window drew too few frames to show the node holding still. Either way the wait gives up with its own reason before the
     /// operation's timeout ends the step. Upstream's <c>checkStable</c>.
     /// </summary>
-    public static async Task<InPage.Readiness> CheckStableAsync(WaitTarget target, string? last)
+    public static async Task<E2E.Engine.InPage.Readiness> CheckStableAsync(WaitTarget target, string? last)
     {
         ArgumentNullException.ThrowIfNull(target);
         var cut = new Exception("the stability read outlasted the wait");
         try
         {
-            async Task<InPage.Readiness> ReadAsync()
+            async Task<E2E.Engine.InPage.Readiness> ReadAsync()
             {
                 return await target
-                    .DevTools.CallOnAsync<InPage.Readiness>(
+                    .DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
                         target.Window.Page,
                         target.BackendNodeId,
                         NodeOps.CheckStable
                     )
                     .ConfigureAwait(false)
-                    ?? new InPage.Readiness { Ok = false, Reason = last ?? "" };
+                    ?? new E2E.Engine.InPage.Readiness { Ok = false, Reason = last ?? "" };
             }
 
             var left = target.Deadline.Remaining(target.Clock.GetUtcNow());
@@ -66,7 +66,7 @@ internal static class Actionability
         }
         catch (Exception cause) when (ReferenceEquals(cause, cut))
         {
-            return new InPage.Readiness
+            return new E2E.Engine.InPage.Readiness
             {
                 Ok = false,
                 Reason = last ?? "it is not stable (its window drew no two frames in time to show it holding still)",
@@ -89,7 +89,7 @@ internal static class Actionability
                     Evaluate = async () =>
                     {
                         var state = await target
-                            .DevTools.CallOnAsync<InPage.Readiness>(
+                            .DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
                                 target.Window.Page,
                                 target.BackendNodeId,
                                 check,
@@ -137,7 +137,7 @@ internal static class Actionability
         async Task<(Point? Point, string? Reason)> Probe()
         {
             var state = await devtools
-                .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
+                .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
                 .ConfigureAwait(false);
             if (!state!.Ok)
             {
@@ -184,7 +184,7 @@ internal static class Actionability
 
                 // A control can turn disabled while it scrolls in or settles: it is touched only if it is still enabled at rest.
                 var rested = await devtools
-                    .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
+                    .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
                     .ConfigureAwait(false);
                 if (!rested!.Ok)
                 {
@@ -194,7 +194,7 @@ internal static class Actionability
                 if (control is { } controlId)
                 {
                     var controlRested = await devtools
-                        .CallOnAsync<InPage.Readiness>(window.Page, controlId, NodeOps.CheckControlEnabled)
+                        .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, controlId, NodeOps.CheckControlEnabled)
                         .ConfigureAwait(false);
                     if (!controlRested!.Ok)
                     {
@@ -247,7 +247,13 @@ internal static class Actionability
                 new Point(shown.Value.X + (shown.Value.Width / 2), shown.Value.Y + (shown.Value.Height / 2))
             );
             var hit = await devtools
-                .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.HitTest, centre.X, centre.Y)
+                .CallOnAsync<E2E.Engine.InPage.Readiness>(
+                    window.Page,
+                    backendNodeId,
+                    NodeOps.HitTest,
+                    centre.X,
+                    centre.Y
+                )
                 .ConfigureAwait(false);
             covered = !hit!.Ok;
             return hit.Ok ? (centre, null) : (null, hit.Reason ?? "");

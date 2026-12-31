@@ -4,7 +4,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace E2E.Electron.InPage;
+namespace E2E.Engine.InPage;
 
 /// <summary>
 /// A page-side check's answer: ok, or why the node cannot take the action yet. Upstream's <c>Readiness</c> in <c>in-page/node-ops.ts</c>.
@@ -107,7 +107,7 @@ public sealed record FilePayload
 /// The engine's page-side work on one node, run in its isolated world with the node as its first argument. Port of upstream's
 /// <c>in-page/node-ops.ts</c>. .NET-only holder: C# has no free functions, and the page-side functions stay JavaScript, sent as source text
 /// (upstream sends <c>fn.toString()</c>). The operation names (upstream's <c>keyof NodeOps</c>) are the constants below; each runs through
-/// <see cref="DevTools.CallOnAsync(PageTarget, int, string, object?[])"/> and answers JSON.
+/// a DevTools call on a page target and answers JSON.
 /// </summary>
 public static class NodeOps
 {
@@ -163,7 +163,7 @@ public static class NodeOps
 
     /// <summary>
     /// The element a field action on the node works on: the node, or the control of the label it is the text of. Returned as an object, never
-    /// by value: <see cref="DevTools.FollowLabelAsync(PageTarget, int)"/> reads its backend id.
+    /// by value: it reads its backend id.
     /// </summary>
     public const string FollowLabel = "followLabel";
 

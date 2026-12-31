@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using InputKeys = E2E.Electron.Cdp.Input;
+using InputKeys = E2E.Engine.Cdp.Input;
 
 namespace E2E.Electron.Tests.Input;
 

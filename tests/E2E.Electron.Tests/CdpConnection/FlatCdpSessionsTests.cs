@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
 using E2E.Electron.Tests.Support;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron.Tests.CdpConnection;
 
@@ -17,7 +17,7 @@ public sealed class FlatCdpSessionsTests
     public async Task Matches_each_answer_to_its_command_and_sends_a_sessions_commands_with_its_id()
     {
         var transport = new FakeTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
         var version = connection.Root.SendAsync("Browser.getVersion");
         var title = connection.Session("S1").SendAsync("Runtime.evaluate", new { expression = "document.title" });
         Assert.Equal(2, transport.Sent.Count);
@@ -45,7 +45,7 @@ public sealed class FlatCdpSessionsTests
     public async Task Routes_events_by_session_unsubscribes_listeners_and_rejects_pending_work_on_detach()
     {
         var transport = new FakeTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
         var a = connection.Session("a");
         var b = connection.Session("b");
         var first = a.SendAsync("Page.enable");
@@ -83,7 +83,7 @@ public sealed class FlatCdpSessionsTests
     public async Task Keeps_delivering_events_and_replies_after_a_listener_throws()
     {
         var transport = new FakeTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
         var tab = connection.Session("a");
         tab.On("Page.loadEventFired", _ => throw new InvalidOperationException("listener failed"));
         var loaded = tab.OnceAsync("Page.loadEventFired");
@@ -99,7 +99,7 @@ public sealed class FlatCdpSessionsTests
     public async Task Preserves_protocol_error_codes()
     {
         var transport = new FakeTransport();
-        var connection = new Cdp.Connection(transport);
+        var connection = new E2E.Engine.Cdp.Connection(transport);
         var version = connection.Root.SendAsync("Browser.getVersion");
         transport.Receive("""{"id":1,"error":{"code":-32000,"message":"target gone"}}""");
         var error = await Fails(version);

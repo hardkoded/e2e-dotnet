@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
-using E2E.Electron.Cdp;
+using E2E.Engine.Cdp;
 using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Electron.Tests.Video;
@@ -124,7 +124,7 @@ public sealed class RecorderTests : IDisposable
         public FakePage()
         {
             _transport = new HoldingTransport(Answer);
-            Page = new PageTarget("target", new Cdp.Connection(_transport).Root, "file:///app/index.html");
+            Page = new PageTarget("target", new E2E.Engine.Cdp.Connection(_transport).Root, "file:///app/index.html");
         }
 
         public PageTarget Page { get; }
