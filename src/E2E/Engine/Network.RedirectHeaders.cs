@@ -71,12 +71,8 @@ internal static partial class Network
         // Whether the session pauses requests of every resource type, not only those that carry a body.
         private bool _everyResource;
 
-        // Each context's configured headers and the origins they are scoped to: upstream's headers and credentialScope
-        // settings. Per context, since sessions of different apps share one browser.
-        private readonly Dictionary<
-            IBrowserContext,
-            (IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins)
-        > _scopes = [];
+        // Each context's scope: sessions of different apps share one browser.
+        private readonly Dictionary<IBrowserContext, Scope> _scopes = [];
 
         private RedirectHeaders(IBrowser browser, ICDPSession session)
         {
@@ -122,7 +118,7 @@ internal static partial class Network
                     {
                         lock (listener._lock)
                         {
-                            listener._scopes[context] = (configured, origins);
+                            listener._scopes[context] = new(configured, origins);
                         }
 
                         await listener.PauseEveryResourceAsync().ConfigureAwait(false);
@@ -592,21 +588,49 @@ internal static partial class Network
             var headers = HeadersOf(request);
             lock (_lock)
             {
-                var index = _continued.FindIndex(entry =>
+                bool Matches((string Method, string Url, Edits Edits) entry) =>
                     entry.Method == method
                     && entry.Url == url
-                    && entry.Edits.Drop.All(pair => headers.GetValueOrDefault(pair.Key) == pair.Value)
-                );
+                    && entry.Edits.Drop.All(pair => headers.GetValueOrDefault(pair.Key) == pair.Value);
+                var index = _continued.FindIndex(Matches);
                 if (index < 0)
                 {
                     return null;
                 }
+
+                NarrowScopes(Matches);
 
                 var edits = _continued[index].Edits;
                 Track(networkId, edits);
                 _continued.RemoveAt(index);
 
                 return edits;
+            }
+        }
+
+        // Called under the lock. Contexts that request the same URL at once cannot be told apart by their pauses, so each
+        // of those requests keeps only the origins all of them allow.
+        private void NarrowScopes(Predicate<(string Method, string Url, Edits Edits)> matches)
+        {
+            var scopes = _continued.FindAll(matches).Select(entry => entry.Edits.Scope).OfType<Scope>().ToList();
+            if (scopes.Count < 2 || scopes.TrueForAll(scope => scope.Origins.SetEquals(scopes[0].Origins)))
+            {
+                return;
+            }
+
+            var common = scopes[0].Origins.ToHashSet(StringComparer.Ordinal);
+            foreach (var scope in scopes)
+            {
+                common.IntersectWith(scope.Origins);
+            }
+
+            for (var i = 0; i < _continued.Count; i++)
+            {
+                var (method, url, edits) = _continued[i];
+                if (edits.Scope is { } scope && matches(_continued[i]))
+                {
+                    _continued[i] = (method, url, edits with { Scope = scope with { Origins = common } });
+                }
             }
         }
 
@@ -621,11 +645,14 @@ internal static partial class Network
             }
         }
 
+        // Upstream's headers and credentialScope settings, for one context.
+        private sealed record Scope(IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins);
+
         private sealed record Edits(
             IReadOnlyDictionary<string, string> Drop,
             IReadOnlyDictionary<string, string> Add,
             IReadOnlyDictionary<string, string> Beneath,
-            (IReadOnlyDictionary<string, string> Headers, IReadOnlySet<string> Origins)? Scope
+            Scope? Scope
         );
     }
 }
