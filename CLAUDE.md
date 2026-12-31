@@ -28,6 +28,12 @@ This repo is a .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e2e). See C
   - If the port lacks a function the upstream test calls, the port test checks only part of it. Rename it, list it as partial in the PR report, and file an issue to extract the function.
   - Example: PR #380 first had a test named like upstream's action-uncertain `it`. It ran through the whole agent, because the port had no `replayTrace`.
 
+## Web engine: moving to upstream's CDP engine
+
+The owner decided (issue #4948) to replace `Microsoft.Playwright` in the web engine with a port of upstream's CDP engine, `packages/web/src/chromium/**`, which drives Chromium, Firefox and WebKit. The slices, in order: shared CDP transport (#5007), install and launch (#5008), page (#5009), observation and locators (#5010), actions (#5011), network and storage (#5012, needs only #5009), screenshots, video and other services (#5013), surface and providers (#5014), and the cutover that removes Playwright (#5015). The new code lives in `src/E2E/Engine/Cdp/` (upstream `packages/dom/src/cdp`) and `src/E2E/Engine/Chromium/` (`packages/web/src/chromium`), and `WebEngine` does not use it before #5015.
+
+Until #5015 merges, the Playwright engine is what ships. When an upstream commit changes web behavior, port it to that engine as before. When it changes only CDP code, skip it for the Playwright engine. If the file it changes is already ported under `Engine/Cdp/` or `Engine/Chromium/`, apply the change there too.
+
 ## Mobile experimental engine
 
 The port of upstream's `@e2e-dev/mobile-experimental` engine is a separate, opt-in package (`E2E.MobileExperimental`); `E2E.Mobile` stays on `agent-device`. It ports `crates/e2e-mobile-core` as managed C# as `E2E.Desktop` ports `crates/e2e-desktop-napi`: no Rust build, no NAPI binding, and `crates/e2e-mobile-napi` is not ported. The work is split into slices, in this order: engine package and shared driver shell (#4646), Android (#4647), iOS simulators (#4648, continued in #4732 to #4735), iOS devices (#4649), and apksim (#4650). Upstream marks the package experimental; keep that warning in the docs. Skipped in every slice, with no follow-up issue: `crates/e2e-mobile-napi`, and upstream's `e2e init` scan of `e2e.config.ts` for the package (the port has no code configs).
