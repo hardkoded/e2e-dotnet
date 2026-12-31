@@ -8,7 +8,7 @@ namespace E2E.Tests.ExplorePlan;
 
 public sealed class RepairPlanTests
 {
-    private static PlanDecision Repair(string answer) => E2E.ExplorePlan.RepairPlan(Parsed(answer));
+    private static PlanDecision Repair(string answer) => E2E.ExplorePlan.RepairPlan(Parsed(answer), text => text);
 
     [Fact]
     public void Trims_a_step_and_its_title_and_passes_a_finish_through()
@@ -46,6 +46,23 @@ public sealed class RepairPlanTests
         Assert.Equal(
             new PlanDecision.Step("Do the thing", "Do the thing"),
             Repair(Step(title: new string('x', 300), instruction: "Do the thing"))
+        );
+    }
+
+    [Fact]
+    public void Derives_a_heading_from_the_redacted_charter_so_no_cut_leaves_part_of_a_secret_behind()
+    {
+        static string Redact(string text) => text.Replace("tok.en:9Kq7Wz", "<secret:token>", StringComparison.Ordinal);
+        var crossing = new string('x', 70) + " tok.en:9Kq7Wz then open the cart";
+        Assert.Equal(
+            new PlanDecision.Step(new string('x', 70) + " <secret:…", crossing),
+            E2E.ExplorePlan.RepairPlan(Parsed(Step(instruction: crossing)), Redact)
+        );
+        const string clause =
+            "Sign in with tok.en:9Kq7Wz and open the cart. Then check that the total equals twice the unit price.";
+        Assert.Equal(
+            new PlanDecision.Step("Sign in with <secret:token> and open the cart", clause),
+            E2E.ExplorePlan.RepairPlan(Parsed(Step(title: clause)), Redact)
         );
     }
 

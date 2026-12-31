@@ -60,7 +60,6 @@ public sealed class ExploreStateTests
         );
     }
 
-    // .NET-only: upstream's state keeps a finding's text as the model wrote it.
     [Fact]
     public void Redacts_secret_values_from_a_findings_text_before_it_reaches_the_record_and_the_progress_event()
     {
@@ -68,7 +67,7 @@ public sealed class ExploreStateTests
         var state = new State(
             "goal",
             new ExploreBudgets(2, TimeSpan.FromMinutes(5)),
-            redactor: Redactor.For([Secret.Create("probe", value)])
+            redact: Redactor.For([Secret.Create("probe", value)]).Redact
         );
         var seen = new List<ExploreProgress>();
         state.Subscribe(seen.Add);
@@ -154,16 +153,74 @@ public sealed class ExploreStateTests
     }
 
     [Fact]
-    public void Opens_a_step_as_the_report_will_record_it_so_the_charter_the_agent_runs_is_the_bounded_one()
+    public void Opens_a_step_as_the_report_will_record_it_and_runs_an_over_long_charter_as_recorded()
     {
         var state = new State("goal", new ExploreBudgets(2, TimeSpan.FromMinutes(5)));
         var opened = state.BeginStep("  " + new string('x', 400) + "  ", new string('y', 5_000));
         Assert.Equal(1, opened.Index);
         Assert.Equal(200, opened.Title.Length);
         Assert.Equal(2_000, opened.Instruction.Length);
+        Assert.Equal(opened.Instruction, opened.Charter);
         var step = state.EndStep(ReportExploreStepStatus.Passed);
         Assert.Equal(opened.Title, step.Title);
         Assert.Equal(opened.Instruction, step.Instruction);
+    }
+
+    [Fact]
+    public void Redacts_secrets_from_model_authored_steps_findings_and_the_closing_assessment()
+    {
+        static string Redact(string text) => text.Replace("hunter2", "<secret:password>", StringComparison.Ordinal);
+        var state = new State("goal", new ExploreBudgets(2, TimeSpan.FromMinutes(5)), redact: Redact);
+        var seen = new List<ExploreProgress>();
+        state.Subscribe(seen.Add);
+        var opened = state.BeginStep("Log in with hunter2", "Type hunter2 and submit");
+        Assert.Equal(1, opened.Index);
+        Assert.Equal("Log in with <secret:password>", opened.Title);
+        Assert.Equal("Type <secret:password> and submit", opened.Instruction);
+        Assert.Equal(
+            "Submitted <secret:password>",
+            state.EndStep(ReportExploreStepStatus.Passed, "Submitted hunter2").Summary
+        );
+        var record = Finding(
+            state,
+            new FindingInput(
+                ReportExploreFindingKind.Issue,
+                3,
+                "hunter2 shown",
+                "Password hunter2 stays hidden",
+                "Value hunter2 is visible",
+                ["Type hunter2", "Check hunter2"],
+                Path: "/reset?token=hunter2"
+            )
+        );
+        Assert.Equal("<secret:password> shown", record.Title);
+        Assert.Equal("Password <secret:password> stays hidden", record.Expected);
+        Assert.Equal("Value <secret:password> is visible", record.Actual);
+        Assert.Equal(["Type <secret:password>", "Check <secret:password>"], record.Reproduction);
+        Assert.Equal("/reset?token=<secret:password>", record.Path);
+        state.End(ReportExploreEnded.Finished, "Assessment mentions hunter2");
+        var snapshot = state.Snapshot();
+        Assert.Equal("Assessment mentions <secret:password>", snapshot.Summary);
+        var options = new System.Text.Json.JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        var written = System.Text.Json.JsonSerializer.Serialize(
+            new object[] { snapshot, seen.Cast<object>().ToArray() },
+            options
+        );
+        Assert.DoesNotContain("hunter2", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Redacts_before_it_cuts_so_a_secret_the_ceiling_falls_inside_leaves_no_part_in_the_record_or_the_charter()
+    {
+        static string Redact(string text) => text.Replace("hunter2", "<secret:password>", StringComparison.Ordinal);
+        var state = new State("goal", new ExploreBudgets(2, TimeSpan.FromMinutes(5)), redact: Redact);
+        var opened = state.BeginStep(new string('x', 195) + " hunter2", new string('y', 1_995) + " hunter2 and submit");
+        Assert.Equal(new string('x', 195) + " <se…", opened.Title);
+        Assert.Equal(new string('y', 1_995) + " <se…", opened.Instruction);
+        Assert.Equal(opened.Instruction, opened.Charter);
     }
 
     [Fact]
