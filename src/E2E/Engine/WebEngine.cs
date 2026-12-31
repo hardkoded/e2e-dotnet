@@ -269,13 +269,13 @@ public sealed class WebEngineOptions
     public bool? Touchscreen { get; init; }
 
     /// <summary>
-    /// Headers added to every request the browser starts at the app's origin (the
+    /// Headers added to every request the browser sends to the app's origin (the
     /// scheme, host, and port of the session's base URL) or one in
-    /// <see cref="CredentialOrigins"/>. A request that starts at any other origin (another port
-    /// on the same host, a sibling subdomain, a CDN) goes without them. Playwright keeps a
-    /// request's headers through its redirects, so a redirect from the app to an identity
-    /// provider carries them there. Names are case-insensitive
-    /// and replace a header the page already sends under the same name.
+    /// <see cref="CredentialOrigins"/>. A request to any other origin (another port
+    /// on the same host, a sibling subdomain, a CDN) goes without them. Each redirect is
+    /// checked again, so a redirect from the app to an identity provider does not carry
+    /// them there; add a redirect target that needs them to <see cref="CredentialOrigins"/>.
+    /// Names are case-insensitive and replace a header the page already sends under the same name.
     /// Routing every request turns the browser's HTTP cache off.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
@@ -1478,6 +1478,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     "headers: header \"" + name + "\" must not contain a control character."
                 );
             }
+
+            if (ProtectedApp.BrowserOwned(name.ToLowerInvariant()) && !string.Equals(name, "accept-encoding", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new EngineException(
+                    "INVALID_CONFIG",
+                    "app.headers cannot set \"" + name + "\": the browser sets it on each request and drops a configured value"
+                );
+            }
         }
 
         if (options.CredentialOrigins is { } credentialOrigins)
@@ -2261,8 +2269,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// Adds the configured headers to every request bound for an allowed origin, through a
     /// context route that falls back to the network. Registered before any test route,
     /// so it runs last: a test route's fallback reaches it, and a continue, which skips
-    /// it, merges the same headers itself. Redirect hops are never routed: Playwright carries a routed request's headers
-    /// onto them, whatever origin they name, and a request that started elsewhere stays without them.
+    /// it, merges the same headers itself. Each redirect hop is checked again, so a redirect that leaves the
+    /// allowed origins does not carry them there.
     /// </summary>
     private async Task InstallConfiguredHeadersAsync(IBrowserContext context, IReadOnlySet<string> origins)
     {
@@ -2271,7 +2279,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
-        await Network.RedirectHeaders.AttachAsync(context, headers).ConfigureAwait(false);
+        await Network.RedirectHeaders.AttachAsync(context, headers, origins).ConfigureAwait(false);
         await context
             .RouteAsync(
                 url => ProtectedApp.ConfiguredHeadersFor(url, origins, headers) is not null,

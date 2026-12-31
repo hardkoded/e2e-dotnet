@@ -12,9 +12,10 @@ namespace E2E.Tests.ProtectedApp;
 /// <c>describe('web({ headers }) and app.basicAuth')</c>: reaching an app behind a gate — configured request
 /// headers ride requests that start at the app's origin, on every context the attempt opens, and the app's
 /// basic-auth credentials (resolved, as the harness hands them to the start) answer only its challenge. A request
-/// that starts at another origin gets neither unless <c>CredentialOrigins</c> lists it; a redirect keeps the headers
-/// its request started with. A second fixture instance stands in for another origin, on the same host under
-/// another port, and as <c>localhost</c> rather than <c>127.0.0.1</c> for a third-party site. Partial: a second
+/// that starts at another origin gets neither unless <c>CredentialOrigins</c> lists it; a redirect carries the
+/// configured headers only on the hops that land on an allowed origin. A second fixture instance stands in for
+/// another origin, on the same host under another port, and as <c>localhost</c> rather than <c>127.0.0.1</c> for
+/// a third-party site. Partial: a second
 /// context opened beside the first on one worker (upstream's) has no port here — one attempt opens one context —
 /// and the secret-password <c>it</c> moved to the engine-secrets tests, where core resolves the handle.
 /// </summary>
@@ -74,25 +75,36 @@ public sealed class WebHeadersAndAppBasicAuthTests
     }
 
     [Fact]
-    public async Task Follows_the_origin_a_request_starts_on_through_its_redirects()
+    public async Task Sends_the_headers_on_the_redirect_hops_that_land_on_an_allowed_origin_and_no_other()
     {
         using var app = await StartAsync();
+        using var otherPort = await StartAsync();
         using var otherSite = await StartAsync("localhost");
         await using var session = await StartSessionAsync(
             app,
             new WebEngineOptions
             {
                 Headless = true,
-                Headers = new Dictionary<string, string> { ["x-fixture-header"] = "rides-redirects" },
+                Headers = new Dictionary<string, string> { ["x-fixture-header"] = "per-hop" },
+                CredentialOrigins = [otherPort.Url],
             }
         );
 
-        // Playwright reapplies a routed request's headers to its redirects without routing them:
-        // they reach whatever origin a redirect names, and a redirect into the app's origin gets none.
-        app.Redirects["/to-other-headers"] = otherSite.Url + "headers";
-        Assert.Equal("rides-redirects", await HeadingAtAsync(session, app.Url + "to-other-headers"));
-        otherSite.Redirects["/to-app-headers"] = app.Url + "headers";
-        Assert.Equal("none", await HeadingAtAsync(session, otherSite.Url + "to-app-headers"));
+        // The hops: to the app's origin (allowed), to an origin CredentialOrigins lists (allowed), to a third-party
+        // origin (not allowed), and chains that leave the allowed origins for two hops.
+        app.Redirects["/to-app"] = app.Url + "headers";
+        app.Redirects["/to-listed"] = otherPort.Url + "headers";
+        app.Redirects["/to-unlisted"] = otherSite.Url + "headers";
+        app.Redirects["/away-and-back"] = otherSite.Url + "to-app";
+        app.Redirects["/away-back-and-away"] = otherSite.Url + "to-app-and-away";
+        otherSite.Redirects["/to-app"] = app.Url + "headers";
+        otherSite.Redirects["/to-app-and-away"] = app.Url + "to-unlisted";
+        Assert.Equal("per-hop", await HeadingAtAsync(session, app.Url + "to-app"));
+        Assert.Equal("per-hop", await HeadingAtAsync(session, app.Url + "to-listed"));
+        Assert.Equal("none", await HeadingAtAsync(session, app.Url + "to-unlisted"));
+        Assert.Equal("per-hop", await HeadingAtAsync(session, app.Url + "away-and-back"));
+        Assert.Equal("none", await HeadingAtAsync(session, app.Url + "away-back-and-away"));
+        Assert.Equal("per-hop", await HeadingAtAsync(session, otherSite.Url + "to-app"));
     }
 
     [Fact]

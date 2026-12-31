@@ -69,10 +69,22 @@ internal static partial class Network
         // Whether the session pauses requests of every resource type, not only those that carry a body.
         private bool _everyResource;
 
-        private RedirectHeaders(IBrowser browser, ICDPSession session)
+        // The configured headers and the origins they are scoped to, for the redirect hops.
+        private readonly IReadOnlyDictionary<string, string>? _configured;
+
+        private readonly IReadOnlySet<string>? _origins;
+
+        private RedirectHeaders(
+            IBrowser browser,
+            ICDPSession session,
+            IReadOnlyDictionary<string, string>? configured,
+            IReadOnlySet<string>? origins
+        )
         {
             _browser = browser;
             _session = session;
+            _configured = configured;
+            _origins = origins;
         }
 
         /// <summary>How many requests of <paramref name="browser"/> still have hops to edit: upstream's <c>redirects.size</c>.</summary>
@@ -88,7 +100,8 @@ internal static partial class Network
         /// </summary>
         public static async Task AttachAsync(
             IBrowserContext context,
-            IReadOnlyDictionary<string, string>? configured = null
+            IReadOnlyDictionary<string, string>? configured = null,
+            IReadOnlySet<string>? origins = null
         )
         {
             if (context.Browser is not { } browser || browser.BrowserType.Name != "chromium")
@@ -98,7 +111,7 @@ internal static partial class Network
 
             while (true)
             {
-                var attaching = s_browsers.GetValue(browser, static key => new(() => StartAsync(key)));
+                var attaching = s_browsers.GetValue(browser, key => new(() => StartAsync(key, configured, origins)));
                 if (await attaching.Value.ConfigureAwait(false) is not { } listener)
                 {
                     s_browsers.Remove(browser);
@@ -259,14 +272,18 @@ internal static partial class Network
             return parsed.GetLeftPart(UriPartial.Query);
         }
 
-        private static async Task<RedirectHeaders?> StartAsync(IBrowser browser)
+        private static async Task<RedirectHeaders?> StartAsync(
+            IBrowser browser,
+            IReadOnlyDictionary<string, string>? configured,
+            IReadOnlySet<string>? origins
+        )
         {
             var opening = browser.NewBrowserCDPSessionAsync();
             ICDPSession? session = null;
             try
             {
                 session = await opening.WaitAsync(AttachTimeout).ConfigureAwait(false);
-                var listener = new RedirectHeaders(browser, session);
+                var listener = new RedirectHeaders(browser, session, configured, origins);
                 session.Event("Fetch.requestPaused").OnEvent += (_, paused) =>
                 {
                     if (paused is { } payload)
@@ -421,12 +438,13 @@ internal static partial class Network
             );
         }
 
-        private static Dictionary<string, object>[] Edited(
+        private Dictionary<string, object>[] Edited(
             JsonElement request,
             IReadOnlyDictionary<string, string>? drop,
             IReadOnlyDictionary<string, string> add
-        ) =>
-            request
+        )
+        {
+            var headers = request
                 .GetProperty("headers")
                 .EnumerateObject()
                 .Select(header => (header.Name, Value: header.Value.GetString()!))
@@ -434,11 +452,91 @@ internal static partial class Network
                 .Where(header =>
                     !header.Name.Equals("cookie", StringComparison.OrdinalIgnoreCase)
                     && !add.ContainsKey(header.Name)
-                    && !(drop is not null && drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value)
-                )
+                    && !(drop is not null && drop.TryGetValue(header.Name, out var dropped) && dropped == header.Value))
                 .Concat(add.Select(header => (Name: header.Key, header.Value)))
+                .ToArray();
+
+            return Scoped(request, headers)
                 .Select(header => new Dictionary<string, object> { ["name"] = header.Name, ["value"] = header.Value })
                 .ToArray();
+        }
+
+        // Upstream's scope: a configured header rides a hop only when the hop's origin is one of the allowed origins.
+        // Otherwise a configured value the hop's request does not carry itself is dropped, and a header the hop's
+        // request carries itself stays.
+        private List<(string Name, string Value)> Scoped(JsonElement request, (string Name, string Value)[] headers)
+        {
+            if (_configured is not { } configured || _origins is null)
+            {
+                return [.. headers];
+            }
+
+            string? origin = null;
+            if (HopOrigin(request) is { } hopUri)
+            {
+                origin = ProtectedApp.OriginOf(hopUri);
+            }
+
+            if (origin is null || _origins.Contains(origin))
+            {
+                // The hop's origin is allowed: the configured headers apply, and a configured
+                // value replaces the hop's own value for the same name.
+                var outHeaders = new List<(string Name, string Value)>(headers);
+                foreach (var (name, value) in configured)
+                {
+                    var index = outHeaders.FindIndex(header => string.Equals(header.Name, name, StringComparison.OrdinalIgnoreCase));
+                    if (index < 0)
+                    {
+                        outHeaders.Add((name, value));
+                    }
+                    else
+                    {
+                        outHeaders[index] = (name, value);
+                    }
+                }
+
+                return outHeaders;
+            }
+
+            var kept = new List<(string Name, string Value)>();
+            foreach (var (name, value) in headers)
+            {
+                if (ConfiguredValue(configured, name) is { } configuredValue && value == configuredValue)
+                {
+                    // A configured value the hop does not carry itself is dropped.
+                    continue;
+                }
+
+                kept.Add((name, value));
+            }
+
+            return kept;
+        }
+
+        // The origin of a hop's request, or null when it does not name one.
+        private Uri? HopOrigin(JsonElement request)
+        {
+            if (!request.TryGetProperty("url", out var url) || url.GetString() is not { } value || !Uri.TryCreate(value, UriKind.Absolute, out var parsed))
+            {
+                return null;
+            }
+
+            return parsed;
+        }
+
+        // The configured value of a header name, whatever its case, or null.
+        private static string? ConfiguredValue(IReadOnlyDictionary<string, string> configured, string name)
+        {
+            foreach (var (key, value) in configured)
+            {
+                if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return value;
+                }
+            }
+
+            return null;
+        }
 
         // Upstream's forgetRequest. A redirect response ends its hop, not the request.
         private void Forget(string networkId, JsonElement paused)

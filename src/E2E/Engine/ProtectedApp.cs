@@ -17,6 +17,41 @@ internal static partial class ProtectedApp
     [GeneratedRegex(@"[\u0000-\u0008\u000A-\u001F\u007F]")]
     internal static partial Regex FieldValueControlPattern();
 
+    // The headers the browser sets on each request, which a configured header of the same name cannot override.
+    private static readonly string[] BrowserHeaders =
+    [
+        "accept-charset",
+        "accept-encoding",
+        "access-control-request-headers",
+        "access-control-request-method",
+        "connection",
+        "content-length",
+        "cookie",
+        "date",
+        "expect",
+        "host",
+        "keep-alive",
+        "origin",
+        "referer",
+        "set-cookie",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "via",
+    ];
+
+    // A header field name the browser sets itself: a listed name, or a proxy-, sec- (but not sec-gpc), or : prefixed one.
+    [GeneratedRegex(@"^(?:proxy-|sec-(?!gpc$)|:)")]
+    internal static partial Regex BrowserPrefix();
+
+    /// <summary>Whether <paramref name="name"/> is a header the browser sets on each request.</summary>
+    /// <param name="name"> must be lower-cased.</param>
+    internal static bool BrowserOwned(string name)
+    {
+        return BrowserHeaders.Contains(name) || BrowserPrefix().IsMatch(name);
+    }
+
     /// <summary>
     /// The origin of <paramref name="url"/> as <c>URL.origin</c> serializes it (scheme and host lowercased, a default port
     /// dropped), or null when it does not parse or is not an <c>http:</c> or <c>https:</c> URL.

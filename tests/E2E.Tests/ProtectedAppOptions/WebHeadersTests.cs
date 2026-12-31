@@ -9,6 +9,7 @@ namespace E2E.Tests.ProtectedAppOptions;
 /// <summary>
 /// The <c>Headers</c> option is checked when the engine is built. Not ported: "rejects headers that are not a plain
 /// object, null included", and the "must be a string" part of the value check. A dictionary of strings cannot hold either.
+/// A header the browser sets on each request is rejected, whatever its case.
 /// </summary>
 public sealed class WebHeadersTests
 {
@@ -23,6 +24,24 @@ public sealed class WebHeadersTests
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Contains("invalid header name", error.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void Rejects_a_header_the_browser_sets_on_each_request_whatever_its_case()
+    {
+        foreach (var name in new[] { "Cookie", "referer", "Sec-Fetch-Site", "Proxy-Authorization" })
+        {
+            var error = Assert.Throws<EngineException>(() =>
+                WebEngine.Create(new WebEngineOptions { Headers = new Dictionary<string, string> { [name] = "v" } })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Contains("\"" + name + "\"", error.Message, StringComparison.Ordinal);
+        }
+
+        // Sec-GPC and Accept-Encoding are allowed: the browser sets them too, but a configured value is kept.
+        _ = WebEngine.Create(
+            new WebEngineOptions { Headers = new Dictionary<string, string> { ["Sec-GPC"] = "1", ["Accept-Encoding"] = "identity" } }
+        );
     }
 
     [Fact]
