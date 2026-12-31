@@ -535,27 +535,31 @@ internal static class ModelHttp
         };
     }
 
-    // .NET-only: System.Text.Json reads and writes 64 levels by default, where the walk that masked a schema reads
-    // ToolDefinitions.MaxDepth (upstream's JSON has no such limit). The slack past that depth is the provider
-    // envelope around a schema (Bedrock's toolConfig, tools, toolSpec, inputSchema and json is the deepest), so a
-    // schema the walk let through parses and writes inside every adapter's body, not only on its own.
-    private static readonly JsonDocumentOptions NodeDocumentOptions = new()
+    // .NET-only: System.Text.Json reads and writes 64 levels by default, where upstream's JSON has no such limit, and a
+    // tool or response schema goes out as written. A schema nested deeper than SchemaDepth is not sent.
+    /// <summary>How many levels of a tool or response schema are read and written.</summary>
+    public const int SchemaDepth = 512;
+
+    // The slack past SchemaDepth is the provider envelope around a schema (Bedrock's toolConfig, tools, toolSpec,
+    // inputSchema and json is the deepest), so a schema parses and writes inside every adapter's body.
+    private static readonly JsonDocumentOptions NodeDocumentOptions = new() { MaxDepth = SchemaDepth + 32 };
+
+    private static readonly JsonSerializerOptions NodeWriterOptions = new() { MaxDepth = SchemaDepth + 32 };
+
+    /// <summary>A tool's input schema as JSON. The angle brackets of a marker stay as written.</summary>
+    public static readonly JsonSerializerOptions SchemaOptions = new()
     {
-        MaxDepth = ToolDefinitions.MaxDepth + 32,
+        MaxDepth = SchemaDepth + 8,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly JsonSerializerOptions NodeWriterOptions = new()
-    {
-        MaxDepth = ToolDefinitions.MaxDepth + 32,
-    };
-
-    /// <summary>A JSON value as a node, at the depth the schema walk reads.</summary>
+    /// <summary>A JSON value as a node, at the depth a schema is written.</summary>
     public static JsonNode? Node(JsonElement value) => JsonNode.Parse(value.GetRawText(), null, NodeDocumentOptions);
 
-    /// <summary>A request body as a node, at the depth the schema walk reads.</summary>
+    /// <summary>A request body as a node, at the depth a schema is written.</summary>
     public static JsonNode? Node(string text) => JsonNode.Parse(text, null, NodeDocumentOptions);
 
-    /// <summary>A request body as JSON, at the depth the schema walk reads.</summary>
+    /// <summary>A request body as JSON, at the depth a schema is written.</summary>
     public static string Text(JsonNode payload) => payload.ToJsonString(NodeWriterOptions);
 
     public static StringContent Json(JsonNode payload)

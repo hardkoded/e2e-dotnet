@@ -186,12 +186,12 @@ internal static class Secrecy
         Func<IReadOnlyList<T>, IReadOnlyList<(string Name, string Value)>> entries
     )
     {
-        var state = StaticOutputLedgers.GetValue(secrets, list => new StaticOutputLedgerState(
-            entries((IReadOnlyList<T>)list)
-        ));
-
-        // A key exported since the process started, by a config file or a setup step.
-        RegisterProviderKeys();
+        var state = StaticOutputLedgers.GetValue(secrets, list =>
+        {
+            // A key exported since the process started, by a config file or a setup step.
+            RegisterProviderKeys();
+            return new StaticOutputLedgerState(entries((IReadOnlyList<T>)list));
+        });
         return new OutputLedger(state);
     }
 
@@ -343,9 +343,9 @@ internal static class Secrecy
 
             // A provider key is only ever added, so how many there are says when they changed.
             var keys = ProviderKeyState();
-            lock (keys.Item1)
+            lock (keys)
             {
-                return shared + keys.Item1.Count;
+                return shared + keys.Count;
             }
         }
     }
@@ -412,31 +412,19 @@ internal static class Secrecy
     /// <summary>The fewest characters a provider key may have to be redacted; a local model server takes any short placeholder. Upstream's <c>MIN_PROVIDER_KEY_LENGTH</c>.</summary>
     private const int MinProviderKeyLength = 20;
 
-    /// <summary>The most characters a provider key may have to be redacted. Upstream's <c>MAX_PROVIDER_KEY_LENGTH</c>.</summary>
-    private const int MaxProviderKeyLength = 8192;
+    private static readonly RealmSlot<Dictionary<(string Name, string Value), bool>> ProviderKeySlot = new(
+        "e2e.providerKeys.v2"
+    );
 
-    private static readonly RealmSlot<
-        Tuple<Dictionary<(string Name, string Value), bool>, HashSet<(string Name, string Value)>>
-    > ProviderKeySlot = new("e2e.providerKeys.v1");
-
-    /// <summary>
-    /// The provider keys this process knows, for as long as it lives, and the ones no pattern could be built for. Upstream's
-    /// <c>providerKeys</c>. The values dictionary is the lock.
-    /// </summary>
-    private static Tuple<
-        Dictionary<(string Name, string Value), bool>,
-        HashSet<(string Name, string Value)>
-    > ProviderKeyState()
+    /// <summary>The provider keys this process knows, for as long as it lives. Upstream's <c>providerKeys</c>. The dictionary is the lock.</summary>
+    private static Dictionary<(string Name, string Value), bool> ProviderKeyState()
     {
         lock (RealmSlot<SharedSecrets>.Gate)
         {
             var state = ProviderKeySlot.Get();
             if (state is null)
             {
-                state = Tuple.Create(
-                    new Dictionary<(string Name, string Value), bool>(),
-                    new HashSet<(string Name, string Value)>()
-                );
+                state = new Dictionary<(string Name, string Value), bool>();
                 ProviderKeySlot.Set(state);
             }
 
@@ -446,8 +434,8 @@ internal static class Secrecy
 
     /// <summary>
     /// Makes every ledger in the process redact <paramref name="value"/> as <c>&lt;secret:name&gt;</c> from now on: a key a model
-    /// provider or an agent signs in with, which is not a secret of the app. Trimmed, as a provider reads it. A value shorter than 20 or
-    /// longer than 8192 characters is left alone, as is a null one (an unset variable). Upstream's <c>registerProviderKey</c>.
+    /// provider or an agent signs in with, which is not a secret of the app. Trimmed, as a provider reads it. A value shorter than 20
+    /// characters is left alone, as is a null one (an unset variable). Upstream's <c>registerProviderKey</c>.
     /// </summary>
     public static void RegisterProviderKey(string name, string? value)
     {
@@ -479,35 +467,15 @@ internal static class Secrecy
         }
 
         var key = value.Trim();
-        var length = ConfigSecrets.SecretLength(key);
-        if (length < MinProviderKeyLength || length > MaxProviderKeyLength)
+        if (ConfigSecrets.SecretLength(key) < MinProviderKeyLength)
         {
             return;
         }
 
         var state = ProviderKeyState();
-        lock (state.Item1)
+        lock (state)
         {
-            // Known already; building a pattern again for every look at the environment would cost each of them.
-            if (state.Item1.ContainsKey((name, key)) || state.Item2.Contains((name, key)))
-            {
-                return;
-            }
-
-            try
-            {
-                // Alone first: a value no pattern can hold would stop every ledger in the process.
-                _ = Redactor.For([(name, key)]);
-            }
-#pragma warning disable CA1031 // A value no pattern can be built for is not redacted, as upstream.
-            catch (Exception)
-#pragma warning restore CA1031
-            {
-                state.Item2.Add((name, key));
-                return;
-            }
-
-            state.Item1[(name, key)] = true;
+            state[(name, key)] = true;
         }
     }
 
@@ -539,9 +507,9 @@ internal static class Secrecy
     public static IReadOnlyList<(string Name, string Value)> ProviderKeys()
     {
         var state = ProviderKeyState();
-        lock (state.Item1)
+        lock (state)
         {
-            return [.. state.Item1.Keys];
+            return [.. state.Keys];
         }
     }
 
@@ -550,13 +518,9 @@ internal static class Secrecy
 
     /// <summary>
     /// <paramref name="text"/> with the secrets of the process ledger (<c>processSecrets.redact</c>) and every provider key known now
-    /// replaced by their markers; a key set in the environment since anything last looked is registered first. Upstream's <c>redactError</c>.
+    /// replaced by their markers. Upstream's <c>redactError</c>.
     /// </summary>
-    public static string RedactError(string text)
-    {
-        RegisterProviderKeys();
-        return Secrecy.Redact(text);
-    }
+    public static string RedactError(string text) => Secrecy.Redact(text);
 
     /// <summary>Every value shared now. Upstream's <c>SecretsBeside.values</c>.</summary>
     public static IReadOnlyList<(string Name, string Value)> Beside()

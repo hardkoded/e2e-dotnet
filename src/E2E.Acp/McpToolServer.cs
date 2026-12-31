@@ -46,7 +46,7 @@ internal sealed class McpToolServer : IDisposable
     private const int MaxBodyBytes = 1 << 20;
 
     // .NET-only: System.Text.Json reads and writes 64 levels by default. A served tool's schema is listed down to the depth
-    // the agent's schema walk reads (512, ToolDefinitions.MaxDepth), so a schema the walk accepts lists too.
+    // a model request writes (512, ModelHttp.SchemaDepth), so a schema a model is sent lists too.
     private const int SchemaMaxDepth = 512;
 
     private static readonly JsonDocumentOptions SchemaDocumentOptions = new() { MaxDepth = SchemaMaxDepth };

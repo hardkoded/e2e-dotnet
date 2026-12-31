@@ -527,7 +527,6 @@ public sealed class E2ESession : IAsyncDisposable
         // app may print it before any step reads the environment.
         string RedactNow(string text)
         {
-            Secrecy.RegisterProviderKeys();
             return Volatile.Read(ref hearing[0]) is { } own
                 ? own.Redactor.Redact(Secrecy.Redact(text))
                 : RedactWithStartupLedger(ledger, text);
