@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace E2E.Engine.Cdp;
 
-/// <summary>Port of upstream's <c>cdp/checked.ts</c>.</summary>
-public static class Checked
+/// <summary>Port of upstream's <c>cdp/checked.ts</c>. .NET-only holder name: C# has no free functions.</summary>
+internal static class Checked
 {
     /// <summary>
     /// Reads a node's checked state from Chromium's accessibility tree, which also knows a role and state set through

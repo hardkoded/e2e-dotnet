@@ -6,11 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace E2E.Engine.Cdp;
 
-/// <summary>Port of upstream's <c>cdp/errors.ts</c>.</summary>
-public static class Errors
+/// <summary>Port of upstream's <c>cdp/errors.ts</c>. .NET-only holder name: C# has no free functions.</summary>
+internal static class Errors
 {
     /// <summary>A stale node, as an <see cref="EngineException"/> that may be retried.</summary>
-    public static EngineException Stale(string message, Exception? cause) =>
+    public static EngineException Stale(string message, Exception? cause = null) =>
         new(EngineErrorCodes.NodeStale, message, retryable: true, cause);
 
     /// <summary>A node that cannot take the action.</summary>
