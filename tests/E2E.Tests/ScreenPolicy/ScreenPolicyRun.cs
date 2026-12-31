@@ -4,8 +4,6 @@
 
 using E2E.Engine;
 using E2E.Internal;
-using ArtifactKind = E2E.Reports.ArtifactKind;
-using ArtifactRecord = E2E.Reports.ArtifactRecord;
 
 namespace E2E.Tests.ScreenPolicy;
 
@@ -25,17 +23,8 @@ internal sealed class ScreenPolicyRun
 
     public E2E.Reports.ReportAttempt FirstAttempt(string title) => RunProject.ResultByTitle(Outcome, title).Attempts[0];
 
-    public IReadOnlyList<ArtifactRecord> Screenshots() =>
-        [
-            .. Outcome
-                .Report.Run.Results.SelectMany(result => result.Attempts)
-                .SelectMany(attempt => attempt.Artifacts)
-                .Where(artifact => artifact.Kind == ArtifactKind.Screenshot),
-        ];
-
     public static async Task<(ScreenPolicyRun Run, FixtureProject Project)> RunOnAsync(
         string appUrl = "https://counter.test",
-        bool unaskedPixels = false,
         Exception? observeFailure = null
     )
     {
@@ -71,7 +60,7 @@ internal sealed class ScreenPolicyRun
                             new E2E.Reports.ViewportSize { Width = 1, Height = 1 }
                         );
                         return Task.FromResult(
-                            options?.Pixels == true || unaskedPixels
+                            options?.Pixels == true
                                 ? snapshot with
                                 {
                                     Pixels = new ObservationPixels(png, "image/png", 0, 0, 1),

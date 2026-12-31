@@ -50,12 +50,14 @@ internal sealed class PublicApp : IAsyncDisposable
     /// not open yet: <c>App.OpenAsync()</c> starts it. <paramref name="options"/> go to <c>Launch.LaunchAsync</c> as they are, <paramref name="executable"/> is a
     /// shell script the engine starts in place of the Electron binary, as it starts a packaged app's own binary. <paramref name="files"/> are written
     /// into the folder by name (upstream's <c>folder.files</c>).
+    /// <paramref name="packaged"/> launches with no app path, as upstream's <c>{ app: {} }</c> does.
     /// </summary>
     public static async Task<PublicApp> LaunchAsync(
         string main,
         Core.LaunchOptions? options = null,
         string? executable = null,
-        IReadOnlyDictionary<string, string>? files = null
+        IReadOnlyDictionary<string, string>? files = null,
+        bool packaged = false
     )
     {
         var directory = Path.Combine(Path.GetTempPath(), "e2e-electron-" + Guid.NewGuid().ToString("N"));
@@ -73,7 +75,9 @@ internal sealed class PublicApp : IAsyncDisposable
         {
             foreach (var (name, content) in files ?? new Dictionary<string, string>())
             {
-                File.WriteAllText(Path.Combine(directory, name), content);
+                var file = Path.Combine(directory, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, content);
             }
 
             string executablePath;
@@ -99,7 +103,7 @@ internal sealed class PublicApp : IAsyncDisposable
                     engine,
                     (options ?? new Core.LaunchOptions()) with
                     {
-                        App = (options?.App ?? new Core.LaunchApp()) with { AppPath = "." },
+                        App = (options?.App ?? new Core.LaunchApp()) with { AppPath = packaged ? null : "." },
                         Timeout = options?.Timeout ?? TimeSpan.FromSeconds(20),
                         Cwd = directory,
                     }

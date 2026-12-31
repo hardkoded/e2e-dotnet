@@ -703,7 +703,6 @@ public sealed class LocatorExpect
             timeout,
             node =>
             {
-                _locator.DenySecureRead([node]);
                 var actual = LocatorEngine.AttributeOf(node, "class");
                 if (actual is null)
                 {
@@ -900,7 +899,11 @@ public sealed class LocatorExpect
             timeout,
             node =>
             {
-                _locator.DenySecureRead([node]);
+                if (LocatorEngine.ReadsFieldValue(name))
+                {
+                    _locator.DenySecureRead([node]);
+                }
+
                 if (LocatorEngine.AttributeOf(node, name) is not { } attribute)
                 {
                     return new Verdict(false, "attribute \"" + name + "\" absent");

@@ -40,7 +40,6 @@ internal sealed class Recorder
     private readonly string _ffmpeg;
     private readonly string _relative;
     private readonly string _absolute;
-    private readonly Func<PageTarget, bool> _allowed;
     private readonly TimeProvider _clock;
     private readonly object _gate = new();
 
@@ -55,19 +54,11 @@ internal sealed class Recorder
     /// <param name="ffmpeg">The ffmpeg executable.</param>
     /// <param name="artifactsDir">The attempt's artifacts directory.</param>
     /// <param name="relative">The video's path under it.</param>
-    /// <param name="allowed">Whether a window's pixels may be kept: frames of one that may not are dropped, and the video holds the frame before.</param>
     /// <param name="clock">.NET-only: the clock the encoder's timeline and idle ticker run on, which a test moves where upstream fakes vitest's timers.</param>
-    public Recorder(
-        string ffmpeg,
-        string artifactsDir,
-        string relative,
-        Func<PageTarget, bool> allowed,
-        TimeProvider? clock = null
-    )
+    public Recorder(string ffmpeg, string artifactsDir, string relative, TimeProvider? clock = null)
     {
         _ffmpeg = ffmpeg;
         _relative = relative;
-        _allowed = allowed;
         _clock = clock ?? TimeProvider.System;
         _absolute = Path.Combine(artifactsDir, relative);
     }
@@ -137,7 +128,7 @@ internal sealed class Recorder
     public async Task SnapAsync()
     {
         var (source, encoder) = (_source, _encoder);
-        if (source is null || encoder is null || source.Page.IsClosed() || !_allowed(source.Page))
+        if (source is null || encoder is null || source.Page.IsClosed())
         {
             return;
         }
@@ -149,12 +140,7 @@ internal sealed class Recorder
                 LastScreen
             )
             .ConfigureAwait(false);
-        // A window that loaded another document while it was captured may show what no frame may: the capture is dropped.
-        if (
-            screen.ValueKind == JsonValueKind.Undefined
-            || source.Page.Generation != generation
-            || !_allowed(source.Page)
-        )
+        if (screen.ValueKind == JsonValueKind.Undefined || source.Page.Generation != generation)
         {
             return;
         }
@@ -249,9 +235,7 @@ internal sealed class Recorder
         var off = session.On("Page.screencastFrame", frame =>
         {
             // Acknowledged once the encoder took it, so the window sends no faster than ffmpeg encodes.
-            var taken = _allowed(page)
-                ? encoder.FrameAsync(Convert.FromBase64String(frame.GetProperty("data").GetString()!))
-                : Task.CompletedTask;
+            var taken = encoder.FrameAsync(Convert.FromBase64String(frame.GetProperty("data").GetString()!));
             _ = AcknowledgeAsync(session, taken, frame.GetProperty("sessionId").GetInt32());
         });
         page.SetRecording(true);

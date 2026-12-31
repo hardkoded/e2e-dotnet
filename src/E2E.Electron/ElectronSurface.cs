@@ -599,13 +599,6 @@ internal sealed partial class ElectronSurface
                     );
                 }
 
-                // An observation goes to a model, a report, or a file: never of a local file the app's own pages are not.
-                var left = LeftApp(raw);
-                if (left is not null)
-                {
-                    throw new ConfigurationException("POLICY_DENIED", left);
-                }
-
                 var snapshot = Locate.SnapshotOf(raw, ReadContext());
                 return options?.Pixels == true
                     ? await Capture
@@ -640,32 +633,16 @@ internal sealed partial class ElectronSurface
                 // would make each step of a test whose app crashed take it.
                 var sink = _attempt?.Screen;
                 var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
-                var located = await InTargetAsync(operation.Screen, In(wait), async window =>
-                    {
-                        // The agent reads no local file outside the app, before the read or after a navigation during it; a test's own
-                        // locators may (upstream's requireInsideApp).
-                        if (operation.Origin == OperationOrigin.Agent)
-                        {
-                            RequireInsideApp(window);
-                        }
-
-                        var read = await Locate
-                            .LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null)
-                            .ConfigureAwait(false);
-                        if (operation.Origin == OperationOrigin.Agent)
-                        {
-                            RequireInsideApp(window);
-                        }
-
-                        return read;
-                    })
+                var located = await InTargetAsync(operation.Screen, In(wait), window =>
+                        Locate.LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null)
+                    )
                     .ConfigureAwait(false);
                 if (located is null)
                 {
                     return [];
                 }
 
-                if (sink is not null && located.Screen is { } screen && LeftApp(screen) is null)
+                if (sink is not null && located.Screen is { } screen)
                 {
                     try
                     {
@@ -897,10 +874,7 @@ internal sealed partial class ElectronSurface
     public async Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        // No title of a window that left the app's directory: nothing of it is read, and a listed title reaches errors and reports.
-        var screens = await _windows
-            .ScreensAsync(window => LeftApp(window) is null ? WindowTitleAsync(window, operation) : Task.FromResult(""))
-            .ConfigureAwait(false);
+        var screens = await _windows.ScreensAsync(window => WindowTitleAsync(window, operation)).ConfigureAwait(false);
         if (operation.Screen is not null && !_app.Running)
         {
             throw _app.NotRunning();
@@ -1131,7 +1105,6 @@ internal sealed partial class ElectronSurface
     public async Task<string> CurrentTitleAsync(AppWindow window, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(window);
-        RequireInsideApp(window);
         var page = window.Page;
 
         async Task<string> ReadAsync()
@@ -1508,9 +1481,7 @@ internal sealed partial class ElectronSurface
         var window = RequireWindow(operation);
         _ = _attempt ?? throw ElectronErrors.InvalidState("a screenshot is taken inside a test");
         var png = await Budgets
-            .WithBudgetAsync(operation, "screenshot", _ =>
-                Capture.ScreenshotBytesAsync(_devtools, window, () => LeftApp(window), options)
-            )
+            .WithBudgetAsync(operation, "screenshot", _ => Capture.ScreenshotBytesAsync(_devtools, window, options))
             .ConfigureAwait(false);
         return Blob.FromBytes(png, "image/png");
     }
@@ -1531,10 +1502,7 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
         _recordings++;
         var name = _recordings == 1 ? "video" : $"video-part{_recordings.ToString(CultureInfo.InvariantCulture)}";
-        // Never pixels of a local file outside the app's directory, as no screenshot is.
-        var recorder = new Recorder(ffmpeg, Scratch(), $"video/{name}.webm", page =>
-            FileBound.OutsideApp(page.Url(), _app.AppDirectory) is null
-        );
+        var recorder = new Recorder(ffmpeg, Scratch(), $"video/{name}.webm");
         _recorder = recorder;
         recorder.Follow(_windows.Current()?.Page);
     }
@@ -1722,19 +1690,6 @@ internal sealed partial class ElectronSurface
     private ActionContext BuildActionContext(OperationContext operation) =>
         new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen, ChromiumMajor());
 
-    /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
-    private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
-
-    private string? LeftApp(AppWindow window) => FileBound.OutsideApp(window.Page.Url(), _app.AppDirectory);
-
-    private void RequireInsideApp(AppWindow window)
-    {
-        if (LeftApp(window) is { } left)
-        {
-            throw new ConfigurationException("POLICY_DENIED", left);
-        }
-    }
-
     /// <summary>
     /// The window an operation's input goes to: the one it names, else the shown one. <c>INVALID_STATE</c> while the app is not running or has no
     /// open window, and <c>ACTION_FAILED</c> for a window the operation names that has closed. Upstream's <c>requireWindow</c>.
@@ -1846,7 +1801,7 @@ internal sealed partial class ElectronSurface
             var raw = await Budgets
                 .AnswerWithinAsync(ReadTargetAsync(screen, Never()), s_traceRead)
                 .ConfigureAwait(false);
-            if (raw is not null && LeftApp(raw) is null)
+            if (raw is not null)
             {
                 sink(Locate.SnapshotOf(raw, ReadContext()));
             }

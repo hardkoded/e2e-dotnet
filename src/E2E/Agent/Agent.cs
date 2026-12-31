@@ -970,29 +970,16 @@ public sealed partial class Agent
         {
             // Upstream's judgment look asks the pixel fallback unless vision is off (`pixelFallback: vision !== false`), so a screen whose tree
             // cannot be read still answers with its pixels, and its listing says the tree is unavailable instead of listing nothing.
-            // A file app's pixels can show a frame of another local file, which no tree lists and no rule can place.
-            var fileApp = _scope.IsFileApp;
-            if (fileApp && vision == VisionMode.Only)
-            {
-                throw new TestException(
-                    "POLICY_DENIED",
-                    api
-                        + " was called with Vision = VisionMode.Only, but no screenshot of an app opened from a file is sent to a model"
-                );
-            }
-
             var seen = await Phases
                 .RetryingObserveAsync(
                     () =>
-                        vision == VisionMode.Off || fileApp
+                        vision == VisionMode.Off
                             ? _scope.ObserveTargetAsync(null, token)
                             : _scope.ObserveTargetAsync(JudgmentLook, token),
                     guard,
                     token
                 )
                 .ConfigureAwait(false);
-
-            Urls.CheckObservedLocation(seen.Location, _scope.BaseUrl);
 
             // Where the screen is, as the judgment reads it: the whole address off the app's origin, its path on it. An engine that reports no location reads its route.
             var judgedLocation = seen.Location is null
@@ -1065,7 +1052,7 @@ public sealed partial class Agent
         var withhold = vision == VisionMode.Only;
 
         // Only the pixels the call sends are part of the prompt's observation, so the prompt describes the image the model gets.
-        if (vision == VisionMode.Off || _scope.IsFileApp)
+        if (vision == VisionMode.Off)
         {
             return new Look(tree, null, prepared with { Pixels = null }, withhold, shape);
         }
@@ -1159,8 +1146,7 @@ public sealed partial class Agent
     // Best effort, never fails the step: none from an engine that captures none. Upstream's `captureEvidence` (`agent/index.ts`).
     private async Task<string?> KeepEvidenceAsync(CancellationToken token, CancellationToken cancellationToken)
     {
-        // Nothing checks where a second capture is taken, and a file app's page can leave its directory in between.
-        if (_scope.Artifacts is not { } artifacts || _scope.IsFileApp)
+        if (_scope.Artifacts is not { } artifacts)
         {
             return null;
         }
@@ -2360,9 +2346,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>The base URL a navigate action resolves against, under the same URL rule as <c>app.open</c>.</summary>
     public string? BaseUrl { get; init; }
-
-    /// <summary>Whether the app is a file the browser opens from disk (upstream's <c>isFileApp</c>): no pixels of it reach a model or a report.</summary>
-    public bool IsFileApp => Urls.IsFileAppUrl(BaseUrl);
 
     /// <summary>The origin of <see cref="BaseUrl"/>, which a link target on it shows without.</summary>
     public string? AppOrigin =>

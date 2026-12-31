@@ -34,9 +34,6 @@ internal sealed record FailureEvidenceOptions
     /// <summary>The app base URL's origin, whose link targets the screen lists as paths.</summary>
     public string? AppOrigin { get; init; }
 
-    /// <summary>The app's base URL: a file app that left the directory of its file keeps its location and nothing of the screen. Upstream's <c>appBase</c>.</summary>
-    public string? AppBase { get; init; }
-
     /// <summary>The attempt's artifact directory, where the screen and the screenshot go.</summary>
     public required string AttemptDir { get; init; }
 
@@ -122,15 +119,6 @@ internal sealed partial record FailureEvidence
             }
         }
 
-        // The screen withheld from a model is not written beside the report either: only where it was.
-        if (observation is not null && Urls.LeftFileApp(observation.Location, options.AppBase) is not null)
-        {
-            return new FailureEvidence
-            {
-                Url = TextRules.TruncateUtf8(options.Redactor.Redact(observation.Location!), MaxUrlBytes),
-            };
-        }
-
         if (observation is not null)
         {
             // The location rides on the observation when the platform has one.
@@ -175,8 +163,7 @@ internal sealed partial record FailureEvidence
             evidence = evidence with { Viewport = ViewportOf(observation) };
         }
 
-        // The screenshot is a second capture nothing places, so a file app gets none: its page can leave the directory in between.
-        if (!token.IsCancellationRequested && !Urls.IsFileAppUrl(options.AppBase))
+        if (!token.IsCancellationRequested)
         {
             evidence = await WithScreenshotAsync(evidence, options, token).ConfigureAwait(false);
         }
