@@ -229,13 +229,13 @@ public sealed class ValueExpectation<T>
         );
     }
 
-    /// <summary>Requires the property at the dotted <paramref name="path"/> to exist. A key that holds a dot needs the list form.</summary>
+    /// <summary>Requires the property at the dotted <paramref name="path"/> to exist. A key that holds a dot needs the list form; the list form also accepts an empty key.</summary>
     public void ToHaveProperty(string path) => HaveProperty(KeysOf(path), path, expected: null);
 
     /// <summary>Requires the property at the dotted <paramref name="path"/> to equal <paramref name="expected"/> by <see cref="ToEqual(object?)"/> rules.</summary>
     public void ToHaveProperty(string path, object? expected) => HaveProperty(KeysOf(path), path, [expected]);
 
-    /// <summary>Requires the property at <paramref name="path"/>, one key per element, to exist.</summary>
+    /// <summary>Requires the property at <paramref name="path"/>, one key per element, to exist. An element may be an empty key.</summary>
     public void ToHaveProperty(IReadOnlyList<object> path) => HaveProperty(KeysOf(path), path, expected: null);
 
     /// <summary>Requires the property at <paramref name="path"/>, one key per element, to equal <paramref name="expected"/> by <see cref="ToEqual(object?)"/> rules.</summary>
@@ -513,7 +513,7 @@ public sealed class ValueExpectation<T>
 
     private void HaveProperty(IReadOnlyList<string> keys, object path, object?[]? expected)
     {
-        if (keys.Count == 0 || keys.Any(key => key.Length == 0))
+        if (keys.Count == 0 || (path is string && keys.Any(key => key.Length == 0)))
         {
             throw Failure($"toHaveProperty takes a dotted path or an array of keys, got {ValueFormat.Of(path)}");
         }
@@ -577,7 +577,7 @@ public sealed class ValueExpectation<T>
     /// <summary>The one body of the four ordering matchers: a number on the left, a phrase for the message.</summary>
     private void Compare(string name, double expected, Func<double, bool> holds, string phrase)
     {
-        var actual = NumberOf(name);
+        var actual = NumberOf(name, allowBigInt: true);
         Check(
             holds(actual),
             () => $"expected {ValueFormat.Number(actual)} to be {phrase} {ValueFormat.Number(expected)}",
@@ -585,12 +585,21 @@ public sealed class ValueExpectation<T>
         );
     }
 
-    private double NumberOf(string name)
+    private double NumberOf(string name, bool allowBigInt = false)
     {
         object? actual = _actual;
-        return ValueEquality.IsNumber(actual)
-            ? Convert.ToDouble(actual, CultureInfo.InvariantCulture)
-            : throw Failure($"{name} requires a number, got {ValueFormat.Of(actual)}");
+        if (ValueEquality.IsNumber(actual))
+        {
+            return Convert.ToDouble(actual, CultureInfo.InvariantCulture);
+        }
+
+        if (allowBigInt && actual is BigInteger big)
+        {
+            // Upstream's ordering matchers compare a bigint value as a number, as JavaScript does.
+            return (double)big;
+        }
+
+        throw Failure($"{name} requires a number, got {ValueFormat.Of(actual)}");
     }
 
     private string TextOf(string name)
@@ -860,11 +869,10 @@ internal static class ValueFormat
             {
                 var entries = ValueEquality
                     .Pairs(dictionary)
-                    .Where(entry => strict || entry.Value is not UndefinedValue)
                     .Select(entry =>
                         JsonQuote.Of(Convert.ToString(entry.Key, CultureInfo.InvariantCulture) ?? string.Empty)
                         + ":"
-                        + Of(entry.Value, seen, strict)
+                        + NestedOf(entry.Value, seen, strict)
                     );
                 return Named(value, strict) + "{" + string.Join(',', entries) + "}";
             }
@@ -876,7 +884,7 @@ internal static class ValueFormat
                 var shown = items
                     .Cast<object?>()
                     .Take(lazy ? 101 : int.MaxValue)
-                    .Select(item => item is UndefinedValue && !strict ? "null" : Of(item, seen, strict))
+                    .Select(item => NestedOf(item, seen, strict))
                     .ToList();
                 var more = lazy && shown.Count > 100;
                 return "[" + string.Join(',', more ? shown.Take(100) : shown) + (more ? ",..." : "") + "]";
@@ -884,14 +892,33 @@ internal static class ValueFormat
 
             var members = ValueEquality
                 .Members(value)
-                .Where(member => strict || member.Value is not UndefinedValue)
-                .Select(member => JsonQuote.Of(member.Key) + ":" + Of(member.Value, seen, strict));
+                .Select(member => JsonQuote.Of(member.Key) + ":" + NestedOf(member.Value, seen, strict));
             return Named(value, strict) + "{" + string.Join(',', members) + "}";
         }
         finally
         {
             seen.RemoveAt(seen.Count - 1);
         }
+    }
+
+    // The text of a value nested in an object or an array: as JSON.stringify's replacer, an undefined is the string
+    // "[undefined]", and a non-finite number is the string "[NaN]" and friends.
+    private static string NestedOf(object? value, Walk seen, bool strict)
+    {
+        if (!strict)
+        {
+            if (value is UndefinedValue)
+            {
+                return JsonQuote.Of("[undefined]");
+            }
+
+            if (value is double number && !double.IsFinite(number))
+            {
+                return JsonQuote.Of("[" + number + "]");
+            }
+        }
+
+        return Of(value, seen, strict);
     }
 
     private static string Bytes(ReadOnlySpan<byte> bytes) => "[" + string.Join(',', bytes.ToArray()) + "]";

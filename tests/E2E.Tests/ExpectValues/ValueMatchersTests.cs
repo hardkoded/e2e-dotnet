@@ -77,7 +77,7 @@ public sealed class ValueMatchersTests
         Expect.That(1).ToBe(1);
         Expect.That(double.NaN).ToBe(double.NaN);
         FailsWith(() => Expect.That<object>(new object()).ToBe(new object()), "to be");
-        FailsWith(() => Expect.That(0.0).ToBe(-0.0), "to be");
+        FailsWith(() => Expect.That(0.0).ToBe(-0.0), "^expected 0 to be -0$");
     }
 
     [Fact]
@@ -197,11 +197,73 @@ public sealed class ValueMatchersTests
     }
 
     [Fact]
+    public void Keeps_the_custom_message_when_a_value_matcher_precondition_fails()
+    {
+        FailsWith(
+            () => Expect.That((object?)null, "order response").ToMatchObject(new { ok = true }),
+            "^order response: toMatchObject requires an object, got null$"
+        );
+        FailsWith(
+            () => Expect.That(new { ok = true } as object, "order response").ToMatchObject(null!),
+            "^order response: toMatchObject takes an object to match against, got null$"
+        );
+        FailsWith(
+            () => Expect.That((object?)null, "items").ToHaveLength(1),
+            "^items: toHaveLength requires a value with a numeric length, got null$"
+        );
+        FailsWith(
+            () => Expect.That(new { }, "items").ToHaveLength(1),
+            "^items: toHaveLength requires a value with a numeric length, got "
+        );
+        FailsWith(
+            () => Expect.That(new { ok = true }, "payload").ToHaveProperty(""),
+            "^payload: toHaveProperty takes a dotted path or an array of keys, got \"\"$"
+        );
+        FailsWith(
+            () => Expect.That("abc", "banner").ToContain(42),
+            "^banner: toContain on a string requires a string, got 42$"
+        );
+        FailsWith(
+            () => Expect.That(42, "tags").ToContain('a'),
+            "^tags: toContain requires a string or collection, got 42$"
+        );
+        FailsWith(
+            () => Expect.That(42, "tags").ToContainEqual('a'),
+            "^tags: toContainEqual requires a collection, got 42$"
+        );
+        FailsWith(() => Expect.That(42, "handler").ToThrow(), "^handler: toThrow requires a function, got 42$");
+        FailsWith(
+            () => Expect.That(42, "heading").ToMatch(new Regex("ok")),
+            "^heading: toMatch requires a string, got 42$"
+        );
+        FailsWith(
+            () => Expect.That("60", "total").ToBeCloseTo(60),
+            "^total: toBeCloseTo requires a number, got \"60\"$"
+        );
+        FailsWith(
+            () => Expect.That(60, "total").ToBeCloseTo(60, -1),
+            "^total: toBeCloseTo digits must be a non-negative integer, got -1$"
+        );
+        FailsWith(
+            () => Expect.That("x", "score").ToBeGreaterThan(2),
+            "^score: toBeGreaterThan requires a number, got \"x\"$"
+        );
+        FailsWith(
+            () => Expect.That((object?)null, "order response").Not.ToMatchObject(new { ok = true }),
+            "^order response: toMatchObject requires an object, got null$"
+        );
+    }
+
+    [Fact]
     public void Partial_Keeps_comparing_a_number_with_a_bigint_bound()
     {
         // A bigint bound arrives as its double conversion, the only form the double parameter takes.
         Expect.That(5).ToBeGreaterThan((double)new BigInteger(3));
         FailsWith(() => Expect.That(5).Not.ToBeGreaterThan((double)new BigInteger(3)), "not to be greater than 3");
+        // A bigint value is compared as a number, as upstream's number-or-bigint check does.
+        Expect.That((BigInteger)10).ToBeGreaterThan(5);
+        Expect.That((BigInteger)10).ToBeGreaterThanOrEqual(10);
+        FailsWith(() => Expect.That((BigInteger)1).ToBeLessThan(1), "expected 1 to be less than 1");
     }
 
     /// <summary>A response as the web engine returns it; only <c>Url</c> and <c>Status</c> matter to <c>ToBeOK</c>.</summary>
@@ -645,6 +707,17 @@ public sealed class ValueMatchersTests
         Expect.That(user).ToHaveProperty("address.city", "London");
         Expect.That(user).ToHaveProperty(["address", "zip.code"], "N1");
         Expect.That(user).ToHaveProperty(["tags", 1], "b");
+        Expect
+            .That(
+                new
+                {
+                    packages = new Dictionary<string, object>
+                    {
+                        [""] = new Dictionary<string, object> { ["name"] = "app" },
+                    },
+                }
+            )
+            .ToHaveProperty(["packages", "", "name"], "app");
         Expect.That(user).ToHaveProperty("tags.0", "a");
         Expect.That(user).ToHaveProperty("none");
         Expect.That(user).ToHaveProperty("none", null);
