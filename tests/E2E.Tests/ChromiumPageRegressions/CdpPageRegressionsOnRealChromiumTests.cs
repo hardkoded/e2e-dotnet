@@ -1451,6 +1451,23 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Partial_Rejects_navigate_when_the_committed_document_body_fails_to_decode()
+    {
+        // Upstream then reads showsErrorPage(), which the port's page has no counterpart of.
+        await using var own = await TabAsync("/plain");
+        var target = new Uri(new Uri(own.Page.Url), "/bad-gzip").AbsoluteUri;
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            ((IBrowserSession)own.Session).GotoAsync(
+                target,
+                GotoWaitUntil.Load,
+                TimeSpan.FromSeconds(10),
+                CancellationToken.None
+            )
+        );
+        Assert.Contains("net::ERR_CONTENT_DECODING_FAILED at " + target, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Partial_Resolves_reload_and_back_to_a_page_that_loads_and_then_fails_its_own_script_redirect()
     {
         // Upstream then reads chrome-error://chromewebdata/. The port's page may still report the URL that failed.
@@ -3308,6 +3325,14 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 if (route == "/signin-down")
                 {
                     context.Response.Abort();
+                    return Task.CompletedTask;
+                }
+
+                if (route == "/bad-gzip")
+                {
+                    context.Response.ContentType = "text/html";
+                    context.Response.AddHeader("content-encoding", "gzip");
+                    context.Response.Close("not a gzip stream"u8.ToArray(), willBlock: false);
                     return Task.CompletedTask;
                 }
 

@@ -518,7 +518,12 @@ public sealed class BrowserClockTests
             {
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
                 await clock.PauseAtAsync(T0 + Hour);
+                Assert.Equal(
+                    "INVALID_ARGUMENT",
+                    (await Assert.ThrowsAsync<TestException>(() => clock.PauseAtAsync(T0))).Code
+                );
                 await OpenAsync(session, app);
+                Assert.Equal(T0 + Hour, (await ReadAsync(session)).Now);
                 await WebEngineAdapter
                     .SurfaceOf(session)!
                     .Page()
@@ -566,6 +571,11 @@ public sealed class BrowserClockTests
                     "context.clock.runFor: a page timer threw: Error: Calendar frame was detached",
                     detached.Message
                 );
+
+                await page.EvaluateAsync("() => { setTimeout(() => { throw 'payment-failed'; }, 10); }");
+                var text = await Assert.ThrowsAsync<TestException>(() => clock.RunForAsync(100));
+                Assert.Equal("EVALUATE_FAILED", text.Code);
+                Assert.Equal("context.clock.runFor: a page timer threw: payment-failed", text.Message);
 
                 await page.EvaluateAsync("() => { setInterval(() => undefined, 1); }");
                 var timeout = await Assert.ThrowsAsync<EngineException>(() => clock.RunForAsync(10 * Hour));

@@ -104,7 +104,25 @@ public sealed partial class WebEngineAdapter
                     }
 
                     var screencast = new VideoRecorder(dir, setup!.Screencast);
-                    await budget.WithinAsync(screencast.ArmAsync(page, token)).ConfigureAwait(false);
+                    var arming = screencast.ArmAsync(page, token);
+                    try
+                    {
+                        await budget.WithinAsync(arming).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // A start given up on may still begin: nothing else would stop that recording.
+                        _ = arming
+                            .ContinueWith(
+                                _ => screencast.AbandonAsync(CancellationToken.None),
+                                CancellationToken.None,
+                                TaskContinuationOptions.None,
+                                TaskScheduler.Default
+                            )
+                            .Unwrap();
+                        throw;
+                    }
+
                     _video = screencast;
                 }
                 catch (OperationCanceledException ex) when (token.IsCancellationRequested)

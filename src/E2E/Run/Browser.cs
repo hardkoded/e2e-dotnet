@@ -873,17 +873,21 @@ internal sealed class Browser
         return session.SetCookiesAsync(resolved, Token(cancellationToken));
     }
 
-    /// <summary>Sets the viewport size for the rest of the attempt.</summary>
+    /// <summary>
+    /// Sets the viewport size for the rest of the attempt. A negative side fails with <c>INVALID_ARGUMENT</c>, and a size the
+    /// browser rejects leaves the one before.
+    /// </summary>
     public Task SetViewportAsync(int width, int height, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        // The engine refuses a negative size inside the step. A zero leaves that axis to the browser, and records no viewport.
         return RunStepAsync(
             StepKind.Resource,
             "context.setViewport",
             "",
             () => Require("setViewport").SetViewportAsync(width, height, Token(cancellationToken)),
-            viewport: StepFactory is null ? null : new EngineStepViewport(width, height, DeviceScaleFactor)
+            viewport: StepFactory is null || width <= 0 || height <= 0
+                ? null
+                : new EngineStepViewport(width, height, DeviceScaleFactor)
         );
     }
 
@@ -1392,6 +1396,8 @@ internal sealed class Browser
         CancellationToken cancellationToken
     )
     {
+        Engine.WebEngineAdapter.ThrowIfAnyCrashed(session);
+
         // A route limited by `times` removes itself from a request-handler thread, so work from a snapshot.
         (NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)[] snapshot;
         lock (_routes)

@@ -14,6 +14,17 @@ namespace E2E.Engine;
 /// </summary>
 public sealed partial class WebEngineAdapter
 {
+    /// <summary>
+    /// <c>throwIfAnyCrashed</c> for an unroute that matches no route, which reaches the session with nothing to remove.
+    /// </summary>
+    internal static void ThrowIfAnyCrashed(IBrowserSession session)
+    {
+        if (session is IEngineSession engine && EngineSession.Unwrap(engine) is WebSession web)
+        {
+            web.ThrowIfAnyCrashed();
+        }
+    }
+
     private sealed partial class WebSession
     {
         // Each page's crash, which the input in flight on it waits for too.
@@ -54,6 +65,21 @@ public sealed partial class WebEngineAdapter
             if (Crashed(page))
             {
                 throw WebErrors.PageCrashed();
+            }
+        }
+
+        /// <summary>
+        /// Fails a call that reaches every tab while any of them is crashed (upstream's <c>throwIfAnyCrashed</c>): a renderer that
+        /// crashed may never answer it.
+        /// </summary>
+        internal void ThrowIfAnyCrashed()
+        {
+            foreach (var page in _context?.Pages ?? [])
+            {
+                if (!page.IsClosed)
+                {
+                    ThrowIfCrashed(page);
+                }
             }
         }
 
