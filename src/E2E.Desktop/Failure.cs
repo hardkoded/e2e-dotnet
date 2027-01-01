@@ -65,6 +65,51 @@ internal sealed class Failure : Exception
 
     public static Failure TimedOut(string what) => Refused(Codes.Timeout, $"{what} ran out of time");
 
+    /// <summary>How many available option labels a missing-option error lists before summarizing the rest.</summary>
+    public const int MaxListedOptions = 20;
+
+    /// <summary>Maximum Unicode scalar values shown for a single listed option label before truncating with <c>…</c>.</summary>
+    public const int MaxListedOptionChars = 80;
+
+    /// <summary>Formats a missing-option failure message, appending a deduplicated, bounded list of non-empty available option labels when any exist.</summary>
+    public static string MissingOptionMessage(string subject, string wanted, IReadOnlyList<string> available)
+    {
+        var unique = available
+            .Where(label => !string.IsNullOrWhiteSpace(label))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var message = $"{subject} has no option \"{wanted}\"";
+        if (unique.Count == 0)
+        {
+            return message;
+        }
+
+        var shown = string.Join(
+            ", ",
+            unique.Take(MaxListedOptions).Select(label => $"\"{TruncateOptionLabel(label)}\"")
+        );
+        var extra = unique.Count - MaxListedOptions;
+        return extra > 0 ? $"{message} (available: {shown}, and {extra} more)" : $"{message} (available: {shown})";
+    }
+
+    private static string TruncateOptionLabel(string label)
+    {
+        var scalars = 0;
+        var length = 0;
+        foreach (var rune in label.EnumerateRunes())
+        {
+            if (scalars == MaxListedOptionChars)
+            {
+                return string.Concat(label.AsSpan(0, length), "…");
+            }
+
+            scalars++;
+            length += rune.Utf16SequenceLength;
+        }
+
+        return label;
+    }
+
     /// <summary>The details of a stall the engine may read again past: <c>{ retryable: true }</c>.</summary>
     public static IReadOnlyDictionary<string, object?> Retryable { get; } =
         new Dictionary<string, object?> { ["retryable"] = true };

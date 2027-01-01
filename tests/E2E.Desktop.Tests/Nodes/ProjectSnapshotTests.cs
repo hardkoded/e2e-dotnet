@@ -904,4 +904,49 @@ public sealed class ProjectSnapshotTests
             items.Select(node => (node.Name!, node.States?.Expanded))
         );
     }
+
+    [Fact]
+    public void Projects_toolbar_menu_buttons_as_expandable_buttons_with_their_open_menu_items()
+    {
+        var screen = Project(
+            Node(
+                "window",
+                "Calculator",
+                children:
+                [
+                    Node(
+                        "toolbar",
+                        children:
+                        [
+                            Node(
+                                "menubutton",
+                                "Mode",
+                                refId: "@s:e1",
+                                states: ["expanded"],
+                                actions: ["Click", "Expand", "Collapse"],
+                                children:
+                                [
+                                    Node(
+                                        "menu",
+                                        children:
+                                        [
+                                            Node("menuitem", "Basic", refId: "@s:e2", actions: ["Click"]),
+                                            Node("menuitem", "Scientific", refId: "@s:e3", actions: ["Click"]),
+                                        ]
+                                    ),
+                                ]
+                            ),
+                        ]
+                    ),
+                ]
+            )
+        );
+        var mode = All(screen.Root).First(node => node.Name == "Mode");
+        Assert.Equal("button", mode.Role);
+        Assert.True(mode.States?.Expanded);
+        Assert.Equal(
+            ["Basic", "Scientific"],
+            All(screen.Root).Where(node => node.Role == "menuitem").Select(node => node.Name!)
+        );
+    }
 }

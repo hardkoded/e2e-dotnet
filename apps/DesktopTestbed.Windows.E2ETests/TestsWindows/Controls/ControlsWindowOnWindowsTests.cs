@@ -149,4 +149,25 @@ public sealed class ControlsWindowOnWindowsTests : TestbedTest
         );
         Assert.That(refused.ToString(), Does.Match("disabled"));
     }
+
+    [Test]
+    public async Task Selects_preset_options_on_editable_and_read_only_combo_boxes_and_lists_available_options_on_miss()
+    {
+        var fontSize = Controls.GetByRole("combobox", "Font size");
+        await fontSize.SelectOptionAsync("24");
+        await Expect.That(fontSize).ToHaveValueAsync("24");
+        await Expect.That(Controls.GetByTestId("controls-status")).ToHaveTextAsync("Font size 24");
+
+        var missingEditable = await RefusedAsync(() => fontSize.SelectOptionAsync("15"));
+        Assert.That((missingEditable as E2EException)?.Code, Is.EqualTo("ACTION_FAILED"));
+        Assert.That(missingEditable.Message, Does.Match("no option \"15\""));
+        await Expect.That(fontSize).ToHaveValueAsync("24");
+
+        var missingPlan = await RefusedAsync(() => Screen.GetByRole("combobox", "Plan").SelectOptionAsync("Platinum"));
+        Assert.That((missingPlan as E2EException)?.Code, Is.EqualTo("ACTION_FAILED"));
+        Assert.That(
+            missingPlan.Message,
+            Does.Match("no option \"Platinum\" \\(available: \"Free\", \"Pro\", \"Team\", \"Enterprise\"\\)")
+        );
+    }
 }
