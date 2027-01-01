@@ -63,7 +63,7 @@ internal interface IAppsHost
 
     ScreenRest Rest { get; }
 
-    Task<Screens.Capture> ReadInteractive(EngineCall operation, InputBudget input);
+    Task ReadInteractive(EngineCall operation, InputBudget input);
 
     void ScreenReplaced();
 }
@@ -178,12 +178,15 @@ internal sealed class SurfaceApps
                 return running == Running.No ? Running.Yes : running;
             }
 
-            var running = relaunch ? Running.No : await Brought().ConfigureAwait(false);
-            await OpenReadable(
+            await StartApp(
                     app,
-                    running,
+                    relaunch ? Running.No : await Brought().ConfigureAwait(false),
                     new StartOptions(),
-                    operation,
+                    operation
+                )
+                .ConfigureAwait(false);
+            await EnsureReadable(
+                    app,
                     new EngineCall(operation.Signal, TimeSpan.FromMilliseconds(LaunchReadRetryCapMs), operation.Origin)
                 )
                 .ConfigureAwait(false);
@@ -328,14 +331,14 @@ internal sealed class SurfaceApps
                 throw new TestException("INVALID_ARGUMENT", $"{problem}; pass {{ restart: true }}{hint}");
             }
 
-            await OpenReadable(
+            await StartApp(
                     app,
                     running,
                     new StartOptions(options.LaunchArguments, options.LaunchArgumentValues, options.Permissions),
-                    Remaining(),
                     Remaining()
                 )
                 .ConfigureAwait(false);
+            await EnsureReadable(app, Remaining()).ConfigureAwait(false);
         });
     }
 
@@ -519,16 +522,13 @@ internal sealed class SurfaceApps
             );
         }
 
-        var starts = target is not null && target == pinned && _open?.Launched.ContainsKey(target) != true;
-        var linkStarts = starts && Declared.LaunchArguments is null;
-        if (linkStarts && target is not null && Declared.Permissions is not null)
+        if (target is not null && target == pinned)
         {
-            await PresetPermissions(target, Declared.Permissions, remaining).ConfigureAwait(false);
-        }
-
-        if (starts && !linkStarts && target is not null)
-        {
-            await StartApp(target, Running.No, new StartOptions(), remaining()).ConfigureAwait(false);
+            var running = await IsRunning(target, remaining()).ConfigureAwait(false);
+            if (running != Running.Yes)
+            {
+                await StartApp(target, running, new StartOptions(), remaining()).ConfigureAwait(false);
+            }
         }
 
         var bundleId = target is null ? null : await BundleIdOf(target, remaining(), "open").ConfigureAwait(false);
@@ -536,7 +536,7 @@ internal sealed class SurfaceApps
         {
             BundleId = bundleId,
             Url = Links.Href(url),
-            Relaunch = linkStarts,
+            Relaunch = false,
             Arguments = [],
             Environment = new Dictionary<string, string>(StringComparer.Ordinal),
         };
@@ -813,7 +813,7 @@ internal sealed class SurfaceApps
         }
     }
 
-    private async Task<Screens.Capture> EnsureReadable(string app, EngineCall operation)
+    private async Task EnsureReadable(string app, EngineCall operation)
     {
         var label = $"open {app}";
         var sameHandle = SameHandle();
@@ -832,7 +832,8 @@ internal sealed class SurfaceApps
             try
             {
                 var read = new EngineCall(signal, until.Remaining(clock.GetUtcNow()), operation.Origin);
-                return await _host.ReadInteractive(read, _host.Rest.InputBudget(label, read)).ConfigureAwait(false);
+                await _host.ReadInteractive(read, _host.Rest.InputBudget(label, read)).ConfigureAwait(false);
+                return;
             }
             catch (Exception cause)
             {
@@ -879,74 +880,6 @@ internal sealed class SurfaceApps
             retryable: false,
             last
         );
-    }
-
-    /// <summary>Upstream's <c>openReadable</c>: one <c>open</c> that also restarts an Android app stuck behind its crash dialog.</summary>
-    private async Task OpenReadable(
-        string app,
-        Running running,
-        StartOptions options,
-        EngineCall operation,
-        EngineCall readOperation
-    )
-    {
-        var resumes = running != Running.No;
-        var android = _platform == Platform.Android;
-        var before = resumes && android ? await FrontPackage(operation) : null;
-        await StartApp(app, running, options, operation).ConfigureAwait(false);
-        var opened = await EnsureReadable(app, readOperation).ConfigureAwait(false);
-        if (!android || !Nodes.ShowsCrashDialog(opened.Raw.Nodes))
-        {
-            return;
-        }
-
-        var id = _open?.Launched.GetValueOrDefault(app) ?? app;
-        if (resumes)
-        {
-            if (before is null || before == id)
-            {
-                return;
-            }
-
-            await StartApp(app, Running.No, options, operation).ConfigureAwait(false);
-            opened = await EnsureReadable(app, readOperation).ConfigureAwait(false);
-        }
-
-        var front = await FrontPackage(operation);
-        var crashed = Nodes.ShowsCrashDialog(opened.Raw.Nodes)
-            ? front is not null || resumes
-            : front is not null && front == before;
-        if (front != id && crashed)
-        {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"open {app} failed: the app crashed as it started",
-                retryable: false
-            );
-        }
-    }
-
-    /// <summary>Upstream's <c>frontPackage</c>: the identity of the app in front, when the device can say.</summary>
-    private async Task<string?> FrontPackage(EngineCall operation)
-    {
-        ForegroundAppInfo? front;
-        try
-        {
-            front = await _link
-                .Command("foreground app", (driver, call) => driver.ForegroundApp(call), operation)
-                .ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            if (operation.Signal.IsCancellationRequested)
-            {
-                throw;
-            }
-
-            return null;
-        }
-
-        return front?.BundleId is { Length: > 0 } bundleId ? bundleId : front?.Name;
     }
 
     private async Task<T> AppCommand<T>(string label, Run<T> run, EngineCall operation)

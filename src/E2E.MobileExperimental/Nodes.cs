@@ -49,10 +49,6 @@ internal static partial class Nodes
 
     private const string SecureKind = "secure-text-field";
 
-    private const string AndroidCloseApp = "android:id/aerr_close";
-
-    private const string AndroidWaitForApp = "android:id/aerr_wait";
-
     private const string HorizontalScrollKind = "horizontal-scroll-view";
 
     private const int KindCacheLimit = 1024;
@@ -235,23 +231,6 @@ internal static partial class Nodes
         var children = node.Children ?? [];
         return children.Count > 0 && children.All(child => child.Role == "text" && child.Children is null);
     }
-
-    /// <summary>Upstream's <c>showsCrashDialog</c>: a set of nodes holds the Android crash dialog of an app, without the wait-for-app one.</summary>
-    public static bool ShowsCrashDialog(IReadOnlyList<RawNode> nodes) =>
-        nodes.Any(node => node.Identifier == AndroidCloseApp)
-        && !nodes.Any(node => node.Identifier == AndroidWaitForApp);
-
-    private static readonly HashSet<string> s_singleLineKinds =
-    [
-        "text-field",
-        "textfield",
-        "search-field",
-        "secure-text-field",
-        "securetextfield",
-    ];
-
-    /// <summary>Upstream's <c>holdsOneLine</c>: a node whose single-line field kinds would press Return for a line break.</summary>
-    public static bool HoldsOneLine(ProjectedNode entry) => s_singleLineKinds.Contains(entry.Kind);
 
     public static SemanticNode WithEmptyState(SemanticNode node) =>
         node.States?.Secure == true

@@ -155,6 +155,49 @@ public sealed class InputFreshnessTests
     }
 
     [Theory]
+    [InlineData("text-field", "abc\n", "UNSUPPORTED_CAPABILITY", null)]
+    [InlineData("text-view", "line1\nline2", "filled", """{"ref":"@e20","text":"line1\nline2"}""")]
+    public async Task Fills_a_line_break_into_an_iOS_field_only_when_it_holds_several_lines_as_typing_starts(
+        string type,
+        string value,
+        string outcome,
+        string? sent
+    )
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Account(change: field => field with { Type = "text-view" }));
+        var field = await Observed(session, "Account");
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Account(change: held => held with { Type = type }));
+
+        var result = "filled";
+        try
+        {
+            await session.PerformAsync(
+                field,
+                new LocatorAction.Fill(value),
+                OperationContext.Test,
+                CancellationToken.None
+            );
+        }
+        catch (EngineException cause)
+        {
+            result = cause.Code;
+        }
+
+        Assert.Equal(outcome, result);
+        var args = h.Fake.LastArgs("interactions.fill");
+        if (sent is null)
+        {
+            Assert.Null(args);
+        }
+        else
+        {
+            JsonAssert.Args(sent, Strip(args!));
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(RejectsCases))]
     public async Task Rejects_an_unclassified_iOS_element_for_origin_and_kind(
         OperationOrigin origin,

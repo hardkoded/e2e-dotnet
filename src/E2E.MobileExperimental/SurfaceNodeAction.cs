@@ -234,13 +234,6 @@ internal sealed partial class NodeAction
                     ?? throw Support.NotActionable($"node {target.Id} has no bounds to hover over");
                 return await _input.Send(call => _driver.Hover(hoverAim.Point, call)).ConfigureAwait(false);
             case LocatorAction.Fill fill:
-                if (target.OneLine && (fill.Value.Contains('\r') || fill.Value.Contains('\n')))
-                {
-                    throw Support.Unsupported(
-                        $"agent-device cannot fill a line break into single-line field node {target.Id}: the device would press Return, which moves focus or submits the form. Remove the line break, and press Enter on the field to submit."
-                    );
-                }
-
                 return await Fill(target, fill.Value, fill.Sensitive).ConfigureAwait(false);
             case LocatorAction.Clear:
                 return await Fill(target, "", false).ConfigureAwait(false);

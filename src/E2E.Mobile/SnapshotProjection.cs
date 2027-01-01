@@ -85,6 +85,30 @@ public static partial class SnapshotProjection
 
     private static readonly HashSet<string> TextInputRoles = ["textbox", "searchbox", "combobox"];
 
+    private static readonly HashSet<string> SingleLineKinds =
+    [
+        "text-field",
+        "textfield",
+        "search-field",
+        "secure-text-field",
+        "securetextfield",
+    ];
+
+    private const string AndroidCloseApp = "android:id/aerr_close";
+
+    private const string AndroidWaitForApp = "android:id/aerr_wait";
+
+    /// <summary>Whether a field takes one line only, so a typed line break would press Return. Upstream's <c>holdsOneLine</c>.</summary>
+    internal static bool HoldsOneLine(ProjectedNode entry) => SingleLineKinds.Contains(entry.Kind);
+
+    /// <summary>
+    /// Whether the screen shows Android's crash dialog. The dialog of an app that is only slow to respond offers to wait,
+    /// and does not count. Upstream's <c>showsCrashDialog</c>.
+    /// </summary>
+    internal static bool ShowsCrashDialog(IReadOnlyList<RawNode> nodes) =>
+        nodes.Any(node => node.Identifier == AndroidCloseApp)
+        && !nodes.Any(node => node.Identifier == AndroidWaitForApp);
+
     /// <summary>Roles <c>ToBeEmpty</c> reads by value, as Playwright reads an input or textarea.</summary>
     private static readonly HashSet<string> FieldRoles = ["textbox", "searchbox"];
 

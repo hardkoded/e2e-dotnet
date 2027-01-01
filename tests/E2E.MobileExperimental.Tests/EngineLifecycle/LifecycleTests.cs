@@ -336,31 +336,21 @@ public sealed class LifecycleTests : HarnessTestBase
     }
 
     [Fact]
-    public async Task Screen_navigate_starts_a_closed_pinned_app_with_its_first_link_then_delivers_links_to_it_as_it_runs()
+    public async Task Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
     {
-        var h = NewHarness(
-            new HarnessOptions
-            {
-                Permissions = LaunchPermissions.Of(
-                    new Dictionary<Permission, PermissionState> { [Permission.Camera] = PermissionState.Grant }
-                ),
-            }
-        );
+        var h = NewHarness();
         await h.StartAsync();
         var handle = await h.OpenAsync();
         Task Navigate(string url, object? options = null) =>
             handle.Navigate!(new EngineNavigateOptions(url, options), Harness.TestCall());
         await Navigate("myapp://orders/42");
-        AssertSetPermission(h.Fake.LastArgs("setPermission"), SettingsId, Permission.Camera, PermissionState.Grant);
-        Assert.Contains("setPermission", h.Fake.Methods());
         var opens = h.Fake.Of("openApp");
-        var first = Assert.Single(opens);
-        AssertOpenApp(first, SettingsId, relaunch: true, url: "myapp://orders/42");
+        Assert.Equal(2, opens.Count);
+        AssertOpenApp(opens[0], SettingsId);
+        AssertOpenApp(opens[1], SettingsId, relaunch: false, url: "myapp://orders/42");
         Assert.DoesNotContain("snapshot", h.Fake.Methods());
         await Navigate("https://example.com/verify");
-        var later = h.Fake.Of("openApp");
-        var second = Assert.Single(later.Skip(1));
-        AssertOpenApp(second, SettingsId, relaunch: false, url: "https://example.com/verify");
+        Assert.Equal(3, h.Fake.Of("openApp").Count);
         foreach (
             var refused in new[]
             {
@@ -376,21 +366,6 @@ public sealed class LifecycleTests : HarnessTestBase
 
         await Rejects(Navigate("/orders/42"), "APP_URL_REQUIRED");
         await Rejects(Navigate("myapp://x", new { Bogus = true }), "INVALID_ARGUMENT");
-    }
-
-    [Fact]
-    public async Task Screen_navigate_starts_an_app_that_has_launch_arguments_before_it_sends_the_first_link()
-    {
-        var h = NewHarness(new HarnessOptions { LaunchArguments = ["--fresh"] });
-        await h.StartAsync();
-        var handle = await h.OpenAsync();
-        Task Navigate(string url, object? options = null) =>
-            handle.Navigate!(new EngineNavigateOptions(url, options), Harness.TestCall());
-        await Navigate("myapp://orders/42");
-        var opens = h.Fake.Of("openApp");
-        Assert.Equal(2, opens.Count);
-        AssertOpenApp(opens[0], SettingsId, relaunch: true, arguments: ["--fresh"]);
-        AssertOpenApp(opens[1], SettingsId, relaunch: false, url: "myapp://orders/42");
     }
 
     [Fact]

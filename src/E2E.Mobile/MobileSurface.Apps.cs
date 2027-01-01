@@ -86,10 +86,74 @@ internal sealed partial class MobileSurface
         OpenAppOptions? options = null,
         CancellationToken cancellationToken = default,
         InputBudget? budget = null
+    ) => await OpenReadableAsync(app, options, cancellationToken, budget).ConfigureAwait(false);
+
+    /// <summary>
+    /// Launches <paramref name="app"/> and reads its screen. An Android app that sits behind its crash dialog after that is
+    /// restarted once, and an app that crashes as it starts fails the call. Upstream's <c>openReadable</c>.
+    /// </summary>
+    private async Task OpenReadableAsync(
+        string app,
+        OpenAppOptions? options,
+        CancellationToken cancellationToken,
+        InputBudget? budget
     )
     {
+        options ??= new OpenAppOptions();
+        var resumes = !options.Relaunch;
+        var android = Options.Platform == MobilePlatform.Android;
+        var before = resumes && android ? await FrontPackageAsync(cancellationToken).ConfigureAwait(false) : null;
         await StartAppAsync(app, options, cancellationToken).ConfigureAwait(false);
-        await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
+        var opened = await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
+        if (!android || !SnapshotProjection.ShowsCrashDialog(opened.Nodes))
+        {
+            return;
+        }
+
+        var id = _launchedIds.GetValueOrDefault(app) ?? app;
+        if (resumes)
+        {
+            if (before is null || before == id)
+            {
+                return;
+            }
+
+            await StartAppAsync(app, options with { Relaunch = true }, cancellationToken).ConfigureAwait(false);
+            opened = await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
+        }
+
+        var front = await FrontPackageAsync(cancellationToken).ConfigureAwait(false);
+        var crashed = SnapshotProjection.ShowsCrashDialog(opened.Nodes)
+            ? front is not null || resumes
+            : front is not null && front == before;
+        if (front != id && crashed)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"open {app} failed: the app crashed as it started",
+                retryable: false
+            );
+        }
+    }
+
+    /// <summary>The package of the app in front, when the device can say. Upstream's <c>frontPackage</c>.</summary>
+    private async Task<string?> FrontPackageAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var front = await CommandAsync(
+                    "foreground app",
+                    DeviceMethods.CommandAppState,
+                    new JsonObject(),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            return Text(front?["package"]);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <summary>Applies the launch options and permissions, then launches <paramref name="app"/>, in the caller's lifecycle operation. Upstream's <c>startApp</c>.</summary>
@@ -126,23 +190,34 @@ internal sealed partial class MobileSurface
         // The launch's own permissions win over the target's, as upstream's `options.permissions ?? configuredPermissions(app)`.
         var all = options.AllPermissions || (options.Permissions is null && configured && _app.AllPermissions);
         var permissions = options.Permissions ?? (configured ? _app.Permissions : null);
+        // Before the launch, never after: iOS terminates a running app whose permission changed, and Android one
+        // whose permission was revoked, so a change after the launch would leave the test on no screen.
+        await PresetPermissionsAsync(app, all, permissions, cancellationToken).ConfigureAwait(false);
+
+        await TimedAsync("launch", () => LaunchAsync(app, relaunch, launchArguments, cancellationToken))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Sets the permissions an app holds before it starts. Upstream's <c>presetPermissions</c>.</summary>
+    private async Task PresetPermissionsAsync(
+        string app,
+        bool all,
+        IReadOnlyDictionary<DevicePermission, PermissionState>? permissions,
+        CancellationToken cancellationToken
+    )
+    {
         if (all)
         {
-            // 'all' is one agent-device `all` grant on either platform (upstream's presetPermissions).
+            // 'all' is one agent-device `all` grant on either platform.
             await SetAllPermissionsAsync(app, PermissionState.Grant, cancellationToken).ConfigureAwait(false);
         }
         else if (permissions is not null)
         {
-            // Before the launch, never after: iOS terminates a running app whose permission changed, and Android one
-            // whose permission was revoked, so a change after the launch would leave the test on no screen.
             foreach (var (permission, state) in permissions)
             {
                 await SetPermissionAsync(permission, state, app, cancellationToken).ConfigureAwait(false);
             }
         }
-
-        await TimedAsync("launch", () => LaunchAsync(app, relaunch, launchArguments, cancellationToken))
-            .ConfigureAwait(false);
     }
 
     /// <summary>Pause between readiness snapshot retries after a launch whose snapshot hit a transient startup state.</summary>
@@ -166,7 +241,11 @@ internal sealed partial class MobileSurface
     /// <c>APP_NOT_RUNNING</c> errors stop after <see cref="LaunchReadRetryCap"/> so a crashing app fails promptly instead of burning
     /// the full timeout. Upstream's <c>ensureReadable</c>.
     /// </summary>
-    private async Task EnsureReadableAsync(string app, CancellationToken cancellationToken, InputBudget? budget)
+    private async Task<RawSnapshot> EnsureReadableAsync(
+        string app,
+        CancellationToken cancellationToken,
+        InputBudget? budget
+    )
     {
         var label = $"open {app}";
         var held = Held;
@@ -189,8 +268,7 @@ internal sealed partial class MobileSurface
             var reads = InputBudget(label, left >= Time.Unbounded ? Time.Unbounded : left, cancellationToken);
             try
             {
-                await SnapshotAsync(true, reads, cancellationToken).ConfigureAwait(false);
-                return;
+                return await SnapshotAsync(true, reads, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception cause)
             {
@@ -510,11 +588,19 @@ internal sealed partial class MobileSurface
             );
         }
 
-        // A pinned app this handle has not launched yet starts fresh first, with the target's permissions and launch
-        // arguments, so the link reaches a clean process rather than one an earlier test left behind.
-        if (target is not null && target == PinnedApp && !_appSession)
+        // A pinned app this handle has not launched yet starts fresh, so the link reaches a clean process rather than one
+        // an earlier test left behind. The link itself starts it, so the app can build the screens behind the linked one;
+        // an app with launch arguments is launched first, since the link carries none.
+        var starts = target is not null && target == PinnedApp && !_appSession;
+        var linkStarts = starts && _app.LaunchArguments is null && _app.LaunchArgumentValues is null;
+        if (linkStarts)
         {
-            await StartAppAsync(target, new OpenAppOptions { Relaunch = true }, cancellationToken)
+            await PresetPermissionsAsync(target!, _app.AllPermissions, _app.Permissions, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (starts)
+        {
+            await StartAppAsync(target!, new OpenAppOptions { Relaunch = true }, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -525,16 +611,22 @@ internal sealed partial class MobileSurface
                 ("snapshot", JsonValue.Create(false)),
                 ("url", JsonValue.Create(url.AbsoluteUri))
             );
+        if (linkStarts)
+        {
+            args["relaunch"] = true;
+        }
+
         JsonNode? result;
         try
         {
-            result = await CommandAsync(
+            Task<JsonNode?> Deliver() =>
+                CommandAsync(
                     "screen.navigate",
                     (client, token) =>
                         SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
                     cancellationToken
-                )
-                .ConfigureAwait(false);
+                );
+            result = await (linkStarts ? TimedAsync("launch", Deliver) : Deliver()).ConfigureAwait(false);
         }
         catch (Exception error) when (target is not null && DeviceErrors.IsAppNotInstalled(error))
         {

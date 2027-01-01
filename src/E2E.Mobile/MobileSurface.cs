@@ -975,7 +975,7 @@ internal sealed partial class MobileSurface
             throw new TestException("INVALID_ARGUMENT", $"the app is already running; pass {{ restart: true }}{hint}");
         }
 
-        await OpenAppAsync(
+        await OpenReadableAsync(
                 app,
                 new OpenAppOptions
                 {

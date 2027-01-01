@@ -45,37 +45,6 @@ public sealed class InputFreshnessTests : EngineInputTestBase
         Assert.True(MsSince(h, startedAt) >= (origin == "test" ? 500 : 0));
     }
 
-    [Theory]
-    [InlineData("text-field", "abc\n", "UNSUPPORTED_CAPABILITY", null)]
-    [InlineData("text-view", "line1\nline2", "filled", "line1\nline2")]
-    public async Task Fills_a_line_break_into_an_iOS_field_only_when_it_holds_several_lines_as_typing_starts(
-        string type,
-        string value,
-        string outcome,
-        string? sent
-    )
-    {
-        var h = NewAuto();
-        await OpenHandle(h);
-        h.Fake.Respond("snapshot", () => Form(237, role: "text-view"));
-        var field = await Observed(h, "Account");
-        h.Fake.Respond("snapshot", () => Form(237, role: type));
-        if (outcome == "UNSUPPORTED_CAPABILITY")
-        {
-            var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
-                Perform(h, field, new LocatorAction.Fill(value), TestCall())
-            );
-            Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
-            Assert.Empty(h.Fake.Of("fill"));
-        }
-        else
-        {
-            await Perform(h, field, new LocatorAction.Fill(value), TestCall());
-            var fill = Args<FillParams>(h, "fill");
-            Assert.Equal(sent, fill.Text);
-        }
-    }
-
     [Fact]
     public async Task Fills_an_Android_field_that_is_only_named_like_a_password_field()
     {

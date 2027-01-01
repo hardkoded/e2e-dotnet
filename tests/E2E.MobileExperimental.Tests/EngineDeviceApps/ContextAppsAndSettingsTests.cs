@@ -508,7 +508,12 @@ public sealed class ContextAppsAndSettingsTests : HarnessTestBase
 
         before = await Change(null);
         await Navigate(h, "myapp://orders/42");
-        AssertSent(h, before, Opening(ScreenHelpers.SettingsId, relaunch: false, url: "myapp://orders/42"));
+        AssertSent(
+            h,
+            before,
+            Opening(ScreenHelpers.SettingsId, relaunch: false, arguments: ["-Mode", "audit"]),
+            Opening(ScreenHelpers.SettingsId, relaunch: false, url: "myapp://orders/42")
+        );
 
         before = h.Fake.Calls.Count;
         await handle.OpenApp!(null, Harness.Operation());
