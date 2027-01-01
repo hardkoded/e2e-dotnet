@@ -303,18 +303,23 @@ internal sealed class UnfinishedBodyServer : IAsyncDisposable
                 ),
                 _stop.Token
             );
-            try
-            {
-                while (await stream.ReadAsync(buffer, _stop.Token) > 0) { }
-            }
-            catch (IOException)
-            {
-                // A reset is a release too.
-            }
-
+            await ReadUntilClosedAsync(stream, buffer);
             released.Add(status);
         }
 
         return [.. released];
+    }
+
+    [SlopwatchSuppress("SW003", "The client may close with a reset, which releases the connection too")]
+    private async Task ReadUntilClosedAsync(NetworkStream stream, byte[] buffer)
+    {
+        try
+        {
+            while (await stream.ReadAsync(buffer, _stop.Token) > 0) { }
+        }
+        catch (IOException)
+        {
+            // A reset is a release too.
+        }
     }
 }
