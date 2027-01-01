@@ -120,7 +120,7 @@ internal static partial class Runner
 
         public string RunId => AttemptReport.RunId;
 
-        public IArtifactStore? ArtifactStore => null;
+        public IArtifactStore? ArtifactStore => options.ArtifactStore ?? config.ArtifactStore;
 
         public CancellationToken InterruptSignal => interrupt;
 
