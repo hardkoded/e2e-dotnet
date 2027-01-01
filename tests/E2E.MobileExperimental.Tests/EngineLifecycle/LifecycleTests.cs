@@ -352,6 +352,7 @@ public sealed class LifecycleTests : HarnessTestBase
             handle.Navigate!(new EngineNavigateOptions(url, options), Harness.TestCall());
         await Navigate("myapp://orders/42");
         AssertSetPermission(h.Fake.LastArgs("setPermission"), SettingsId, Permission.Camera, PermissionState.Grant);
+        Assert.Contains("setPermission", h.Fake.Methods());
         var opens = h.Fake.Of("openApp");
         var first = Assert.Single(opens);
         AssertOpenApp(first, SettingsId, relaunch: true, url: "myapp://orders/42");
