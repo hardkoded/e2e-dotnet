@@ -2624,25 +2624,29 @@ internal static class PageScript
         }
         """;
 
-    // Whether the file input an upload sets is inert, up the flat tree (upstream's checkFileInput, node-ops.ts).
+    // Whether the file input an upload sets is inert, up the flat tree or behind a modal dialog (upstream's checkFileInput,
+    // node-ops.ts).
     public const string IsInertFileInput = """
         (node) => {
           const input = node instanceof HTMLInputElement ? node : (node.closest("label")?.control ?? node);
           for (let at = input; at !== null; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? null) {
             if (at.hasAttribute("inert")) return true;
           }
-          return false;
+          const modals = [...input.ownerDocument.querySelectorAll("dialog:modal")];
+          return modals.length > 0 && !modals[modals.length - 1].contains(input);
         }
         """;
 
     // Whether the node is a part of the focused editor that cannot take focus itself: upstream's focus op leaves focus on the editor
-    // for one (node-ops.ts), where Playwright's focus blurs it.
+    // for one (node-ops.ts), where Playwright's focus blurs it. A node that takes focus, such as a button, gets it here.
     public const string IsPartOfFocusedEditor = """
         (node) => {
-          if (!node.isContentEditable || node.matches('[tabindex], [contenteditable]')) return false;
+          if (!node.isContentEditable) return false;
           let host = node;
           while (host.parentElement?.isContentEditable === true) host = host.parentElement;
-          return host !== node && host.getRootNode().activeElement === host;
+          if (host === node || host.getRootNode().activeElement !== host) return false;
+          node.focus();
+          return host.getRootNode().activeElement === host;
         }
         """;
 

@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using E2E.Engine.InPage;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -47,10 +48,7 @@ internal static class WebTouch
     /// <summary>How often an actionability wait reads the page (upstream's poll condition interval).</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);
 
-    /// <summary>The alignments where a covered element is scrolled on each retry (upstream's <c>RETRY_ALIGNS</c>).</summary>
-    private static readonly string[] RetryAligns = ["end", "center", "start"];
-
-    private static readonly string?[] CoveredAligns = [null, .. RetryAligns];
+    private static readonly string?[] CoveredAligns = [null, .. NodeOps.RetryAligns];
 
     private static readonly int[] CoveredWaitsMs = [0, 20, 100, 100, 500];
 
@@ -1591,7 +1589,9 @@ internal static class WebTouch
                             else
                             {
                                 var frameAlign =
-                                    frameRetries == 0 ? "center" : RetryAligns[(frameRetries - 1) % RetryAligns.Length];
+                                    frameRetries == 0
+                                        ? "center"
+                                        : NodeOps.RetryAligns[(frameRetries - 1) % NodeOps.RetryAligns.Length];
                                 frameRetries++;
                                 await ToPageAsync(page, frame, local, frameAlign, budget, closedRootsKey)
                                     .ConfigureAwait(false);
@@ -1633,7 +1633,7 @@ internal static class WebTouch
                                     var frameAlign =
                                         frameRetries == 0
                                             ? "center"
-                                            : RetryAligns[(frameRetries - 1) % RetryAligns.Length];
+                                            : NodeOps.RetryAligns[(frameRetries - 1) % NodeOps.RetryAligns.Length];
                                     frameRetries++;
                                     await ToPageAsync(page, frame, local, frameAlign, budget, closedRootsKey)
                                         .ConfigureAwait(false);
@@ -2859,7 +2859,7 @@ internal static class WebTouch
         {
             budget.ThrowIfCancellationRequested();
             split = null;
-            var align = covered ? RetryAligns[retries++ % RetryAligns.Length] : null;
+            var align = covered ? NodeOps.RetryAligns[retries++ % NodeOps.RetryAligns.Length] : null;
             covered = false;
 
             // Checked before any scroll, as a tap's wait does: a hidden or inert node, or one with no area, is not worth moving the page for.
@@ -3100,7 +3100,8 @@ internal static class WebTouch
 
             // Something in a frame above, such as the page's sticky chrome, covers the frame where the swipe would start: the frame is
             // scrolled within the frames above it, as a tap's wait does.
-            var frameAlign = frameRetries == 0 ? "center" : RetryAligns[(frameRetries - 1) % RetryAligns.Length];
+            var frameAlign =
+                frameRetries == 0 ? "center" : NodeOps.RetryAligns[(frameRetries - 1) % NodeOps.RetryAligns.Length];
             frameRetries++;
             await ToPageAsync(page, frame, local, frameAlign, budget, closedRootsKey).ConfigureAwait(false);
             reason = "the frame it is in is hidden, or something covers the frame where the swipe would start";

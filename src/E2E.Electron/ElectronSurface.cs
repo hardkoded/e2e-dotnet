@@ -38,10 +38,10 @@ internal sealed partial class ElectronSurface
     /// <summary>How long a read waits for a crashed window to load again.</summary>
     private static readonly TimeSpan s_crashReloadWait = TimeSpan.FromSeconds(2);
 
-    /// <summary>How long the read that hands the trace an action's screen may take.</summary>
     /// <summary>How often a read with no open window looks for one. Upstream's <c>WINDOW_POLL_MS</c>.</summary>
     private static readonly TimeSpan s_windowPoll = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>How long the read that hands the trace an action's screen may take.</summary>
     private static readonly TimeSpan s_traceRead = TimeSpan.FromSeconds(1);
 
     /// <summary>How long a window gets to say its document's title.</summary>
