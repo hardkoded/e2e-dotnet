@@ -338,12 +338,20 @@ public sealed class LifecycleTests : HarnessTestBase
     [Fact]
     public async Task Screen_navigate_starts_a_closed_pinned_app_with_its_first_link_then_delivers_links_to_it_as_it_runs()
     {
-        var h = NewHarness();
+        var h = NewHarness(
+            new HarnessOptions
+            {
+                Permissions = LaunchPermissions.Of(
+                    new Dictionary<Permission, PermissionState> { [Permission.Camera] = PermissionState.Grant }
+                ),
+            }
+        );
         await h.StartAsync();
         var handle = await h.OpenAsync();
         Task Navigate(string url, object? options = null) =>
             handle.Navigate!(new EngineNavigateOptions(url, options), Harness.TestCall());
         await Navigate("myapp://orders/42");
+        AssertSetPermission(h.Fake.LastArgs("setPermission"), SettingsId, Permission.Camera, PermissionState.Grant);
         var opens = h.Fake.Of("openApp");
         var first = Assert.Single(opens);
         AssertOpenApp(first, SettingsId, relaunch: true, url: "myapp://orders/42");
