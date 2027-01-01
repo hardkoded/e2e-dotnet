@@ -277,9 +277,12 @@ internal static class Emulator
 
         var serial = string.Create(CultureInfo.InvariantCulture, $"emulator-{port}");
         var reaped = false;
+        var cameUp = false;
         try
         {
             var booted = WaitUntilBooted(server, serial, (child, log), call);
+            // WaitUntilBooted only returns once the emulator booted, and throws otherwise.
+            cameUp = true;
             UnlockBoot(server, serial, call);
             call.Check();
             Reap(child);
@@ -290,7 +293,7 @@ internal static class Emulator
         {
             if (!reaped)
             {
-                End(child, avd, port, call);
+                End(child, avd, port, cameUp, call);
                 child.Dispose();
             }
 
@@ -520,11 +523,11 @@ internal static class Emulator
         child.HasExited && !(OperatingSystem.IsWindows() && child.ExitCode == 0) ? child.ExitCode : null;
 
     [SlopwatchSuppress("SW003", "As upstream: the child is killed whatever the console says, and may be gone already")]
-    public static void End(Process child, string avd, ushort port, Call call)
+    public static void End(Process child, string avd, ushort port, bool cameUp, Call call)
     {
-        // On Windows ending the child leaves the emulator, which its console ends. Once the child is gone, nothing tells
-        // whether the emulator on the port is the one it started.
-        if (OperatingSystem.IsWindows() && !child.HasExited)
+        // On Windows ending the child leaves the emulator, which its console ends. Once the child is gone, only a boot
+        // that came up tells that the emulator on the port is the one it started.
+        if (OperatingSystem.IsWindows() && (cameUp || !child.HasExited))
         {
             var ending = call.Cleanup(TimeSpan.FromSeconds(2));
             try
