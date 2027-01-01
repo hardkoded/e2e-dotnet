@@ -50,6 +50,7 @@ internal static partial class UrlGlob
         ['^'] = EncodedLiteral('^', UrlPath),
         ['{'] = EncodedLiteral('{', UrlPath),
         ['}'] = EncodedLiteral('}', UrlPath),
+        ['|'] = EncodedLiteral('|', UrlPath),
     };
 
     /// <summary>
@@ -78,8 +79,20 @@ internal static partial class UrlGlob
         {
             // The URL parser normalizes the whole string, query included, as it does the browser's URL, so the two compare as they are.
             var baseHref = BaseFor(value, baseOf);
-            var exact = WhatwgUrl.Parse(value, baseHref)?.Href ?? value;
-            return new UrlPattern(url => Serialized(url) == exact, exact);
+            var parsed = WhatwgUrl.Parse(value, baseHref);
+            var exact = parsed?.Href ?? value;
+            // A `|` in a path also matches its percent-encoded spelling, as Chromium reports.
+            var spellings = new HashSet<string>(StringComparer.Ordinal) { exact };
+            if (parsed is not null)
+            {
+                var encoded = PercentEncodePathPipes(exact);
+                if (!string.Equals(encoded, exact, StringComparison.Ordinal))
+                {
+                    spellings.Add(encoded);
+                }
+            }
+
+            return new UrlPattern(url => spellings.Contains(Serialized(url)), exact);
         }
 
         var (glob, pattern) = ResolveUrlPattern(value, baseOf);
@@ -152,6 +165,30 @@ internal static partial class UrlGlob
 
     /// <summary>The current URL as <c>urlMatches</c> compares it: serialized by the URL parser, else as given.</summary>
     private static string Serialized(string url) => WhatwgUrl.Parse(url)?.Href ?? url;
+
+    /// <summary>The <paramref name="href"/> with every <c>|</c> in its path replaced by <c>%7C</c>, the spelling Chromium reports.</summary>
+    private static string PercentEncodePathPipes(string href)
+    {
+        var start = href.IndexOf("://");
+        start = start < 0 ? 0 : start + 3;
+        while (start < href.Length && href[start] is not ('/' or '?' or '#'))
+        {
+            start++;
+        }
+
+        if (start >= href.Length || href[start] is not '/')
+        {
+            return href;
+        }
+
+        var end = start;
+        while (end < href.Length && href[end] is not ('?' or '#'))
+        {
+            end++;
+        }
+
+        return href[..start] + href[start..end].Replace("|", "%7C") + href[end..];
+    }
 
     /// <summary>Escapes one character for literal use inside a regex source.</summary>
     private static string EscapeRegexChar(string ch) =>
