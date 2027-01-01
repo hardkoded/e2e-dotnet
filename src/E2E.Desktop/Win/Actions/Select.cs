@@ -15,13 +15,13 @@ internal static unsafe partial class Actions
         RequireEnabled(element, "select");
         if (element.NativeWindow() is { } combo && Win32Combo(combo))
         {
-            SelectInCombo(combo, option, guard);
+            SelectInCombo(element, combo, option, guard);
             return;
         }
 
         var expand = ExpandCollapse(element);
         var opened = false;
-        var item = FindOption(element, option);
+        var (item, available) = FindOption(element, option);
         if (
             item is null
             && expand is not null
@@ -63,7 +63,7 @@ internal static unsafe partial class Actions
             {
                 try
                 {
-                    return FindOption(element, option) is not null;
+                    return FindOption(element, option).Item is not null;
                 }
                 catch (Failure)
                 {
@@ -72,7 +72,7 @@ internal static unsafe partial class Actions
             });
             try
             {
-                item = FindOption(element, option);
+                (item, available) = FindOption(element, option);
             }
             catch (Failure failure)
             {
@@ -82,7 +82,9 @@ internal static unsafe partial class Actions
 
         if (item is null)
         {
-            throw Close(Failure.Refused(Codes.ElementNotFound, $"the control has no option \"{option}\""));
+            throw Close(
+                Failure.Refused(Codes.ElementNotFound, Failure.MissingOptionMessage("the control", option, available))
+            );
         }
 
         var pick = SelectionItem(item)
@@ -153,6 +155,117 @@ internal static unsafe partial class Actions
         }
     }
 
+    /// <summary>Whether a Win32 combo box is a non-editable drop-down list (<c>CBS_DROPDOWNLIST</c>, no edit control or undo buffer).</summary>
+    private static bool Win32DropdownList(nint window)
+    {
+        const uint cbsDropDownList = 0x0003;
+        return (WindowList.Style(window) & cbsDropDownList) == cbsDropDownList;
+    }
+
+    /// <summary>
+    /// Restores a Win32 combo box's selection index and displayed text after silent <c>CB_SETCURSEL</c> writes, returning
+    /// whether both the selection index and text were verified to match what they were before. <c>CB_SETCURSEL</c> tells no one,
+    /// so the selection it had goes back unheard; an editable combo box may show text no option holds, which only
+    /// <c>WM_SETTEXT</c> puts back.
+    /// </summary>
+    private static bool RestoreCombo(nint combo, nint selected, string original)
+    {
+        const uint cbGetCurSel = 0x0147;
+        const uint cbSetCurSel = 0x014E;
+        _ = Ask(combo, cbSetCurSel, unchecked((nuint)selected), 0);
+        if (ShownText(combo) != original)
+        {
+            var wide = original + "\0";
+            fixed (char* back = wide)
+            {
+                _ = Ask(combo, Native.WmSetText, 0, (nint)back);
+            }
+        }
+
+        return Ask(combo, cbGetCurSel, 0, 0) == selected && ShownText(combo) == original;
+    }
+
+    /// <summary>
+    /// Available option labels of a Win32 combo box for missing-option errors: reads UI Automation descendants when present; for a
+    /// non-editable <c>CBS_DROPDOWNLIST</c> with no UIA descendants while closed, probes each item silently via
+    /// <c>CB_SETCURSEL</c> + <c>WM_GETTEXT</c> (never <c>CB_GETLBTEXT</c>, which takes no buffer size) and verifies restoration.
+    /// Editable combo boxes without UIA descendants omit the list rather than rewriting their edit control and clearing undo
+    /// history. Never sends restoration writes after cancellation; fails as delivered when prior probe writes cannot be restored.
+    /// </summary>
+    private static List<string> ComboOptions(Element element, nint combo, string option, long count, Guard guard)
+    {
+        const uint cbGetCurSel = 0x0147;
+        const uint cbSetCurSel = 0x014E;
+        try
+        {
+            var (_, listed) = FindOption(element, option);
+            if (listed.Count > 0)
+            {
+                return listed;
+            }
+        }
+        catch (Failure)
+        {
+            // The list is only a diagnostic: a control that cannot be walked has its items probed below.
+        }
+
+        if (count == 0 || !Win32DropdownList(combo))
+        {
+            return [];
+        }
+
+        guard.Go("select");
+        if (Ask(combo, cbGetCurSel, 0, 0) is not { } selected || ShownText(combo) is not { } original)
+        {
+            return [];
+        }
+
+        guard.Live("select");
+        var available = new List<string>((int)Math.Min(count, 64));
+        for (long index = 0; index < count; index++)
+        {
+            if (index > 0)
+            {
+                try
+                {
+                    guard.Go("select");
+                }
+                catch (Failure failure)
+                {
+                    if (guard.Run.Cancelled())
+                    {
+                        throw failure.Delivered();
+                    }
+
+                    throw RestoreCombo(combo, selected, original) ? failure : failure.Delivered();
+                }
+            }
+
+            if (Ask(combo, cbSetCurSel, (nuint)index, 0) == (nint)index && ShownText(combo) is { } text)
+            {
+                available.Add(text);
+            }
+        }
+
+        if (guard.Run.Cancelled())
+        {
+            throw Failure.Unconfirmed(
+                Codes.Timeout,
+                "select: the action was cancelled before the original selection could be restored"
+            );
+        }
+
+        if (!RestoreCombo(combo, selected, original))
+        {
+            throw Failure.Unconfirmed(
+                Codes.ActionFailed,
+                $"{Failure.MissingOptionMessage("the control", option, available)} (the original selection could not be restored)"
+            );
+        }
+
+        return available;
+    }
+
     /// <summary>
     /// Chooses an option of a Win32 combo box as the user does from its drop-down list, without opening it. The combo box finds the
     /// options whose text is <paramref name="option"/> (its own search ignores case), and each is selected in turn
@@ -162,7 +275,7 @@ internal static unsafe partial class Actions
     /// while open offers UI Automation no item to select, and its Value pattern picks the first option that starts with the text,
     /// so neither is used.
     /// </summary>
-    private static void SelectInCombo(nint combo, string option, Guard guard)
+    private static void SelectInCombo(Element element, nint combo, string option, Guard guard)
     {
         const uint cbGetCount = 0x0146;
         const uint cbGetCurSel = 0x0147;
@@ -174,7 +287,6 @@ internal static unsafe partial class Actions
             Failure
                 .Refused(Codes.AppUnresponsive, "select: the combo box did not answer")
                 .WithDetails(Failure.Retryable);
-        Failure Missing() => Failure.Refused(Codes.ElementNotFound, $"the control has no option \"{option}\"");
         nint Answer(uint message, nuint wparam, nint lparam) =>
             Ask(combo, message, wparam, lparam) ?? throw Unanswered();
         string Shown() =>
@@ -184,6 +296,24 @@ internal static unsafe partial class Actions
         var wanted = option.Trim();
         var text = Mod.TextArg(wanted, "select") + "\0";
         var count = Math.Max((long)Answer(cbGetCount, 0, 0), 0);
+        Failure Missing()
+        {
+            try
+            {
+                return Failure.Refused(
+                    Codes.ElementNotFound,
+                    Failure.MissingOptionMessage(
+                        "the control",
+                        option,
+                        ComboOptions(element, combo, option, count, guard)
+                    )
+                );
+            }
+            catch (Failure failure)
+            {
+                return failure;
+            }
+        }
         // Each search starts after the last match and wraps to the top, so it ends once it comes back to the first.
         var matches = new List<nint>();
         var after = nuint.MaxValue;
@@ -216,39 +346,28 @@ internal static unsafe partial class Actions
             return;
         }
 
-        // `CB_SETCURSEL` tells no one, so the selection it had goes back unheard. An editable combo box may show text no
-        // option holds, which only `WM_SETTEXT` puts back.
         // What is put back is read after the wait for the window, as the app may have moved the selection while this waited,
         // and nothing is put back before this action has written one.
         (nint Selected, string Original)? saved = null;
-        void Restore()
-        {
-            if (saved is not var (was, original))
-            {
-                return;
-            }
-
-            _ = Ask(combo, cbSetCurSel, unchecked((nuint)was), 0);
-            if (ShownText(combo) != original)
-            {
-                var wide = original + "\0";
-                fixed (char* back = wide)
-                {
-                    _ = Ask(combo, Native.WmSetText, 0, (nint)back);
-                }
-            }
-        }
-
         void GoOrRestore()
         {
             try
             {
                 guard.Go("select");
             }
-            catch (Failure)
+            catch (Failure failure)
             {
-                Restore();
-                throw;
+                if (saved is not var (was, text))
+                {
+                    throw;
+                }
+
+                if (guard.Run.Cancelled())
+                {
+                    throw failure.Delivered();
+                }
+
+                throw RestoreCombo(combo, was, text) ? failure : failure.Delivered();
             }
         }
 
@@ -272,7 +391,25 @@ internal static unsafe partial class Actions
         if (chosen is not { } pick)
         {
             // Only a different case matched.
-            Restore();
+            if (saved is var (was, shown))
+            {
+                if (guard.Run.Cancelled())
+                {
+                    throw Failure.Unconfirmed(
+                        Codes.Timeout,
+                        "select: the action was cancelled before the original selection could be restored"
+                    );
+                }
+
+                if (!RestoreCombo(combo, was, shown))
+                {
+                    throw Failure.Unconfirmed(
+                        Codes.ActionFailed,
+                        $"the control has no option \"{option}\" (the original selection could not be restored)"
+                    );
+                }
+            }
+
             throw Missing();
         }
 
@@ -348,8 +485,8 @@ internal static unsafe partial class Actions
         _ = Ask(owner, Native.WmCommand, (lbnSelChange << 16) | id, window);
     }
 
-    /// <summary>The item of a list or a combo box whose name is <paramref name="option"/>, among the element's descendants.</summary>
-    private static Element? FindOption(Element element, string option)
+    /// <summary>The item of a list or a combo box whose name is <paramref name="option"/>, among the element's descendants, along with every selectable descendant's name for missing-option diagnostics.</summary>
+    private static (Element? Item, List<string> Available) FindOption(Element element, string option)
     {
         ElementArray items;
         try
@@ -363,6 +500,7 @@ internal static unsafe partial class Actions
         }
 
         var length = Or(items.Length, 0);
+        var available = new List<string>();
         for (var index = 0; index < length; index++)
         {
             Element item;
@@ -380,12 +518,22 @@ internal static unsafe partial class Actions
                 () => Uia.Current(item, UiaIds.IsSelectionItemPatternAvailable).AsBool() ?? false,
                 false
             );
-            if (selectable && named?.Trim() == option.Trim())
+            if (!selectable)
             {
-                return item;
+                continue;
+            }
+
+            if (named is not null)
+            {
+                available.Add(named);
+            }
+
+            if (named?.Trim() == option.Trim())
+            {
+                return (item, available);
             }
         }
 
-        return null;
+        return (null, available);
     }
 }

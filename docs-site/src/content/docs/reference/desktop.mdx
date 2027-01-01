@@ -359,7 +359,9 @@ On Windows, a Copy or Cut shortcut replaces your clipboard.
 - On a pop-up button it checks that the button shows the chosen option.
 - On a tab view the options are its tabs only, not the controls or text on the open tab's page.
 - A disabled option waits within the action's timeout for the app to enable it, then fails with `ACTION_FAILED` naming the option, and the menu closes.
-- For an editable combo box, use `FillAsync()` instead. A combo box that takes no typed value is refused, so tap it and then the option.
+- Choosing a missing option includes up to 20 available option names when the control exposes them, and closes any menu or dropdown the select opened.
+- On Windows, `SelectOptionAsync` on a combo box (editable or not) selects a matching preset option without writing free text, and fails with `ACTION_FAILED` when none matches.
+- On macOS, an editable combo box's presets cannot be selected yet, so use `FillAsync()`. A combo box that takes no typed value is refused, so tap it and then the option.
 
 ## Reading a window
 

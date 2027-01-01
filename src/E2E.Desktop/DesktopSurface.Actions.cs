@@ -389,28 +389,37 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>
-    /// Chooses an option of a list or dropdown, never by setting the value, which would put a missing option in an editable combo box as free text:
-    /// one is refused. For a pop-up button the driver opens its menu, chooses the item, checks the button shows it, and closes the menu again when
+    /// Chooses an option of a list or dropdown, never by setting the value, which would put a missing option in an editable combo box as free text.
+    /// For a pop-up button the driver opens its menu, chooses the item, checks the button shows it, and closes the menu again when
     /// the option is missing. A stale ref is <c>NODE_STALE</c>, so the harness locates the list again. A failure after the menu opened stays one
     /// that may have chosen something; a menu the driver could not close is named, since it covers the window for the steps after.
     /// </summary>
     private async Task SelectAsync(NodeBinding binding, string label, DesktopOperation operation)
     {
-        // An editable combo box takes any text: a missing option would land in it as free text.
-        if (binding.Role == "combobox" && binding.Actions.Contains("SetValue"))
-        {
-            throw Unsupported(
-                $"this combo box is editable and takes any text, so a select of \"{label}\" could not tell a missing option from a chosen one; fill() it and check its value"
-            );
-        }
-
         try
         {
             await TryRefAsync("select", binding, operation, new ActExtras { Value = label }).ConfigureAwait(false);
         }
         catch (DriverFailure cause) when (cause is { NotDelivered: true, Code: "ELEMENT_NOT_FOUND" })
         {
-            throw NotActionable($"the list has no option \"{label}\"");
+            throw NotActionable(
+                cause.Message.Contains("no option", StringComparison.Ordinal)
+                    ? cause.Message
+                    : $"the list has no option \"{label}\""
+            );
+        }
+        // The macOS driver (Makomatic) does not yet choose a preset of a combo box that takes typed text, and its refusal says
+        // the opposite of what to do. It sends nothing. Remove with the Makomatic port of e2e-inc/e2e#3251.
+        catch (DriverFailure cause)
+            when (Platform == "macos"
+                && cause is { NotDelivered: true, Code: "ACTION_NOT_SUPPORTED" }
+                && binding.Role == "combobox"
+                && binding.Actions.Contains("SetValue")
+            )
+        {
+            throw Unsupported(
+                $"this combo box is editable and its presets cannot be selected on macOS yet, so \"{label}\" was not chosen; fill() it and check its value"
+            );
         }
         catch (DriverFailure cause) when (!cause.NotDelivered && AppProcess.DetailIs(cause, "menu", "open"))
         {
