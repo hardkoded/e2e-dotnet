@@ -52,6 +52,8 @@ export E2E_FFMPEG_PATH=/usr/local/bin/ffmpeg
 using E2E.Experimental.VideoReview;
 using Vercel.AI.OpenAI;
 
+var duration = TimeSpan.FromMilliseconds(2800);
+
 async Task<VideoWindow> RecordAsync(string route)
 {
     await Screen.NavigateAsync(route);
@@ -61,6 +63,13 @@ async Task<VideoWindow> RecordAsync(string route)
     var actionAt = DateTimeOffset.UtcNow;
     await checkout.TapAsync();
     await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Complete");
+    // The recording must cover the whole window, however fast the checkout was.
+    var left = duration + TimeSpan.FromMilliseconds(200) - (DateTimeOffset.UtcNow - actionAt);
+    if (left > TimeSpan.Zero)
+    {
+        await Task.Delay(left);
+    }
+
     var videos = await Screen.StopRecordingAsync();
     var startedAt = DateTimeOffset.Parse(videos[0].StartedAt, CultureInfo.InvariantCulture);
     return new VideoWindow(videos, TimeSpan.FromMilliseconds((long)(actionAt - startedAt).TotalMilliseconds));
@@ -71,7 +80,7 @@ var candidate = await RecordAsync("/candidate");
 await Expect.That(candidate).ToPassVideoReviewAsync(new VideoAssertionOptions
 {
     Reference = reference,
-    Duration = TimeSpan.FromMilliseconds(2800),
+    Duration = duration,
     Native = new NativeReview
     {
         Provider = OpenAIProvider.Create(),
@@ -107,5 +116,5 @@ await Expect.That(candidate).ToPassVideoReviewAsync(new VideoAssertionOptions
 | `MODEL_PROVIDER_FAILED` | The upload or the review failed, or the provider did not confirm the deletion. |
 | `UNSUPPORTED_CAPABILITY` | `E2E_FFMPEG_PATH` does not name an `ffmpeg`, or a tool was not found. |
 
-The upload is deleted after every review, also one that fails or is cancelled. It expires after an hour if the deletion is never made, as when the process is killed. The request sets `store: false` and stays out of `--ai-trace`.
+The upload's deletion is requested after every review, also one that fails or is cancelled, and a deletion the provider does not confirm fails with `MODEL_PROVIDER_FAILED`. A file that was not deleted, as when the process is killed, is set to expire after an hour. The request sets `store: false` and stays out of `--ai-trace`.
 

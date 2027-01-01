@@ -15,7 +15,8 @@ public static class VideoReviewExpectations
 {
     /// <summary>
     /// Experimental. Reviews the recorded action once against a reference, using native video with explicit upload consent. Both windows are
-    /// encoded side by side with the ffmpeg <c>E2E_FFMPEG_PATH</c> names, uploaded, judged, and the upload is deleted. Never retried, and
+    /// encoded side by side with the ffmpeg <c>E2E_FFMPEG_PATH</c> names, uploaded, and judged. Then the upload's deletion is requested: one the
+    /// provider does not confirm fails with <c>MODEL_PROVIDER_FAILED</c>, and the file may stay there until it expires. Never retried, and
     /// refused inside <c>ToPassAsync</c> and <c>expect.poll</c>. Negated, it passes on a verified defect. Upstream's <c>toPassVideoReview</c>.
     /// </summary>
     /// <exception cref="TestException"><c>ASSERTION_FAILED</c> when the verdict fails the assertion.</exception>
@@ -54,11 +55,23 @@ public static class VideoReviewExpectations
                 throw new TestException("INVALID_ARGUMENT", label + " requires candidate and reference recordings.");
             }
 
-            var review = ReviewAsync(linked.Token);
+            // Held before it starts: a phase that ends meanwhile still waits for the upload to be deleted.
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (scope?.HoldForCleanup(finished.Task) == false)
+            {
+                throw new OperationCanceledException(trackSignal);
+            }
 
-            // A phase that ends meanwhile still waits for the upload to be deleted.
-            scope?.HoldForCleanup(review);
-            var result = await review.ConfigureAwait(false);
+            VideoVerdict result;
+            try
+            {
+                result = await ReviewAsync(linked.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                finished.SetResult();
+            }
+
             if (result.Outcome == "uncertain")
             {
                 throw new AgentException(

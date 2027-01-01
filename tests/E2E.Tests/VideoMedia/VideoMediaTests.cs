@@ -37,6 +37,7 @@ public sealed class VideoMediaTests
     private readonly List<string> _encoders = [];
     private string? _ffmpeg = Ffmpeg;
     private Func<Call, byte[]>? _execute;
+    private TaskCompletionSource? _held;
 
     private Func<IReadOnlyList<RecordedVideo>, RecordedVideoInfo?> _info = videos =>
         ReferenceEquals(videos, Reference.Videos) ? Left : Right;
@@ -52,6 +53,13 @@ public sealed class VideoMediaTests
             {
                 var call = new Call(program, args, signal);
                 _calls.Add(call);
+                if (_held is { } held)
+                {
+                    // Answers only once the test lets it, so what the test changes meanwhile is changed during preparation.
+                    var answer = _results.Dequeue();
+                    return held.Task.ContinueWith(_ => Encoding.UTF8.GetBytes((string)answer), TaskScheduler.Default);
+                }
+
                 if (_execute is { } execute)
                 {
                     return Task.FromResult(execute(call));
@@ -192,8 +200,11 @@ public sealed class VideoMediaTests
     public async Task Uses_only_the_selected_installation_even_if_PATH_or_the_setting_changes()
     {
         Outputs(Probe(), Probe(), Clip);
+        var held = _held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = Prepare(Reference, Candidate);
+        Assert.Single(_calls);
         _ffmpeg = Path.GetFullPath(Path.Combine("other tools", "ffmpeg"));
+        held.SetResult();
 
         Assert.Equal(Clip, Text(await pending));
 

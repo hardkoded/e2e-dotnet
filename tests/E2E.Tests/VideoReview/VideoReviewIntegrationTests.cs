@@ -18,7 +18,9 @@ namespace E2E.Tests.VideoReview;
 /// <summary>
 /// The <c>it</c>s of upstream <c>tests/integration/video-review.test.ts</c>. Each test has an app-secret flag of its own, as upstream runs each
 /// file in a process of its own. Not ported: the <c>a session</c> rows of 'waits for the upload to be deleted and reports a failed deletion',
-/// since a session here runs no test it selects (NUnit does, in a process of its own).
+/// since only NUnit's session runner runs a selected test, this assembly references none, and a cancel there does not abort the running test
+/// (hardkoded/e2e-dotnet#5076). Partial: 'rejects altered or split recording results' cannot ask a second copy of the assembly for the
+/// recording's facts, since that copy's recording types are other types.
 /// </summary>
 public sealed class VideoReviewIntegrationTests : IDisposable
 {
@@ -104,7 +106,7 @@ public sealed class VideoReviewIntegrationTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Rejects_altered_or_split_recording_results(bool linked)
+    public async Task Partial_Rejects_altered_or_split_recording_results(bool linked)
     {
         var fake = new FakeScreensEngine(
             new FakeEngineBehavior

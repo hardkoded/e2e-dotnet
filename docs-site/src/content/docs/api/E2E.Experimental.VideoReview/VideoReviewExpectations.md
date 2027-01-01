@@ -62,7 +62,8 @@ public static Task ToPassVideoReviewAsync(this ValueExpectation<VideoWindow> exp
 
 
 Experimental. Reviews the recorded action once against a reference, using native video with explicit upload consent. Both windows are
-encoded side by side with the ffmpeg `E2E_FFMPEG_PATH` names, uploaded, judged, and the upload is deleted. Never retried, and
+encoded side by side with the ffmpeg `E2E_FFMPEG_PATH` names, uploaded, and judged. Then the upload's deletion is requested: one the
+provider does not confirm fails with `MODEL_PROVIDER_FAILED`, and the file may stay there until it expires. Never retried, and
 refused inside `ToPassAsync` and `expect.poll`. Negated, it passes on a verified defect. Upstream's `toPassVideoReview`.
 
 **Parameters**

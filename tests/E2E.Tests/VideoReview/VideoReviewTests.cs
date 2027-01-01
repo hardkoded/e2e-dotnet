@@ -563,7 +563,7 @@ public sealed class VideoReviewTests : IDisposable
     [Theory]
     [InlineData("gpt-6.2-sol")]
     [InlineData("unrecognized-model")]
-    public async Task Refuses_a_model_that_cannot_read_video_before_preparing_media(string unsupported)
+    public async Task Refuses_a_model_before_preparing_media(string unsupported)
     {
         var offline = new OfflineProvider();
 

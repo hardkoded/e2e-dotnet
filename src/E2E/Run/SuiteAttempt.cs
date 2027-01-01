@@ -108,17 +108,23 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
     /// <summary>The open attempt, or the launch failure, reported once as a run error, that left the pass without one.</summary>
     private Task<(ISuiteAttemptSession? Attempt, Exception? Failure)>? _opened;
 
-    /// <summary><paramref name="cause"/> of the same kind and code with <paramref name="message"/>, since a .NET message cannot be appended to.</summary>
-    private static E2EException Telling(Exception cause, string message)
+    /// <summary>
+    /// <paramref name="cause"/> with <paramref name="message"/> and the same category, code and retry claim, since a .NET message cannot be
+    /// appended to.
+    /// </summary>
+    private static Exception Telling(Exception cause, string message)
     {
-        var code = ErrorSerializer.Classify(cause).Code;
-        return cause switch
-        {
-            AgentException agent => new AgentException(code, message, agent.Blocked, cause),
-            ConfigurationException => new ConfigurationException(code, message, cause),
-            InfrastructureException => new InfrastructureException(code, message, cause),
-            _ => new TestException(code, message, cause),
-        };
+        var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
+        return cause is AgentException agent
+            ? new AgentException(code, message, agent.Blocked, cause)
+            : category switch
+            {
+                _ when retryable => new EngineException(code, message, retryable: true, cause),
+                "infrastructure" => new InfrastructureException(code, message, cause),
+                "configuration" => new ConfigurationException(code, message, cause),
+                "interrupted" => new OperationCanceledException(message, cause),
+                _ => new TestException(code, message, cause),
+            };
     }
 
     /// <summary>Runs one suite hook with the worker fixtures it names, within <paramref name="timeout"/>.</summary>

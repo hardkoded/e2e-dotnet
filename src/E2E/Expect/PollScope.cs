@@ -62,13 +62,23 @@ internal sealed class PollScope(string owner)
         return promise;
     }
 
-    /// <summary>Keeps the phase open until <paramref name="work"/> ends: what a matcher must finish even when it is abandoned. Upstream's <c>holdForCleanup</c>.</summary>
-    public void HoldForCleanup(Task work)
+    /// <summary>
+    /// Keeps the phase open until <paramref name="work"/> ends: what a matcher must finish even when it is abandoned. False, holding nothing,
+    /// once the phase has ended: a phase ends on another thread here, so a matcher holds before it starts and does not start then (.NET-only:
+    /// upstream's start and hold run in one turn). Upstream's <c>holdForCleanup</c>.
+    /// </summary>
+    public bool HoldForCleanup(Task work)
     {
         ArgumentNullException.ThrowIfNull(work);
         lock (_gate)
         {
+            if (_closed)
+            {
+                return false;
+            }
+
             _cleanups.Add(work);
+            return true;
         }
     }
 
