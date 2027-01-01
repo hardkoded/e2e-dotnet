@@ -94,6 +94,39 @@ public sealed class DesktopSurfaceSelectTests : SurfaceTestBase
         }
     }
 
+    /// <summary>.NET-only: the macOS driver cannot choose a preset of an editable combo box yet (#5049).</summary>
+    [Fact]
+    public async Task Names_fill_when_the_macOS_driver_refuses_an_editable_combo_box()
+    {
+        var editable = Screen(
+            "w-mine",
+            new
+            {
+                name = "Form",
+                children = new object[]
+                {
+                    new
+                    {
+                        role = "combobox",
+                        name = "Font Size",
+                        ref_id = "@s5:e1",
+                        available_actions = new[] { "Click", "SetValue", "SetFocus" },
+                    },
+                },
+            }
+        );
+        var (surface, _, _) = await Launched(
+            new Scenario { ["snapshot"] = [editable], ["act"] = [Failure("ACTION_NOT_SUPPORTED", "not_delivered")] },
+            new LaunchOptions { Observe = false }
+        );
+        var observed = await surface.ObserveAsync(Operation(), null);
+        await Rejects(
+            surface.PerformAsync(observed.Roots[0].Children![0].Ref.Id, new LocatorAction.Select("24"), Operation()),
+            "UNSUPPORTED_CAPABILITY",
+            @"editable.*fill\(\)"
+        );
+    }
+
     [Fact]
     public async Task Delegates_select_on_an_editable_combo_box_to_the_driver_and_surfaces_non_policy_errors_with_fill_guidance()
     {
