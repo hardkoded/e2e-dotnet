@@ -31,6 +31,7 @@ public enum ActionOrigin
 /// <c>OriginUnknown</c> is whether the capture <c>Node.Rect</c> came from could not place its window on the screen.
 /// <c>CaptureViewport</c> is the size that capture reported for the screen, which <c>ViewportIntersectionAsync</c> confirms before it measures.
 /// <c>TakesText</c> is whether <c>fill</c> and <c>clear</c> may type into the node, judged with the children <c>Node</c> leaves out.
+/// <c>OneLine</c> is whether a line break typed into the node would press Return instead.
 /// <c>LocatedBy</c> is the locator a locate matched the node with, when one did, so a covered action's retry finds it again.
 /// </summary>
 internal sealed record NodeBinding(
@@ -41,6 +42,7 @@ internal sealed record NodeBinding(
     IReadOnlyDictionary<string, bool> States,
     long? RefsGeneration,
     bool TakesText,
+    bool OneLine,
     bool OriginUnknown,
     ViewportSize? CaptureViewport,
     int Ordinal,
@@ -588,6 +590,7 @@ internal sealed partial class MobileSurface
             entry.States,
             snapshot.RefsGeneration,
             SnapshotProjection.MayTakeText(entry.Node),
+            SnapshotProjection.HoldsOneLine(entry),
             snapshot.OriginUnknown,
             snapshot.Screen,
             placed ? place.Ordinal : -1,
