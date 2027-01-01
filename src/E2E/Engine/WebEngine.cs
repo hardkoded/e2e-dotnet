@@ -3001,7 +3001,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var page = Page;
             var refs = Refs;
             var capture = refs.BeginCapture();
-            var (observation, walk) = await CaptureObservationAsync(page, options, budget).ConfigureAwait(false);
+            var (observation, walk) = await ReadThroughPendingNavigationAsync(page, budget, () =>
+                    CaptureObservationAsync(page, options, budget)
+                )
+                .ConfigureAwait(false);
             try
             {
                 // A page replaced while the capture ran owns none of the refs it read (upstream's `requirePage() !== page` in `captureInTurn`).

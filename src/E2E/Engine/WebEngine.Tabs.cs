@@ -896,6 +896,7 @@ public sealed partial class WebEngineAdapter
             page.Popup += (_, popup) => Follow(popup, tab, page);
             page.Close += (_, _) => Closed(tab, page);
             page.Crash += (_, _) => MarkCrashed(page);
+            _mainFrameNavigations.GetValue(page, MainFrameNavigation.Watch);
         }
 
         /// <summary>A tab the app opened from one of the attempt's tabs joins the tabs.</summary>
