@@ -116,7 +116,7 @@ e2e session close [--session <id>] [--all]
 - `open` accepts `--config`, `--target`, `--headed`, `--path`, `--test` (one test to run first, matching `open_session {test}`), `--engine` with `--url` or `--app <json>`, and `--json`. In the port, `--engine` package names are built-in platforms.
 - `tools` lists the catalog or one tool's contract; `call` validates arguments, runs the tool, and prints its redacted result. Pass arguments as JSON or `-` for stdin, or `--file <field=path>` (use `field=-` for stdin). Inline images save at mode `0600` to `--out <path>` or the session artifact directory.
 - `close` ends one session, or every session with `--all` (which stops the daemon). With `--json`, every command prints one object: `{ "ok": true, ... }`, or `{ "ok": false, "code", "category", "message" }`; a failed `call` also carries `sessionId` and `content`.
-- The daemon keeps the environment of the `open` that started it. Set `E2E_SESSION_DIR` to move its sockets, metadata, and redacted crash logs; on POSIX the directory must be owned by you with mode `0700`. A `SIGINT` during a call cancels that call and exits `130`, leaving the session open.
+- The daemon keeps the environment of the `open` that started it. Set `E2E_SESSION_DIR` to move its sockets, metadata, and redacted crash logs; on POSIX the directory must be owned by you with mode `0700`, and short enough for a Unix socket path. A `SIGINT` during a call cancels that call and exits `130`, leaving the session open.
 - The port has no `run_code`, held-test `--attach`, or JS project tool factories in `e2e session`; use the catalog tools the session lists.
 
 ## Tools

@@ -241,3 +241,85 @@ internal sealed class TestServer : IAsyncDisposable
         }
     }
 }
+
+/// <summary>
+/// Answers one request per status with headers and a body it never finishes. <see cref="Released"/> completes with the
+/// statuses, in order, once the client has closed every one of those connections, which is what releasing the body does.
+/// </summary>
+internal sealed class UnfinishedBodyServer : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task<int[]> _serving;
+
+    public UnfinishedBodyServer(params int[] statuses)
+    {
+        _listener.Start();
+        Url =
+            "http://127.0.0.1:"
+            + ((IPEndPoint)_listener.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "/";
+        _serving = Task.Run(() => ServeAsync(statuses));
+    }
+
+    public string Url { get; }
+
+    public Task<int[]> Released => _serving;
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        _listener.Stop();
+        await _serving.ContinueWith(_ => { }, TaskScheduler.Default);
+        _stop.Dispose();
+    }
+
+    private async Task<int[]> ServeAsync(int[] statuses)
+    {
+        var released = new List<int>();
+        var buffer = new byte[4096];
+        foreach (var status in statuses)
+        {
+            using var client = await _listener.AcceptTcpClientAsync(_stop.Token);
+            var stream = client.GetStream();
+            var seen = new StringBuilder();
+            while (!seen.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+            {
+                var read = await stream.ReadAsync(buffer, _stop.Token);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                seen.Append(Encoding.ASCII.GetString(buffer, 0, read));
+            }
+
+            // A length over HttpClient's drain limit, so a released response closes the connection instead of reading it out.
+            await stream.WriteAsync(
+                Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 "
+                        + status.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " X\r\nContent-Length: 100000000\r\n\r\nstart"
+                ),
+                _stop.Token
+            );
+            await ReadUntilClosedAsync(stream, buffer);
+            released.Add(status);
+        }
+
+        return [.. released];
+    }
+
+    [SlopwatchSuppress("SW003", "The client may close with a reset, which releases the connection too")]
+    private async Task ReadUntilClosedAsync(NetworkStream stream, byte[] buffer)
+    {
+        try
+        {
+            while (await stream.ReadAsync(buffer, _stop.Token) > 0) { }
+        }
+        catch (IOException)
+        {
+            // A reset is a release too.
+        }
+    }
+}

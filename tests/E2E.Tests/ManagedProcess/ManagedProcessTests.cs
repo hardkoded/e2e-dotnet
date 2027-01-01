@@ -9,6 +9,28 @@ namespace E2E.Tests.ManagedProcess;
 /// <summary>ManagedProcess: the readiness wait honours the run's interrupt, <c>reuseExisting</c> attaches (<c>tests/unit/managed-process.test.ts</c>).</summary>
 public sealed class ManagedProcessTests
 {
+    [Fact]
+    public async Task Releases_the_response_body_of_a_failed_readiness_probe_and_the_one_that_succeeds()
+    {
+        await using var server = new UnfinishedBodyServer(503, 200);
+        var app = new ManagedProcessUnderTest(
+            "command",
+            AppProgram.Command(["idle"], TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1)),
+            Directory.GetCurrentDirectory(),
+            new Readiness(server.Url)
+        );
+        try
+        {
+            await app.StartAsync(CancellationToken.None);
+            var released = await server.Released.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(new[] { 503, 200 }, released);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
     [Theory]
     [InlineData("preflight")]
     [InlineData("startup")]
