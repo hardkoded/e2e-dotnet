@@ -1182,7 +1182,7 @@ internal static class Actions
 
                                 if (!read && left is null)
                                 {
-                                    if (watch.Reported() == want || window.Page.Generation != generation)
+                                    if (watch.Reported() || window.Page.Generation != generation)
                                     {
                                         return true;
                                     }
@@ -1508,6 +1508,7 @@ internal static class Actions
                 catch (Exception cause) when (ReferenceEquals(cause, unchanged))
                 {
                     // The selection was the one the input already held, which fires no event before Chromium 113.
+                    return;
                 }
 
                 return;

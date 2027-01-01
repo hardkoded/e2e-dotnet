@@ -64,6 +64,7 @@ public sealed partial class ElectronProcess
     private readonly TaskCompletionSource<string> _inspector = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
     private ProcessExit? _exit;
+    private bool _finishing;
     private volatile bool _ready;
     private bool _childDisposed;
 
@@ -594,12 +595,12 @@ public sealed partial class ElectronProcess
     {
         lock (_gate)
         {
-            if (_exit is not null)
+            if (_finishing)
             {
                 return;
             }
 
-            _exit = exit;
+            _finishing = true;
         }
 
         // A helper the app started can outlive it, holding the pipes open: the whole group goes, and the pipes with it.
@@ -608,6 +609,13 @@ public sealed partial class ElectronProcess
         if (!OperatingSystem.IsWindows() && _userDataSwitch is not null)
         {
             KillRelaunched(_userDataSwitch);
+        }
+
+        // Published only now: upstream's exit handler is one synchronous turn, so no restart starts a replacement, which has the
+        // same user-data switch, while the scan above is still looking for it.
+        lock (_gate)
+        {
+            _exit = exit;
         }
 
         Browser.Close();

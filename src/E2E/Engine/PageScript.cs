@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Engine.InPage;
 
 namespace E2E.Engine;
 
@@ -2624,16 +2625,11 @@ internal static class PageScript
         }
         """;
 
-    // Whether the file input an upload sets is inert, up the flat tree or behind a modal dialog (upstream's checkFileInput,
-    // node-ops.ts).
-    public const string IsInertFileInput = """
+    // Why an upload cannot set the file input yet, or null: upstream's shared checkFileInput (node-ops.ts).
+    public static readonly string FileInputBlocked = $$"""
         (node) => {
-          const input = node instanceof HTMLInputElement ? node : (node.closest("label")?.control ?? node);
-          for (let at = input; at !== null; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? null) {
-            if (at.hasAttribute("inert")) return true;
-          }
-          const modals = [...input.ownerDocument.querySelectorAll("dialog:modal")];
-          return modals.length > 0 && !modals[modals.length - 1].contains(input);
+          const checked = ({{NodeOps.NodeOp}})(node, "{{NodeOps.CheckFileInput}}", []);
+          return checked.ok ? null : checked.reason;
         }
         """;
 

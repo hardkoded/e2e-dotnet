@@ -122,8 +122,11 @@ public sealed class RecorderTests : IDisposable
             recorder.Follow(page.Page);
             await SentAsync("Page.captureScreenshot");
             page.Hold("Page.stopScreencast");
+            var stopping = System.Diagnostics.Stopwatch.StartNew();
             var failed = await Assert.ThrowsAsync<EngineException>(() => recorder.StopAsync());
             Assert.Contains("ffmpeg was killed", failed.Message, StringComparison.Ordinal);
+            // The stop's own deadline killed it: an encoder's own, started after the held screencast stop, would end later.
+            Assert.True(stopping.Elapsed < TimeSpan.FromSeconds(11.5), $"stopped after {stopping.Elapsed}");
         }
         finally
         {

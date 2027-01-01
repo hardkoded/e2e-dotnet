@@ -12659,13 +12659,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             while (true)
             {
-                var reason =
-                    !await element.IsEnabledAsync().ConfigureAwait(false) ? "it is disabled"
-                    : await PageWorld
-                        .ElementEvaluateAsync<bool>(element, PageScript.IsInertFileInput)
-                        .ConfigureAwait(false)
-                        ? "it is inert (a modal or the app blocks it)"
-                    : null;
+                var reason = await PageWorld
+                    .ElementEvaluateAsync<string?>(element, PageScript.FileInputBlocked)
+                    .ConfigureAwait(false);
                 if (reason is null)
                 {
                     return;
