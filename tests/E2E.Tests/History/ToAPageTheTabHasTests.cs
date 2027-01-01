@@ -192,6 +192,12 @@ public sealed class ToAPageTheTabHasTests
                         }
                     );
                 });
+                // The image that keeps each iframe document loading after it commits.
+                await browser.RouteAsync("**/late-font*", async route =>
+                {
+                    await Task.Delay(300);
+                    await route.FulfillAsync(new RouteFulfillResponse { ContentType = "image/png", Body = "" });
+                });
                 await browser.GotoAsync("/");
                 await browser.EvaluateAsync<JsonElement?>(
                     """

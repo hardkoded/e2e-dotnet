@@ -107,6 +107,7 @@ public sealed partial class WebEngineAdapter
             for (var tries = 0; ; tries++)
             {
                 var before = navigation?.Pending;
+                Task? pending = null;
                 try
                 {
                     return await read().ConfigureAwait(false);
@@ -115,10 +116,11 @@ public sealed partial class WebEngineAdapter
                     when (cause.Code == EngineErrorCodes.NodeStale
                         && tries + 1 < NavigationRetries
                         && !budget.Expired
-                        && (navigation?.Pending ?? before) is not null
+                        // Kept here: a navigation that ends now leaves none to read again.
+                        && (pending = navigation?.Pending ?? before) is not null
                     )
                 {
-                    await budget.WithinAsync(navigation!.Pending ?? before!).ConfigureAwait(false);
+                    await budget.WithinAsync(pending!).ConfigureAwait(false);
                 }
             }
         }

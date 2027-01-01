@@ -215,13 +215,13 @@ public sealed class WebEngineLifecycleTests
             Assert.Contains("CDP transport disconnected", lost.Message, StringComparison.Ordinal);
 
             await session.App.OpenAsync();
-            Assert.Equal(1, await session.Screen.GetByRole("heading").CountAsync());
+            await Expect.That(session.Screen.GetByRole("heading")).ToHaveTextAsync("Home");
             Assert.Single(WebEngineAdapter.SurfaceOf(session.WebSession())!.Context().Pages);
 
             await KillAsync();
             await session.Context.Storage.ClearAsync();
             await session.App.OpenAsync();
-            Assert.Equal(1, await session.Screen.GetByRole("heading").CountAsync());
+            await Expect.That(session.Screen.GetByRole("heading")).ToHaveTextAsync("Home");
         });
     }
 

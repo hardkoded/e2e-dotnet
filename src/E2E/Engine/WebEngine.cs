@@ -8122,7 +8122,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     _viewport = next;
                 }
 
-                if (_page is { } current && current != shown)
+                // A later call sizes the shown tab itself: this one's size must not land after it.
+                if (request == Volatile.Read(ref _viewportRequests) && _page is { } current && current != shown)
                 {
                     await budget.WithinAsync(SetViewportAsync(current, width, height, budget)).ConfigureAwait(false);
                 }
