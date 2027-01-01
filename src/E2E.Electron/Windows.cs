@@ -43,6 +43,7 @@ public sealed partial class Windows
 
     private readonly object _gate = new();
     private readonly Dictionary<PageTarget, AppWindow> _byPage = [];
+    private readonly HashSet<PageTarget> _openedBesideOthers = [];
     private readonly HashSet<PageTarget> _crashed = [];
     private AppWindow? _shownWindow;
 
@@ -100,19 +101,36 @@ public sealed partial class Windows
             $"{(screen == OperationContext.FirstScreen ? "the first screen, the one `screen` stays on," : "the screen")} has closed; context.screens() lists the open ones"
         );
 
+    /// <summary>
+    /// A page attached, before it answers as a window: one that opened while another window was open never takes the first screen's place,
+    /// even when that window closes before this one is added. Upstream's <c>attach</c>.
+    /// </summary>
+    public void Attach(PageTarget page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        lock (_gate)
+        {
+            if (Open().Count > 0)
+            {
+                _openedBesideOthers.Add(page);
+            }
+        }
+    }
+
     /// <summary>Registers a page the app opened, once; null when it is already known or closed. Its node ids get a serial of their own.</summary>
     public AppWindow? Add(PageTarget page)
     {
         ArgumentNullException.ThrowIfNull(page);
         lock (_gate)
         {
+            var besideOthers = _openedBesideOthers.Remove(page);
             if (_byPage.ContainsKey(page) || page.IsClosed())
             {
                 return null;
             }
 
             var window = new AppWindow(page, _nextSerial++);
-            if (Open().Count == 0)
+            if (!besideOthers && Open().Count == 0)
             {
                 _firstSerial = window.Serial;
             }
@@ -132,6 +150,7 @@ public sealed partial class Windows
     {
         lock (_gate)
         {
+            _openedBesideOthers.Remove(page);
             _byPage.Remove(page, out var window);
             if (window is not null && Shown == window)
             {
@@ -175,6 +194,7 @@ public sealed partial class Windows
         {
             _crashed.Clear();
             _byPage.Clear();
+            _openedBesideOthers.Clear();
             Shown = null;
             _history = [];
         }

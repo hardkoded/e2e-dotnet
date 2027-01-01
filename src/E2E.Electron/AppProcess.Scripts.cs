@@ -67,7 +67,9 @@ internal sealed partial class AppProcess
     private const string OsWindowTitle = """
         ({ BrowserWindow, webContents }, targetId) => {
           const contents = webContents.fromDevToolsTargetId(targetId);
-          return contents === undefined ? undefined : BrowserWindow.fromWebContents(contents)?.getTitle();
+          if (contents === undefined) return undefined;
+          const window = BrowserWindow.fromWebContents(contents);
+          return window instanceof BrowserWindow && window.webContents.id === contents.id ? window.getTitle() : undefined;
         }
         """;
 
@@ -87,10 +89,12 @@ internal sealed partial class AppProcess
 
     /// <summary>Closes the web contents of a target past any <c>beforeunload</c> guard. Upstream's function in <c>closeWindow</c>.</summary>
     private const string CloseContents = """
-        ({ webContents }, targetId) => {
+        async ({ webContents }, { targetId, webview }) => {
           const contents = webContents.fromDevToolsTargetId(targetId);
-          if (contents === undefined || contents.isDestroyed()) return false;
+          if (contents === undefined || contents.isDestroyed()) return webview;
+          const destroyed = new Promise((resolve) => contents.once('destroyed', () => resolve()));
           contents.close({ waitForBeforeUnload: false });
+          if (webview) await destroyed;
           return true;
         }
         """;
@@ -176,6 +180,7 @@ internal sealed partial class AppProcess
             veto(event);
           });
           app.on('will-quit', veto);
+          app.on('quit', () => set(true));
           const watch = (window) => {
             window.on('close', veto);
             window.webContents.on('will-prevent-unload', (event) => {
@@ -185,6 +190,31 @@ internal sealed partial class AppProcess
           };
           for (const window of BrowserWindow.getAllWindows()) watch(window);
           app.on('browser-window-created', (_event, window) => watch(window));
+        }
+        """;
+
+    /// <summary>Runs in a window: settles once its deferred and module scripts have run. Upstream's <c>scriptsRan</c>.</summary>
+    private const string ScriptsRan = """
+        () => {
+          const [entry] = performance.getEntriesByType('navigation');
+          if (document.readyState === 'complete' || (entry instanceof PerformanceNavigationTiming && entry.domContentLoadedEventEnd > 0)) return undefined;
+          return new Promise((resolve) => addEventListener('DOMContentLoaded', () => setTimeout(resolve, 0), { once: true }));
+        }
+        """;
+
+    /// <summary>
+    /// Runs in the main process: writes the sessions' storage and cookies to disk, then ends the app with <c>app.exit(0)</c>, which no window
+    /// or quit handler can veto. Upstream's function in <c>flushAndExit</c>.
+    /// </summary>
+    private const string FlushAndExit = """
+        async ({ app: electronApp, session, webContents }, flushMs) => {
+          const sessions = new Set([session.defaultSession, ...webContents.getAllWebContents().map((contents) => contents.session)]);
+          const flushed = Promise.all([...sessions].map(async (each) => {
+            each.flushStorageData();
+            await each.cookies.flushStore();
+          }));
+          await Promise.race([flushed, new Promise((resolve) => setTimeout(resolve, flushMs))]);
+          electronApp.exit(0);
         }
         """;
 

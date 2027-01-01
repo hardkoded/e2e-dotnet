@@ -358,6 +358,7 @@ public sealed class ScreenBackTests
         );
         Assert.Equal("ACTION_FAILED", reload.Code);
         Assert.Matches(@"navigation failed: .*/b\z", reload.Message);
+        Assert.Equal("chrome-error://chromewebdata/", await UrlAsync(app));
         var back = await Assert.ThrowsAnyAsync<E2EException>(() => app.Screen.BackAsync(Within(10_000)));
         Assert.Equal("ACTION_FAILED", back.Code);
         Assert.Matches(@"navigation failed: .*/a\z", back.Message);
