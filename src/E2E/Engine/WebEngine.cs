@@ -459,14 +459,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
     public const string EngineVersion = "1.1.0";
 
-    private const string SkipInstallVariable = "E2E_SKIP_BROWSER_INSTALL";
+    internal const string SkipInstallVariable = "E2E_SKIP_BROWSER_INSTALL";
 
     internal const string SkipBrowserGcVariable = "PLAYWRIGHT_SKIP_BROWSER_GC";
 
     // Playwright's install is a no-op when the build is already there; one run per mode serves every session in the process.
     // One install per browser and window mode for the process: a download is never charged against a launch timeout or run twice.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<
-        (BrowserName Name, bool Headed),
+        (BrowserName Name, bool Headed, string? Cache),
         Lazy<Task>
     > BrowserInstalls = new();
 
@@ -1362,7 +1362,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     }
 
     /// <summary>Installs <paramref name="name"/> once per process unless <see cref="SkipInstallVariable"/> is set (upstream <c>ensureBrowsersInstalled</c>).</summary>
-    internal static async Task EnsureBrowserAsync(BrowserName name, bool headed, CancellationToken cancellationToken)
+    internal static Task EnsureBrowserAsync(BrowserName name, bool headed, CancellationToken cancellationToken) =>
+        EnsureBrowserAsync(name, headed, static key => InstallBrowserAsync(key), cancellationToken);
+
+    /// <summary><see cref="EnsureBrowserAsync(BrowserName, bool, CancellationToken)"/> with the install as a test seam. One install per browser cache.</summary>
+    internal static async Task EnsureBrowserAsync(
+        BrowserName name,
+        bool headed,
+        Func<(BrowserName Name, bool Headed), Task> installBrowser,
+        CancellationToken cancellationToken
+    )
     {
         var skip = Environment.GetEnvironmentVariable(SkipInstallVariable);
         if (
@@ -1373,7 +1382,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
-        var install = BrowserInstalls.GetOrAdd((name, headed), key => new Lazy<Task>(() => InstallBrowserAsync(key)));
+        var install = BrowserInstalls.GetOrAdd(InstallKey((name, headed)), _ => new Lazy<Task>(() =>
+            installBrowser((name, headed))
+        ));
         await install.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -1387,6 +1398,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         Func<string[], StringBuilder, int>? playwright = null
     )
     {
+        // Read before the first await: another project may move the variable while this install runs.
+        var entry = InstallKey(key);
         var failed = true;
         var output = new StringBuilder();
         try
@@ -1408,10 +1421,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             if (failed)
             {
-                BrowserInstalls.TryRemove(key, out _);
+                BrowserInstalls.TryRemove(entry, out _);
             }
         }
     }
+
+    private static (BrowserName Name, bool Headed, string? Cache) InstallKey((BrowserName Name, bool Headed) key) =>
+        (key.Name, key.Headed, Environment.GetEnvironmentVariable(BrowsersPathVariable));
 
     private static void Validate(WebEngineOptions options)
     {

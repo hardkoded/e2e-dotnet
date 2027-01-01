@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -76,7 +77,7 @@ internal sealed record BrowserAcquireOptions
 /// The browser connection, as upstream <c>browser-connection.ts</c>: every attach goes through one bounded dial, and an instance
 /// holds one launched browser, launching it on the first <see cref="AcquireAsync"/> and again when it crashed or disconnected.
 /// </summary>
-internal sealed class BrowserConnection(
+internal sealed partial class BrowserConnection(
     IPlaywright playwright,
     Func<IPlaywright, BrowserAcquireOptions, Task<IBrowser>>? launchLocal = null
 )
@@ -152,6 +153,18 @@ internal sealed class BrowserConnection(
     [DllImport("libc", EntryPoint = "getuid")]
     private static extern uint GetUserId();
 
+    /// <summary>What a launch says when Chromium's sandbox cannot start (upstream's <c>CHROMIUM_SANDBOX_PROBLEM</c>).</summary>
+    internal const string ChromiumSandboxProblem =
+        "Chromium failed to launch because its sandbox cannot start on this host. Set WebEngineOptions.ChromiumSandbox to false to launch without the sandbox.";
+
+    /// <summary>What Chromium prints when its sandbox cannot start (upstream's <c>CHROMIUM_SANDBOX_FAILURE</c>).</summary>
+    [GeneratedRegex(
+        "Chromium sandboxing failed!|No usable sandbox|Running as root without --no-sandbox|Failed to move to new namespace|namespace.*Operation not permitted",
+        RegexOptions.IgnoreCase,
+        matchTimeoutMilliseconds: 1000
+    )]
+    internal static partial Regex ChromiumSandboxFailure();
+
     /// <summary>
     /// Launches the browser locally (upstream <c>launchLocal</c>). A launch this host cannot run fails with <c>UNSUPPORTED_CAPABILITY</c> before
     /// Playwright starts a browser. A sandbox that cannot start fails with Playwright's whole launch call log; the engine error names the option instead.
@@ -192,15 +205,11 @@ internal sealed class BrowserConnection(
         catch (PlaywrightException cause)
             when (options.Name == BrowserName.Chromium
                 && options.ChromiumSandbox
-                && cause.Message.Contains("Chromium sandboxing failed!", StringComparison.Ordinal)
+                && ChromiumSandboxFailure().IsMatch(cause.Message)
             )
         {
             // No inner exception: the runner follows the chain into the surfaced message, which would put the call log back.
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                "Chromium failed to launch because its sandbox cannot start on this host. Set WebEngineOptions.ChromiumSandbox to false to launch without the sandbox.",
-                retryable: false
-            );
+            throw new EngineException(EngineErrorCodes.EngineFailure, ChromiumSandboxProblem, retryable: false);
         }
     }
 

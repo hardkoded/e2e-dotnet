@@ -88,8 +88,13 @@ of the e2e-dotnet repo, run it as `dotnet run --project src/E2E.Cli --
 dotnet tool install --global E2E.Cli
 ```
 
-`e2e doctor` checks the setup without starting anything. It exits 2 when a
+`e2e doctor` checks the setup without starting an app or a session (on Linux,
+with `ChromiumSandbox` on, it starts the installed Chromium briefly). It exits 2 when a
 check failed, and `--check-model` calls each model once to prove it answers.
+For the web engine it fails a headed run on Linux without a display server, a
+Chromium whose sandbox cannot start, and a malformed download host
+(`PLAYWRIGHT_<BROWSER>_DOWNLOAD_HOST`, else `PLAYWRIGHT_DOWNLOAD_HOST`) when a
+download is still due.
 `e2e install` is upstream's `e2e-web install`; an unknown option or browser
 exits 2.
 
