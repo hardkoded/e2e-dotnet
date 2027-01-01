@@ -536,6 +536,8 @@ public static class Launch
             }
         }
 
+        // A direct launch has no owner to tell what a failed start could not clean up, so it throws that with the failure.
+        var cleanup = new List<Exception>();
         try
         {
             var (family, _) = await HostLifecycle
@@ -564,7 +566,7 @@ public static class Launch
                                     Concurrent = true,
                                     Headed = options.Headed,
                                     Overrides = overrides,
-                                    OnStartupCleanup = onStartupCleanup,
+                                    OnStartupCleanup = onStartupCleanup ?? cleanup.Add,
                                     Notice = onEvent is null
                                         ? null
                                         : (_, message) => onEvent(new SessionEvent.Notice(Secrecy.Redact(message))),
@@ -576,11 +578,43 @@ public static class Launch
                 .ConfigureAwait(false);
             return family;
         }
+        catch (Exception cause) when (cleanup.Count > 0)
+        {
+            // Redacted while the launch's secrets are still registered. RedactOpening lets a cancellation through as it was thrown.
+            var failed =
+                cause is OperationCanceledException
+                    ? new InfrastructureException(EngineErrorCodes.Cancelled, Secrecy.Redact(cause.Message))
+                    : cause;
+            var failure = LaunchFailure(
+                failed,
+                cleanup.ConvertAll(Exception (error) => OpeningRedaction.Sanitize(error))
+            );
+            config.WithdrawSecrets();
+            throw failure;
+        }
         catch
         {
             config.WithdrawSecrets();
             throw;
         }
+    }
+
+    /// <summary>
+    /// A failed launch whose cleanup failed too: one <see cref="AggregateException"/> holding the failure, then each cleanup failure. The failure's
+    /// code is in <c>Data["code"]</c>. Upstream's <c>launchFailure</c>.
+    /// </summary>
+    internal static AggregateException LaunchFailure(Exception cause, IReadOnlyList<Exception> cleanup)
+    {
+        var failure = new AggregateException(
+            $"launch() failed, and so did closing what it opened: {cause.Message}",
+            [cause, .. cleanup]
+        );
+        if (cause is E2EException coded)
+        {
+            failure.Data["code"] = coded.Code;
+        }
+
+        return failure;
     }
 
     /// <summary>What <see cref="ResolveLaunchConfig"/> resolved. Upstream's <c>LaunchConfig</c>.</summary>
@@ -1004,10 +1038,7 @@ internal sealed class LaunchFamily
                 var more = Flatten(cleanup).FindAll(error => !known.Contains(error));
                 if (more.Count > 0)
                 {
-                    throw new AggregateException(
-                        $"launch failed, and so did closing what it opened: {cause.Message}",
-                        [cause, .. more]
-                    );
+                    throw Launch.LaunchFailure(cause, more);
                 }
             }
 
@@ -1177,10 +1208,7 @@ internal sealed class LaunchFamily
         }
         catch (Exception cleanup)
         {
-            throw new AggregateException(
-                $"launch() failed, and so did closing what it opened: {opening.Message}",
-                [opening, .. Flatten(cleanup)]
-            );
+            throw Launch.LaunchFailure(opening, Flatten(cleanup));
         }
     }
 
