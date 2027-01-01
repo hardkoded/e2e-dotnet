@@ -495,6 +495,47 @@ public sealed class VideoReviewTests : IDisposable
         Assert.Matches(@"aborted\ndeletion was not confirmed\z", error.Message);
     }
 
+    /// <summary>.NET-only: a .NET message cannot be appended to, so the hook error is rebuilt.</summary>
+    [Fact]
+    public async Task Keeps_the_kind_and_the_retry_claim_of_a_hook_error_it_adds_to()
+    {
+        var target = new BuiltInTarget("web", "web", new Dictionary<string, string>(), null);
+        var attempt = new SuiteAttempt(
+            new SuiteAttemptContext(
+                new InMemorySuiteAttemptHost(target, new WorkerFixturePool(target)),
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(1),
+                new PassOptions(),
+                ExpectRetry.DefaultIntervals
+            )
+        );
+        var busy = HostReservations.ResourceBusy("engine web is busy");
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
+            attempt.WithinAsync(
+                "hook",
+                TimeSpan.FromSeconds(1),
+                usesEngine: false,
+                "a hook",
+                settable: false,
+                (_, _, _) =>
+                {
+                    TestTimeout
+                        .CurrentSuiteHook()!
+                        .RecordSecondaryError!(
+                            new AgentException("MODEL_PROVIDER_FAILED", "deletion was not confirmed")
+                        );
+                    throw busy;
+                },
+                CancellationToken.None
+            )
+        );
+
+        var told = ErrorSerializer.Classify(error);
+        Assert.Equal(("infrastructure", "ENGINE_FAILURE", true), (told.Category, told.Code, told.Retryable));
+        Assert.Equal("engine web is busy\ndeletion was not confirmed", told.Message);
+    }
+
     public class SeenTelemetry : DispatchProxy
     {
         private int _calls;

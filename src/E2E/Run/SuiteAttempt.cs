@@ -114,17 +114,24 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
     /// </summary>
     private static Exception Telling(Exception cause, string message)
     {
-        var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
-        return cause is AgentException agent
-            ? new AgentException(code, message, agent.Blocked, cause)
-            : category switch
+        var (category, code, _, _) = ErrorSerializer.Classify(cause);
+        return cause switch
+        {
+            AgentException agent => new AgentException(code, message, agent.Blocked, cause),
+            // Its own code and claims, so it classifies as before: a busy host stays a retryable ENGINE_FAILURE.
+            EngineException engine => new EngineException(engine.Code, message, cause)
             {
-                _ when retryable => new EngineException(code, message, retryable: true, cause),
+                Mapped = engine.Mapped,
+                Retryable = engine.Retryable,
+            },
+            _ => category switch
+            {
                 "infrastructure" => new InfrastructureException(code, message, cause),
                 "configuration" => new ConfigurationException(code, message, cause),
                 "interrupted" => new OperationCanceledException(message, cause),
                 _ => new TestException(code, message, cause),
-            };
+            },
+        };
     }
 
     /// <summary>Runs one suite hook with the worker fixtures it names, within <paramref name="timeout"/>.</summary>
