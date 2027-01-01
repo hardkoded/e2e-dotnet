@@ -653,6 +653,8 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   Upstream's single `browser` option is a name or a provider; the port splits
   it into `BrowserName` and `Browser`. `Connect` and `Browser` attach over
   CDP, so they need Chromium.
+- With `ChromiumSandbox` on, `e2e doctor` fails its `browser` check on a Linux
+  host where the sandbox cannot start.
 - `Headless` is on unless `E2E_HEADLESS` is `0` or `false`. `Viewport` is 1280
   by 720 by default; `null` follows the browser window.
 - On a high-density display, giving a headed `Viewport = null` Chromium window a

@@ -90,6 +90,9 @@ dotnet tool install --global E2E.Cli
 
 `e2e doctor` checks the setup without starting anything. It exits 2 when a
 check failed, and `--check-model` calls each model once to prove it answers.
+For the web engine it fails a headed run on Linux without a display server, a
+Chromium whose sandbox cannot start, and a malformed `PLAYWRIGHT_DOWNLOAD_HOST`
+when a download is still due.
 `e2e install` is upstream's `e2e-web install`; an unknown option or browser
 exits 2.
 
