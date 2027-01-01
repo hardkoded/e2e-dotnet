@@ -94,6 +94,28 @@ internal sealed partial class NextJs : IFramework
         return variable;
     }
 
+    private static bool RunsNext(string script) => Scripts.CommandsOf(script).Any(command => command.Contains("next"));
+
+    /// <summary>
+    /// The script without the quoted commands <c>concurrently</c> runs beside <c>next</c>, whose ports are their own. Unchanged
+    /// when none of the quoted commands runs <c>next</c>.
+    /// </summary>
+    private static string WithoutSiblings(string script) =>
+        ConcurrentlyArgs()
+            .Replace(script, args =>
+            {
+                var found = false;
+                var kept = QuotedArg()
+                    .Replace(args.Value, match =>
+                    {
+                        // The value of -n or --names is a list of names, not a command.
+                        var next = !match.Groups[1].Success && RunsNext(match.Groups[2].Value);
+                        found |= next;
+                        return next ? match.Value : "";
+                    });
+                return found ? kept : args.Value;
+            });
+
     /// <summary>
     /// The port a script's server listens on, read from the command that runs <c>next</c> (<c>node check.js -p 8080 &amp;&amp; next dev</c>),
     /// else 3000. Null when init cannot write the port into <c>app.url</c>: a value that is not a fixed port, such as <c>$PORT</c>
@@ -102,7 +124,7 @@ internal sealed partial class NextJs : IFramework
     /// </summary>
     private static int? ScriptPort(string script)
     {
-        var commands = Scripts.CommandsOf(script);
+        var commands = Scripts.CommandsOf(WithoutSiblings(script));
         var server = Array.FindIndex(commands, command => command.Contains("next"));
         if (
             server != -1
@@ -115,6 +137,12 @@ internal sealed partial class NextJs : IFramework
         var value = PortSetting(server == -1 ? [.. commands.SelectMany(command => command)] : commands[server]);
         return value is null ? DefaultPort : Scripts.FixedPort(value);
     }
+
+    [GeneratedRegex(@"(?<=(?:^|\s)concurrently\s).*", RegexOptions.None, 1000)]
+    private static partial Regex ConcurrentlyArgs();
+
+    [GeneratedRegex(@"((?:-n|--names)[\s=]+)?(""[^""]*""|'[^']*')", RegexOptions.None, 1000)]
+    private static partial Regex QuotedArg();
 
     [GeneratedRegex(@"^--port=(.*)\z", RegexOptions.None, 1000)]
     private static partial Regex LongPortFlag();

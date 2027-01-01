@@ -9,6 +9,22 @@ using E2E.Internal;
 
 namespace E2E.Cli;
 
+/// <summary>What every <c>providers.json</c> entry <c>e2e init</c> offers holds (upstream's <c>CatalogEntry</c>).</summary>
+/// <param name="Id">The value the choice is known by.</param>
+/// <param name="Label">The name shown in the prompt.</param>
+/// <param name="Hint">What it is, beside the label.</param>
+/// <param name="Comment">Who serves it and which variable it reads.</param>
+/// <param name="Keys">The environment variables it authenticates with, any one of them enough; the first is the one to set.</param>
+/// <param name="Priority">Puts an entry above those with a lower one; one without counts as 0.</param>
+internal abstract record CatalogEntry(
+    string Id,
+    string Label,
+    string Hint,
+    string Comment,
+    IReadOnlyList<string>? Keys,
+    double? Priority
+);
+
 /// <summary>One model gateway `e2e init` offers (upstream's <c>GatewayPreset</c>), written as the config's <c>agents.default</c>.</summary>
 /// <param name="Id">The <c>--gateway</c> value.</param>
 /// <param name="Label">The gateway's name.</param>
@@ -23,6 +39,7 @@ namespace E2E.Cli;
 /// <param name="Executor">For a coding agent: the <c>executor</c> the config names (upstream writes <c>claudeCode()</c> or <c>codex()</c>, its <c>field: 'executor'</c>), which stands in for <c>provider</c> and <c>model</c>.</param>
 /// <param name="SignIn">For a coding agent: the command that signs it in on this machine, which stands in for <paramref name="Keys"/>; only CI needs the key then.</param>
 /// <param name="Adapter">For a coding agent: the npm package of the adapter the executor starts, which the project installs (upstream lists it in <c>dependencies</c>).</param>
+/// <param name="Priority">Puts an entry above those with a lower one; one without counts as 0.</param>
 internal sealed record GatewayPreset(
     string Id,
     string Label,
@@ -36,8 +53,9 @@ internal sealed record GatewayPreset(
     string? Models = null,
     string? Executor = null,
     string? SignIn = null,
-    string? Adapter = null
-);
+    string? Adapter = null,
+    double? Priority = null
+) : CatalogEntry(Id, Label, Hint, Comment, Keys, Priority);
 
 /// <summary>
 /// Upstream's <c>cli/init/gateways.ts</c>: the model gateways `e2e init` offers, read from <c>providers.json</c> at the
@@ -71,22 +89,34 @@ internal static partial class Gateways
     /// <c>fetched</c> document did not ship with this release, so its entries are held to <see cref="IsPlainEntry"/>. Upstream's
     /// <c>parseGateways</c>.
     /// </summary>
-    public static IReadOnlyList<GatewayPreset> ParseGateways(JsonElement document, bool fetched)
+    public static IReadOnlyList<GatewayPreset> ParseGateways(JsonElement document, bool fetched) =>
+        ParseEntries(document, "providers", entry => ParsePreset(entry, fetched));
+
+    /// <summary>
+    /// The entries of the <paramref name="list"/> array of a <c>providers.json</c> document that <paramref name="parse"/>
+    /// reads, the first of each id; none for another shape. Upstream's <c>parseEntries</c>.
+    /// </summary>
+    internal static IReadOnlyList<TPreset> ParseEntries<TPreset>(
+        JsonElement document,
+        string list,
+        Func<JsonElement, TPreset?> parse
+    )
+        where TPreset : CatalogEntry
     {
         if (
             document.ValueKind != JsonValueKind.Object
-            || !document.TryGetProperty("providers", out var providers)
-            || providers.ValueKind != JsonValueKind.Array
+            || !document.TryGetProperty(list, out var entries)
+            || entries.ValueKind != JsonValueKind.Array
         )
         {
             return [];
         }
 
-        var presets = new Dictionary<string, GatewayPreset>(StringComparer.Ordinal);
-        var ordered = new List<GatewayPreset>();
-        foreach (var entry in providers.EnumerateArray())
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var ordered = new List<TPreset>();
+        foreach (var entry in entries.EnumerateArray())
         {
-            if (ParsePreset(entry, fetched) is { } preset && presets.TryAdd(preset.Id, preset))
+            if (entry.ValueKind == JsonValueKind.Object && parse(entry) is { } preset && ids.Add(preset.Id))
             {
                 ordered.Add(preset);
             }
@@ -95,53 +125,38 @@ internal static partial class Gateways
         return ordered;
     }
 
+    /// <summary>Whether <paramref name="package"/> is released with this tool (upstream's <c>isSibling</c>).</summary>
+    internal static bool IsSibling(string package) =>
+        Versions.SiblingPackages.Contains(package, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A non-empty string property of an entry, or null (upstream's <c>text</c>).</summary>
+    internal static string? Text(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { Length: > 0 } text
+            ? text
+            : null;
+
     /// <summary>
-    /// One <c>providers.json</c> entry, or null for one this CLI cannot write: a field it does not know how to fill, a shape
-    /// it does not read, a <c>since</c> newer than this runner, or a fetched entry that is not plain (see
-    /// <see cref="IsPlainEntry"/>). Upstream's <c>parsePreset</c>; an <c>executor</c> entry names a built-in executor preset
-    /// (<c>ExecutorPresets</c>) where a <c>model</c> entry names a <c>provider</c> and a <c>defaultModel</c>.
+    /// The fields every entry holds, or null when one of them cannot be written: a missing or unsafe field, or a
+    /// <c>since</c> newer than this runner. Upstream's <c>parseEntry</c>; each kind of entry holds a fetched one to its own
+    /// plain shape.
     /// </summary>
-    private static GatewayPreset? ParsePreset(JsonElement entry, bool fetched)
+    internal static (
+        string Id,
+        string Label,
+        string Hint,
+        string Comment,
+        List<string>? Keys,
+        double? Priority
+    )? ParseEntry(JsonElement entry)
     {
-        if (entry.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        string? Text(string name) =>
-            entry.TryGetProperty(name, out var value)
-            && value.ValueKind == JsonValueKind.String
-            && value.GetString() is { Length: > 0 } text
-                ? text
-                : null;
-
-        var id = Text("id");
-        var label = Text("label");
-        var hint = Text("hint");
-        var comment = Text("comment");
-        var provider = Text("provider");
-        var defaultModel = Text("defaultModel");
-        var login = Text("login");
-        var models = Text("models");
-        var since = Text("since");
-        var signIn = Text("signIn");
-        var executor = Text("executor");
-        var adapter = Text("adapter");
+        var id = Text(entry, "id");
+        var label = Text(entry, "label");
+        var hint = Text(entry, "hint");
+        var comment = Text(entry, "comment");
+        var since = Text(entry, "since");
         if (id is null || label is null || hint is null || comment is null)
-        {
-            return null;
-        }
-
-        var field = Text("field") ?? (executor is not null ? "executor" : "model");
-        if (field != "model" && field != "executor")
-        {
-            return null;
-        }
-
-        if (
-            (field == "executor" && executor is null)
-            || (field == "model" && (provider is null || defaultModel is null || executor is not null))
-        )
         {
             return null;
         }
@@ -151,13 +166,8 @@ internal static partial class Gateways
             return null;
         }
 
-        // Each is written on one line: the label and hint in the prompt, the comment behind the gateway, the model id in a string.
-        if (
-            LineBreak.IsMatch(label)
-            || LineBreak.IsMatch(hint)
-            || LineBreak.IsMatch(comment)
-            || (defaultModel is not null && LineBreak.IsMatch(defaultModel))
-        )
+        // Each is written on one line: the label and hint in the prompt, the comment behind the entry.
+        if (LineBreak.IsMatch(label) || LineBreak.IsMatch(hint) || LineBreak.IsMatch(comment))
         {
             return null;
         }
@@ -182,10 +192,71 @@ internal static partial class Gateways
             }
         }
 
-        // A key is written into the CI pipeline as a variable name, a login into the `e2e login` line as an argument, and a sign-in into the closing line as a command.
+        // A key is written into the CI pipeline as a variable name.
+        if (keys?.Any(key => !KeyVariable().IsMatch(key)) == true)
+        {
+            return null;
+        }
+
+        if (since is not null && !RunsSince(since))
+        {
+            return null;
+        }
+
+        double? priority =
+            entry.TryGetProperty("priority", out var ranked)
+            && ranked.ValueKind == JsonValueKind.Number
+            && ranked.TryGetDouble(out var number)
+            && double.IsFinite(number)
+                ? number
+                : null;
+        return (id, label, hint, comment, keys, priority);
+    }
+
+    /// <summary>
+    /// One <c>providers.json</c> entry, or null for one this CLI cannot write: a field it does not know how to fill, a shape
+    /// it does not read, a <c>since</c> newer than this runner, or a fetched entry that is not plain (see
+    /// <see cref="IsPlainEntry"/>). Upstream's <c>parsePreset</c>; an <c>executor</c> entry names a built-in executor preset
+    /// (<c>ExecutorPresets</c>) where a <c>model</c> entry names a <c>provider</c> and a <c>defaultModel</c>.
+    /// </summary>
+    private static GatewayPreset? ParsePreset(JsonElement entry, bool fetched)
+    {
+        if (ParseEntry(entry) is not var (id, label, hint, comment, keys, priority))
+        {
+            return null;
+        }
+
+        var provider = Text(entry, "provider");
+        var defaultModel = Text(entry, "defaultModel");
+        var login = Text(entry, "login");
+        var models = Text(entry, "models");
+        var signIn = Text(entry, "signIn");
+        var executor = Text(entry, "executor");
+        var adapter = Text(entry, "adapter");
+
+        var field = Text(entry, "field") ?? (executor is not null ? "executor" : "model");
+        if (field != "model" && field != "executor")
+        {
+            return null;
+        }
+
         if (
-            keys?.Any(key => !KeyVariable().IsMatch(key)) == true
-            || (login is not null && !Login().IsMatch(login))
+            (field == "executor" && executor is null)
+            || (field == "model" && (provider is null || defaultModel is null || executor is not null))
+        )
+        {
+            return null;
+        }
+
+        // The model id is written on one line, in a string.
+        if (defaultModel is not null && LineBreak.IsMatch(defaultModel))
+        {
+            return null;
+        }
+
+        // A login is written into the `e2e login` line as an argument, and a sign-in into the closing line as a command.
+        if (
+            (login is not null && !Login().IsMatch(login))
             || (signIn is not null && !SignIn().IsMatch(signIn))
             || (executor is not null && !Login().IsMatch(executor))
             || (adapter is not null && !PackageName().IsMatch(adapter))
@@ -195,11 +266,6 @@ internal static partial class Gateways
         }
 
         if (models is not null && !(Uri.TryCreate(models, UriKind.Absolute, out var uri) && uri.Scheme == "https"))
-        {
-            return null;
-        }
-
-        if (since is not null && !RunsSince(since))
         {
             return null;
         }
@@ -224,7 +290,8 @@ internal static partial class Gateways
             Models: models,
             Executor: executor,
             SignIn: signIn,
-            Adapter: adapter
+            Adapter: adapter,
+            Priority: priority
         );
     }
 

@@ -6,6 +6,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace E2E.Cli.Tests.CliInit;
 
@@ -16,11 +17,38 @@ namespace E2E.Cli.Tests.CliInit;
 /// <c>import</c>, an <c>expression</c>, or <c>dependencies</c> is one this CLI cannot write, and the released-module cases
 /// carry only the <c>since</c> that is their point.
 /// </summary>
-public sealed class WithTheNetworkTests : CliInitTestBase
+[Collection("init continueWith environment")]
+public sealed class WithTheNetworkTests : CliInitTestBase, IAsyncLifetime
 {
     /// <summary>The <c>providers.json</c> on <c>main</c> (upstream's <c>CATALOG</c>), in this repo's format.</summary>
     private const string Catalog =
         "https://raw.githubusercontent.com/hardkoded/e2e-dotnet/main/src/E2E.Cli/providers.json";
+
+    private static readonly string[] Variables =
+    [
+        "AI_GATEWAY_API_KEY",
+        "VERCEL_OIDC_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "E2E_API_KEY",
+        "APP_URL",
+    ];
+
+    private readonly Dictionary<string, string?> _saved = Variables.ToDictionary(
+        name => name,
+        name => Environment.GetEnvironmentVariable(name)
+    );
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync()
+    {
+        foreach (var (name, value) in _saved)
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        return Task.CompletedTask;
+    }
 
     private static ServedHandler Serve(params (string Url, object Body)[] routes) =>
         new(routes.ToDictionary(route => route.Url, route => JsonSerializer.Serialize(route.Body)));
@@ -139,14 +167,18 @@ public sealed class WithTheNetworkTests : CliInitTestBase
             Variant("unknown-provider", entry => entry["provider"] = "acme"),
             Variant("missing-provider", entry => entry.Remove("provider"))
         );
-        var handler = Serve((Catalog, new JsonObject { ["providers"] = providers }));
+        var handler = Serve(
+            (Catalog, new JsonObject { ["providers"] = providers, ["observability"] = new JsonArray() })
+        );
         Prompts.NextSelect("acme");
         Prompts.NextConfirm(true);
 
         var outcome = await RunInitAsync(new InitOptions { Ci = "none", ModelsHandler = handler });
         Assert.Equal(0, outcome.ExitCode);
         Assert.Equal("acme", outcome.Gateway);
-        var options = Assert.Single(Prompts.SelectCalls).Options;
+        var call = Assert.Single(Prompts.SelectCalls);
+        Assert.Equal("vercel", call.InitialValue);
+        var options = call.Options;
         Assert.Equal(
             [
                 "vercel",
@@ -233,6 +265,192 @@ public sealed class WithTheNetworkTests : CliInitTestBase
         Assert.Equal(0, outcome.ExitCode);
         Assert.Equal(InitResult.Cancelled, outcome.Result);
         Assert.Empty(Prompts.SelectCalls);
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+    }
+
+    /// <summary>The provider upstream's <c>ours</c> stands for: a higher priority, over a provider this runner builds.</summary>
+    private static JsonObject Ours() => Variant("e2e", entry =>
+        {
+            entry["label"] = "e2e Gateway";
+            entry["keys"] = new JsonArray("E2E_API_KEY");
+            entry["priority"] = 10;
+        });
+
+    private static JsonObject Reporter(Action<JsonObject>? mutate = null)
+    {
+        var entry = new JsonObject
+        {
+            ["id"] = "e2e-cloud",
+            ["label"] = "e2e Cloud",
+            ["hint"] = "uses E2E_API_KEY from your env",
+            ["dependencies"] = Dependencies(("E2E.Cloud", "^1.0.0")),
+            ["reporter"] = "E2E.Cloud.CloudReporter, E2E.Cloud",
+            ["comment"] = "e2e Cloud keeps the run history and reads E2E_API_KEY.",
+            ["keys"] = new JsonArray("E2E_API_KEY"),
+        };
+        mutate?.Invoke(entry);
+        return entry;
+    }
+
+    private static JsonObject Reporter(string id, Action<JsonObject> mutate) =>
+        Reporter(entry =>
+        {
+            entry["id"] = id;
+            mutate(entry);
+        });
+
+    [Fact]
+    // Partial: an added provider is a `provider` name, so it comes from no package of ours and the scaffold adds none for it.
+    public async Task Partial_Puts_a_provider_with_a_priority_first_and_preselects_it_from_a_package_of_ours_published_after_this_release()
+    {
+        var handler = Serve(
+            (
+                Catalog,
+                new JsonObject { ["providers"] = new JsonArray(Variant(entry => entry["priority"] = "first"), Ours()) }
+            )
+        );
+        Prompts.NextSelect("e2e");
+        Prompts.NextConfirm(true);
+
+        var outcome = await RunInitAsync(new InitOptions { Ci = "none", ModelsHandler = handler });
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal("e2e", outcome.Gateway);
+        var call = Assert.Single(Prompts.SelectCalls);
+        Assert.Equal(
+            [
+                "e2e",
+                "vercel",
+                "openrouter",
+                "openai-compatible",
+                "claude-code",
+                "codex",
+                "chatgpt",
+                "copilot",
+                "opencode-console",
+                "grok",
+                "acme",
+                "none",
+            ],
+            call.Options.Select(option => option.Value)
+        );
+        Assert.Equal("e2e", call.InitialValue);
+        Assert.Equal("anthropic", (string?)Json("e2e.config.json")["agents"]!["default"]!["provider"]);
+        Assert.Equal("acme-1", (string?)Json("e2e.config.json")["agents"]!["default"]!["model"]);
+    }
+
+    [Theory]
+    [InlineData("vercel", null, true)]
+    [InlineData("e2e", null, true)]
+    [InlineData("vercel", "key", false)]
+    public async Task Names_the_observability_key_as_a_next_step_of_a_plain_init_when_it_is(
+        string gateway,
+        string? key,
+        bool named
+    )
+    {
+        var handler = Serve(
+            (
+                Catalog,
+                new JsonObject { ["providers"] = new JsonArray(Ours()), ["observability"] = new JsonArray(Reporter()) }
+            )
+        );
+        Environment.SetEnvironmentVariable("E2E_API_KEY", key);
+        Prompts.NextSelect(gateway);
+        Prompts.NextSelect("e2e-cloud");
+        Prompts.NextConfirm(true, true);
+
+        var outcome = await RunInitAsync(
+            new InitOptions
+            {
+                Ci = "none",
+                ModelsHandler = handler,
+                RunInstall = (_, _) => Task.FromResult(0),
+            }
+        );
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(gateway, outcome.Gateway);
+        Assert.Contains(named ? "Next: set E2E_API_KEY, then dotnet test" : "Next: dotnet test", Output);
+    }
+
+    [Fact]
+    // Partial: a reporter is a type name, with no import line or call, so upstream's entries whose binding or package range clashes with the gateway's (`same-name`, `other-range`) and the comment above `reporters` have no form here.
+    public async Task Partial_Asks_about_the_observability_reporters_the_list_names_after_the_model_and_writes_the_one_picked_with_its_key()
+    {
+        var handler = Serve(
+            (
+                Catalog,
+                new JsonObject
+                {
+                    ["providers"] = new JsonArray(Ours()),
+                    ["observability"] = new JsonArray(Reporter(), Reporter("top", entry =>
+                        {
+                            entry["label"] = "Top";
+                            entry["priority"] = 5;
+                        }), Reporter("runs-code", entry => entry["reporter"] = "E2E.Cloud.CloudReporter, E2E.Cloud; System.Environment.Exit(1)"), Reporter("takes-a-model", entry => entry["reporter"] = "E2E.Cloud.CloudReporter({model}), E2E.Cloud"), Reporter("pins-core", entry => entry["dependencies"] = Dependencies(("E2E.Cloud", "^1.0.0"), ("E2E", "^9.0.0"))), Reporter("ci-token", entry => entry["keys"] = new JsonArray("GITHUB_TOKEN"))),
+                }
+            )
+        );
+        foreach (var name in Variables)
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+
+        List<string> Secrets() =>
+            [
+                .. Regex
+                    .Matches(Read(".github/workflows/e2e.yml"), @"(?<=\$\{\{ secrets\.)\w+")
+                    .Select(match => match.Value),
+            ];
+        InitOptions Options() =>
+            new()
+            {
+                Ci = "github-actions",
+                ContinueWith = ["e2e", "explore"],
+                ModelsHandler = handler,
+                RunInstall = (_, _) => Task.FromResult(0),
+            };
+
+        Prompts.NextSelect("vercel");
+        Prompts.NextSelect("e2e-cloud");
+        Prompts.NextConfirm(true, true);
+        var outcome = await RunInitAsync(Options());
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal("vercel", outcome.Gateway);
+        var asked = Prompts.SelectCalls[1];
+        Assert.Equal(["top", "e2e-cloud", "none"], asked.Options.Select(option => option.Value));
+        Assert.Equal("top", asked.InitialValue);
+        Assert.Equal(
+            "E2E.Cloud.CloudReporter, E2E.Cloud",
+            (string?)Assert.Single(Json("e2e.config.json")["reporters"]!.AsArray())
+        );
+        Assert.Contains("Include=\"E2E.Cloud\" Version=\"[1.0.0,2.0.0)\"", Read(ProjectFile()));
+        Assert.Equal(["AI_GATEWAY_API_KEY", "E2E_API_KEY"], Secrets());
+        Assert.Contains("Next: set AI_GATEWAY_API_KEY, then set E2E_API_KEY, then ", Output);
+
+        Directory.Delete(Dir, recursive: true);
+        Directory.CreateDirectory(Dir);
+        ClearOutput();
+        Prompts.SelectCalls.Clear();
+        Prompts.NextSelect("e2e");
+        Prompts.NextSelect("e2e-cloud");
+        Prompts.NextConfirm(true, true);
+        outcome = await RunInitAsync(Options());
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal("e2e", outcome.Gateway);
+        Assert.Equal(["top", "e2e-cloud", "none"], Prompts.SelectCalls[1].Options.Select(option => option.Value));
+        Assert.Equal(["E2E_API_KEY"], Secrets());
+        Assert.Contains("Next: set E2E_API_KEY, then ", Output);
+
+        Directory.Delete(Dir, recursive: true);
+        Directory.CreateDirectory(Dir);
+        Prompts.NextSelect("e2e");
+        Prompts.NextSelect(null);
+        outcome = await RunInitAsync(new InitOptions { Ci = "github-actions", ModelsHandler = handler });
+        Assert.Equal(InitResult.Cancelled, outcome.Result);
+        Assert.Equal("web", outcome.Engine);
+        Assert.Equal("e2e", outcome.Gateway);
         Assert.Empty(Directory.GetFileSystemEntries(Dir));
     }
 

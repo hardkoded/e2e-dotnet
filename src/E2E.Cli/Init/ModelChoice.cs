@@ -31,6 +31,7 @@ internal static class ModelChoice
     /// </summary>
     public static async Task<ModelChoiceResult> ChooseModelAsync(
         ModelAnswers given,
+        IReadOnlyList<GatewayPreset> offered,
         IInitPrompts prompts,
         TextWriter output,
         Action<string> warn,
@@ -39,13 +40,7 @@ internal static class ModelChoice
     )
     {
         // A flag names a provider this release ships; only the question offers the ones added since.
-        var gateways = given.Gateway is not null
-            ? Gateways.All
-            : await OfferedGatewaysAsync(output, handler, cancellationToken).ConfigureAwait(false);
-        if (gateways is null)
-        {
-            return new ModelChoiceResult(null, Cancelled: true);
-        }
+        var gateways = given.Gateway is not null ? Gateways.All : offered;
 
         var id = given.Gateway
             ?? prompts.Select(
@@ -54,7 +49,7 @@ internal static class ModelChoice
                     .. gateways.Select(preset => new PromptOption(preset.Id, preset.Label, preset.Hint)),
                     new PromptOption("none", "None", "deterministic tests only; add a gateway later"),
                 ],
-                DefaultGateway
+                gateways.Count > 0 && gateways[0].Priority > 0 ? gateways[0].Id : DefaultGateway
             );
         if (id is null)
         {
@@ -131,19 +126,18 @@ internal static class ModelChoice
     }
 
     /// <summary>
-    /// The providers to ask about, or null for a cancel while the list on <c>main</c> loads, as at any question (upstream's
-    /// <c>offeredGateways</c>; the console line stands in for clack's spinner, whose cancel stops the download).
+    /// The providers and reporters to ask about, or null for a cancel while the list on <c>main</c> loads, as at any question
+    /// (upstream's <c>offeredCatalog</c>; the console line stands in for clack's spinner, whose cancel stops the download).
     /// </summary>
-    private static async Task<IReadOnlyList<GatewayPreset>?> OfferedGatewaysAsync(
-        TextWriter output,
-        HttpMessageHandler? handler,
-        CancellationToken cancellationToken
-    )
+    public static async Task<(
+        IReadOnlyList<GatewayPreset> Gateways,
+        IReadOnlyList<ObservabilityPreset> Observability
+    )?> OfferedCatalogAsync(TextWriter output, HttpMessageHandler? handler, CancellationToken cancellationToken)
     {
         output.WriteLine("Loading providers");
         try
         {
-            return await Catalog.LoadGatewaysAsync(handler, cancellationToken).ConfigureAwait(false);
+            return await Catalog.LoadCatalogAsync(handler, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

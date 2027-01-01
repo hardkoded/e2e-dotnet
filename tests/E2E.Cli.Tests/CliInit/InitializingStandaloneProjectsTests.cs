@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -19,6 +20,49 @@ namespace E2E.Cli.Tests.CliInit;
 /// </summary>
 public sealed class InitializingStandaloneProjectsTests : CliInitTestBase
 {
+    [Fact]
+    // Partial: a gateway in a JSON config adds no package, so the entries here are upstream's as observability reporters, which do.
+    public void Partial_Takes_a_fetched_provider_from_a_package_of_ours_published_after_this_release_and_none_that_pins_a_package_released_with_it()
+    {
+        static object Entry(string id, string package, Dictionary<string, string> dependencies, string? since = null) =>
+            new
+            {
+                id,
+                label = "Acme",
+                hint = "uses E2E_API_KEY",
+                comment = "Acme serves the results.",
+                keys = new[] { "E2E_API_KEY" },
+                reporter = package + ".AcmeReporter, " + package,
+                dependencies,
+                since,
+            };
+
+        using var document = JsonSerializer.SerializeToDocument(
+            new
+            {
+                observability = new[]
+                {
+                    Entry("pinned", "E2E.GitHub", new() { ["E2E.GitHub"] = "^9.0.0" }, "0.1.0"),
+                    Entry("undated", "E2E.GitHub", new() { ["E2E.GitHub"] = "sibling" }),
+                    Entry("released", "E2E.GitHub", new() { ["E2E.GitHub"] = "sibling" }, "0.1.0"),
+                    Entry("later", "E2E.Gateway", new() { ["E2E.Gateway"] = "^1.0.0" }),
+                    Entry(
+                        "later-and-pinned",
+                        "E2E.Gateway",
+                        new() { ["E2E.Gateway"] = "^1.0.0", ["E2E.GitHub"] = "sibling" }
+                    ),
+                },
+            },
+            new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }
+        );
+
+        var fetched = Observability.ParseObservability(document.RootElement, fetched: true);
+
+        Assert.Equal(["released", "later"], fetched.Select(preset => preset.Id));
+        Assert.Equal([new("E2E.GitHub", Versions.DependencyRange(Versions.RunnerVersion))], fetched[0].Dependencies);
+        Assert.Equal([new("E2E.Gateway", "[1.0.0,2.0.0)")], fetched[1].Dependencies);
+    }
+
     [Fact]
     // Partial: the config is JSON, which declares no server(), so the scaffold names the dev server's URL and starts nothing.
     public async Task Partial_Loads_the_Next_js_scaffold_and_opens_the_dev_server()
