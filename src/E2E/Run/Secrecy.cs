@@ -227,6 +227,12 @@ internal static class Secrecy
     /// </summary>
     public static AttemptScope SessionLedger(AttemptScope session, IReadOnlyList<Secret> secrets)
     {
+        // A declared secret counts before its provider resolves it: the app may show the value already (upstream's `seedProcess`).
+        if (secrets.Count > 0)
+        {
+            NoteAppSecret();
+        }
+
         // A key exported since the process started, by a config file or a setup step.
         RegisterProviderKeys();
         foreach (var (name, value) in StaticSecretLedger(secrets).Entries())

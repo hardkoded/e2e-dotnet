@@ -108,6 +108,19 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
     /// <summary>The open attempt, or the launch failure, reported once as a run error, that left the pass without one.</summary>
     private Task<(ISuiteAttemptSession? Attempt, Exception? Failure)>? _opened;
 
+    /// <summary><paramref name="cause"/> of the same kind and code with <paramref name="message"/>, since a .NET message cannot be appended to.</summary>
+    private static E2EException Telling(Exception cause, string message)
+    {
+        var code = ErrorSerializer.Classify(cause).Code;
+        return cause switch
+        {
+            AgentException agent => new AgentException(code, message, agent.Blocked, cause),
+            ConfigurationException => new ConfigurationException(code, message, cause),
+            InfrastructureException => new InfrastructureException(code, message, cause),
+            _ => new TestException(code, message, cause),
+        };
+    }
+
     /// <summary>Runs one suite hook with the worker fixtures it names, within <paramref name="timeout"/>.</summary>
     public async Task RunAsync(SuiteHook hook, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -296,13 +309,9 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                     }
 
                     // What the hook's work told beside a failure that is not its timeout, such as an upload left undeleted.
-                    if (told.Length > 0)
+                    if (told.Length > 0 && ex is not SkipException)
                     {
-                        ex = new TestException(
-                            ErrorSerializer.Classify(ex).Code,
-                            ex.Message + "\n" + string.Join("\n", told),
-                            ex
-                        );
+                        ex = Telling(ex, ex.Message + "\n" + string.Join("\n", told));
                     }
                 }
 

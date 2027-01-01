@@ -1941,10 +1941,6 @@ public sealed class E2ESession : IAsyncDisposable
 
         // A poll is cancelled alone; left alone, its timeout would fail whatever ran then.
         var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
-        if (_publishedAttempt?.Polls is { } bodyPolls)
-        {
-            await bodyPolls.SettleAsync().ConfigureAwait(false);
-        }
         // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
         List<Exception> abandoned = [];
         while (TakeStray() is { } stray)
@@ -2000,6 +1996,12 @@ public sealed class E2ESession : IAsyncDisposable
         while (TakeStray() is { } after)
         {
             abandoned.Add(after);
+        }
+
+        // Last, so that the wait hides nothing the body left running: what a matcher must finish before the teardown (upstream's `bodyPolls.settle()`).
+        if (_publishedAttempt?.Polls is { } bodyPolls)
+        {
+            await bodyPolls.SettleAsync().ConfigureAwait(false);
         }
 
         return abandoned;
