@@ -16,10 +16,10 @@ internal sealed record ListedModel(string Id, string? Name = null);
 
 /// <summary>
 /// Upstream's <c>cli/init/catalog.ts</c>: what the <c>e2e init</c> wizard reads over the network before it asks about the
-/// model: the provider list on <c>main</c>, so a provider added to <c>providers.json</c> is offered without a release, and
+/// model: the provider and reporter lists on <c>main</c>, so an entry added to <c>providers.json</c> is offered without a release, and
 /// the models a provider lists publicly. Both are optional: offline, the wizard offers the providers this release ships
-/// and writes each one's default model. The list on <c>main</c> only adds providers, and a fetched one the JSON config
-/// cannot hold is skipped (see <c>Gateways.IsPlainEntry</c>).
+/// and writes each one's default model. The list on <c>main</c> only adds entries, and a fetched one the JSON config
+/// cannot hold is skipped (see <c>Gateways.IsPlainEntry</c> and <c>Observability.IsPlainEntry</c>).
 /// </summary>
 internal static partial class Catalog
 {
@@ -34,42 +34,49 @@ internal static partial class Catalog
     private static readonly TimeSpan ModelsTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// The providers to offer: the ones this release ships, then any <c>main</c> has added since. The shipped list alone
-    /// when GitHub does not answer in time. Upstream's <c>loadGateways</c>. A caller cancellation is not a failed read: it
-    /// propagates, so the wizard can cancel as at any question.
+    /// The providers and observability reporters to offer: the ones this release ships, and any <c>main</c> has added
+    /// since, highest <c>priority</c> first. The shipped lists alone when GitHub does not answer in time. Upstream's
+    /// <c>loadCatalog</c>. A caller cancellation is not a failed read: it propagates, so the wizard can cancel as at any
+    /// question.
     /// </summary>
-    public static async Task<IReadOnlyList<GatewayPreset>> LoadGatewaysAsync(
-        HttpMessageHandler? handler = null,
-        CancellationToken cancellationToken = default
-    )
+    public static async Task<(
+        IReadOnlyList<GatewayPreset> Gateways,
+        IReadOnlyList<ObservabilityPreset> Observability
+    )> LoadCatalogAsync(HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<GatewayPreset> latest;
+        IReadOnlyList<GatewayPreset> gateways;
+        IReadOnlyList<ObservabilityPreset> observability;
         try
         {
             using var document = await FetchJsonAsync(CatalogUrl, CatalogTimeout, handler, cancellationToken)
                 .ConfigureAwait(false);
-            latest = Gateways.ParseGateways(document.RootElement, fetched: true);
+            gateways = Cli.Gateways.ParseGateways(document.RootElement, fetched: true);
+            observability = Cli.Observability.ParseObservability(document.RootElement, fetched: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-#pragma warning disable CA1031 // Any failure to read the list on main offers the shipped providers, as upstream.
+#pragma warning disable CA1031 // Any failure to read the list on main offers the shipped entries, as upstream.
         catch (Exception)
 #pragma warning restore CA1031
         {
-            return Gateways.All;
+            return (Cli.Gateways.All, Cli.Observability.All);
         }
 
-        // The prompt shows the label alone, so an added provider under a shipped one's would pass for it.
-        static string Name(GatewayPreset preset) => preset.Label.Trim().ToLowerInvariant();
-        return
-        [
-            .. Gateways.All,
-            .. latest.Where(added =>
-                !Gateways.All.Any(shipped => shipped.Id == added.Id || Name(shipped) == Name(added))
-            ),
-        ];
+        return (Merge(Cli.Gateways.All, gateways), Merge(Cli.Observability.All, observability));
+    }
+
+    /// <summary>The shipped entries and the fetched ones that add to them, highest priority first (upstream's <c>merge</c>).</summary>
+    private static IReadOnlyList<TPreset> Merge<TPreset>(IReadOnlyList<TPreset> shipped, IReadOnlyList<TPreset> latest)
+        where TPreset : CatalogEntry
+    {
+        // The prompt shows the label alone, so an added entry under a shipped one's would pass for it.
+        static string Name(TPreset preset) => preset.Label.Trim().ToLowerInvariant();
+        var added = latest.Where(fetched =>
+            !shipped.Any(bundled => bundled.Id == fetched.Id || Name(bundled) == Name(fetched))
+        );
+        return [.. shipped.Concat(added).OrderByDescending(preset => preset.Priority ?? 0)];
     }
 
     /// <summary>

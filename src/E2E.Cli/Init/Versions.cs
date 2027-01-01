@@ -20,6 +20,49 @@ internal static partial class Versions
             .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion.Split('+')[0];
 
+    /// <summary>The packages released together with this tool (upstream's record of sibling ranges in the runner's <c>package.json</c>).</summary>
+    internal static readonly IReadOnlyList<string> SiblingPackages =
+    [
+        "E2E",
+        "E2E.Acp",
+        "E2E.Argent.Mobile",
+        "E2E.BrowserStack",
+        "E2E.Cli",
+        "E2E.Decision",
+        "E2E.Desktop",
+        "E2E.Desktop.NUnit",
+        "E2E.Desktop.TUnit",
+        "E2E.Desktop.XUnit.V3",
+        "E2E.Electron",
+        "E2E.Electron.NUnit",
+        "E2E.Electron.TUnit",
+        "E2E.Electron.XUnit.V3",
+        "E2E.Expo",
+        "E2E.GitHub",
+        "E2E.Kernel",
+        "E2E.Limrun",
+        "E2E.Mobile",
+        "E2E.Mobile.DevFlow",
+        "E2E.Mobile.NUnit",
+        "E2E.Mobile.TUnit",
+        "E2E.Mobile.XUnit.V3",
+        "E2E.MobileExperimental",
+        "E2E.MobileExperimental.NUnit",
+        "E2E.MobileExperimental.TUnit",
+        "E2E.MobileExperimental.XUnit.V3",
+        "E2E.NUnit",
+        "E2E.Revyl",
+        "E2E.Revyl.Mobile",
+        "E2E.TUnit",
+        "E2E.TestMu",
+        "E2E.TestMu.Mobile",
+        "E2E.WinApp",
+        "E2E.WinApp.NUnit",
+        "E2E.WinApp.TUnit",
+        "E2E.WinApp.XUnit.V3",
+        "E2E.XUnit.V3",
+    ];
+
     /// <summary>
     /// The NuGet version range init writes for an E2E package: the minor of the version released alongside this tool (upstream's
     /// caret, <c>[0.7.0,0.8.0)</c>), since a bare version would let NuGet pick any newer release. A prerelease pins itself

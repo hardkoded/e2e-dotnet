@@ -800,6 +800,16 @@ internal static partial class Ci
         return [.. Gateways.All.Where(gateway => gateway.Executor is null && gateway.Provider == provider)];
     }
 
+    /// <summary>The observability reporters an existing config lists, by type name (upstream's <c>observabilityInConfig</c>, which reads the import lines).</summary>
+    internal static IReadOnlyList<ObservabilityPreset> ObservabilityInConfig(JsonObject config)
+    {
+        var listed = (config["reporters"] as JsonArray ?? [])
+            .Select(entry => entry is JsonObject reporter ? reporter["type"] : entry)
+            .Select(name => name is JsonValue value && value.TryGetValue<string>(out var text) ? text.Trim() : null)
+            .ToList();
+        return [.. Observability.All.Where(preset => listed.Contains(preset.Reporter))];
+    }
+
     /// <summary>Whether a config points an OpenAI-compatible model at a loopback <c>baseUrl</c>, which a CI runner cannot reach (upstream's <c>configUsesLocalModel</c>).</summary>
     internal static bool ConfigUsesLocalModel(JsonObject config) =>
         config["agents"] is JsonObject agents

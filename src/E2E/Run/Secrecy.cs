@@ -406,6 +406,7 @@ internal static class Secrecy
         "CRUSOE_API_KEY",
         "DEEPINFRA_API_KEY",
         "DEEPSEEK_API_KEY",
+        "E2E_API_KEY",
         "FIREWORKS_API_KEY",
         "FRIENDLI_TOKEN",
         "GEMINI_API_KEY",
