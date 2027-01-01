@@ -301,6 +301,7 @@ internal static class Emulator
     /// <summary>
     /// The boot worked, and an app that is opened on a lock screen fails with a reason of its own.
     /// </summary>
+    [SlopwatchSuppress("SW003", "As upstream: the unlock's outcome is left out")]
     private static void UnlockBoot(Server server, string serial, Call call)
     {
         var unlocking = call.Capped(LockLeaves);
