@@ -172,7 +172,7 @@ internal static partial class ScreenshotAssertion
             },
             reads
         );
-        var expected = System.IO.File.Exists(file) ? ReadStored(run) : null;
+        var expected = System.IO.File.Exists(file) ? ReadStored(run, !negated && store.Update) : null;
         if (expected is not null && (negated || !store.Update) && store.HasWritten(file))
         {
             throw Failure(
@@ -206,14 +206,36 @@ internal static partial class ScreenshotAssertion
             : relative.Replace(Path.DirectorySeparatorChar, '/');
     }
 
-    private static RgbaImage ReadStored(Run run)
+    private static RgbaImage? ReadStored(Run run, bool replacing)
     {
+        byte[] png;
         try
         {
-            return ImageOps.DecodePng(System.IO.File.ReadAllBytes(run.File));
+            png = System.IO.File.ReadAllBytes(run.File);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                run.Api
+                    + " could not read the stored screenshot "
+                    + run.Shown
+                    + " as a PNG; delete it or run with E2E_UPDATE_SNAPSHOTS=1",
+                ex
+            );
+        }
+
+        try
+        {
+            return ImageOps.DecodePng(png);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (replacing)
+            {
+                return null;
+            }
+
             throw new TestException(
                 "INVALID_ARGUMENT",
                 run.Api

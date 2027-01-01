@@ -23,6 +23,7 @@ internal static class UnitsKit
             Kind = kind,
             Title = title,
             TitlePath = [title],
+            ScreenshotTitleShared = false,
             DeclarationIndex = declarationIndex,
             Sessions = sessions ?? [],
             File = file,

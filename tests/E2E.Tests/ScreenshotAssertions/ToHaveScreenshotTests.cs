@@ -303,6 +303,18 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Replaces_a_stored_screenshot_that_is_not_a_PNG_under_update()
+    {
+        using var project = new ScreenProject(new ScreenEngine());
+        var stored = Path.Combine(project.Snapshots("home"), "home" + Suffix + ".png");
+        Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+        File.WriteAllText(stored, "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 123\n");
+        var result = await project.RunAsync("home", "home", Home, update: true);
+        Assert.Null(result);
+        Assert.Equal(ScreenEngine.Width, ReadPng(stored).Width);
+    }
+
+    [Fact]
     public async Task Never_passes_a_retry_against_the_screenshot_its_first_attempt_wrote_and_in_CI_writes_none_into_the_project_attaching_it_under_the_path_it_belongs_at()
     {
         using var local = new ScreenProject(new ScreenEngine());
@@ -1101,6 +1113,20 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Fails_a_locator_under_a_missing_frame_as_an_assertion_not_a_missing_locator()
+    {
+        using var project = new ScreenProject(new ScreenEngine());
+        var error = await project.RunAsync("home", "home", async screen =>
+        {
+            await Expect
+                .That(screen.GetByRole("button", "NoSuchName"))
+                .ToHaveScreenshotAsync("button", new ScreenshotOptions { Timeout = TimeSpan.FromMilliseconds(300) });
+        });
+        Assert.Equal("ASSERTION_FAILED", error?.Code);
+        Assert.Contains("no node matches", error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Opens_a_locator_and_a_screen_screenshot_failure_with_the_callers_message_when_none_is_stored_in_CI_too_and_on_a_mismatch()
     {
         var engine = new ScreenEngine();
@@ -1167,13 +1193,20 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Scales_fractional_maskRegions_to_device_pixels_with_scale_device_on_a_screen_a_clip_a_locator_and_a_full_page()
+    public async Task Scales_fractional_maskRegions_to_device_pixels_with_scale_device_on_a_screen_a_clip_a_locator_and_a_full_page_and_covers_a_fractional_dom_mask_snapped_either_way_but_none_of_a_collapsed_one()
     {
-        var engine = new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) };
+        var engine = new ScreenEngine
+        {
+            DomClasses = true,
+            ClockRect = new BoundingBox(161.25, 11.6, 101.6, 40.8),
+            Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2),
+        };
         using var project = new ScreenProject(engine);
         var paged = new ScreenEngine
         {
             FullPage = true,
+            DomClasses = true,
+            ClockRect = new BoundingBox(50.25, 120.5, 30, 0),
             Current = () => ScreenEngine.Page(ScreenEngine.Height * 3, 600, 2),
         };
         using var onPage = new ScreenProject(paged);
@@ -1211,6 +1244,17 @@ public sealed class ToHaveScreenshotTests
                                 MaskColor = "#00ff00",
                             }
                         );
+                    await Expect
+                        .That(screen)
+                        .ToHaveScreenshotAsync(
+                            "masked",
+                            new ScreenScreenshotOptions
+                            {
+                                Scale = ScreenshotScale.Device,
+                                Mask = [screen.GetByTestId("clock")],
+                                MaskColor = "#00ff00",
+                            }
+                        );
                 },
                 update: true
             )
@@ -1230,6 +1274,7 @@ public sealed class ToHaveScreenshotTests
                                 Scale = ScreenshotScale.Device,
                                 Clip = new ScreenshotClip(0, 650, 200, 100),
                                 MaskRegions = [new ScreenshotClip(10.5, 700.5, 10, 10)],
+                                Mask = [screen.GetByTestId("clock")],
                                 MaskColor = "#00ff00",
                             }
                         ),
@@ -1259,6 +1304,14 @@ public sealed class ToHaveScreenshotTests
             (project, "clipped", (200, 200), (60, 80), (79, 100), ScreenEngine.Blue),
             (project, "button", ((int)button.Width * 2, (int)button.Height * 2), (41, 1), (60, 21), ScreenEngine.Blue),
             (onPage, "page", (400, 200), (21, 101), (40, 120), ScreenEngine.White),
+            (
+                project,
+                "masked",
+                (ScreenEngine.Width * 2, ScreenEngine.Height * 2),
+                (322, 23),
+                (525, 104),
+                ScreenEngine.White
+            ),
         ];
         foreach (var (owner, name, size, first, last, around) in cases)
         {

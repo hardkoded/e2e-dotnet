@@ -1131,6 +1131,8 @@ public sealed class E2ESession : IAsyncDisposable
                     : options.TargetName,
                 PathTemplate = options.SnapshotPathTemplate,
                 Title = options.TestTitle,
+                TitlePath = [options.TestTitle],
+                TitleShared = false,
                 Context = options.ContextOwner?.Key,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,

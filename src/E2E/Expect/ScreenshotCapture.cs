@@ -159,6 +159,23 @@ internal static partial class ScreenshotAssertion
             // How far the page is scrolled on a full page: where the viewport, and every node rect, sits in the image.
             var scroll = shot.Scroll ?? new Point(0, 0);
 
+            // Upstream cuts the image to the keep before the masks and mask regions are painted, and takes
+            // the mask and region boxes relative to that cut: `corner` is its clipped box in image pixels.
+            var corner = new Point(0, 0);
+            if (cut.Keep is { } keep)
+            {
+                var cutBox = ScaleBox(ScrolledBox(keep.Box, keep.Scrolls, scroll), boxScale);
+                if (ImageOps.ClipBox(image.Width, image.Height, cutBox) is { } clipped)
+                {
+                    image = ImageOps.CropImage(image, clipped);
+                    corner = new Point(clipped.X, clipped.Y);
+                }
+                else
+                {
+                    return keep.Outside(image);
+                }
+            }
+
             if (call.Masks.Count > 0)
             {
                 var masks = new List<BoundingBox>();
@@ -174,38 +191,47 @@ internal static partial class ScreenshotAssertion
                             .Where(node =>
                                 node.Rect is not null && (hiddenKeepBox || LocatorEngine.IsNodeVisible(node))
                             )
-                            .Select(node => ScaleBox(Shift(node.Rect!, scroll), boxScale))
+                            .Select(node =>
+                            {
+                                // Upstream's `paintedSpan`: the [first, last] image pixel span the browser paints
+                                // for the node's rect, then relative to the cut.
+                                var rect = node.Rect!;
+                                var (left, right) = PaintedSpan(
+                                    rect.X + scroll.X,
+                                    rect.Width,
+                                    boxScale,
+                                    store.DomClasses
+                                );
+                                var (top, bottom) = PaintedSpan(
+                                    rect.Y + scroll.Y,
+                                    rect.Height,
+                                    boxScale,
+                                    store.DomClasses
+                                );
+                                return new BoundingBox(left - corner.X, top - corner.Y, right - left, bottom - top);
+                            })
                     );
                 }
 
                 image = ImageOps.FillBoxes(image, masks, call.MaskColor);
             }
 
-            // Painted on the uncut image, so a region falls on the same pixels whatever the call keeps.
+            // Painted on the cut image, so a region falls on the same pixels whatever the call keeps.
             if (call.MaskRegions.Count > 0)
             {
                 var regionsScroll = cut.Keep?.Scrolls == true;
                 image = ImageOps.FillBoxes(
                     image,
-                    call.MaskRegions.Select(region => ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale)),
+                    call.MaskRegions.Select(region =>
+                    {
+                        var box = ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale);
+                        return new BoundingBox(box.X - corner.X, box.Y - corner.Y, box.Width, box.Height);
+                    }),
                     call.MaskColor
                 );
             }
 
-            if (cut.Keep is not { } keep)
-            {
-                return new Capture(image, null);
-            }
-
-            return
-                ImageOps.ClipBox(
-                    image.Width,
-                    image.Height,
-                    ScaleBox(ScrolledBox(keep.Box, keep.Scrolls, scroll), boxScale)
-                )
-                    is { } clipped
-                ? new Capture(ImageOps.CropImage(image, clipped), null)
-                : keep.Outside(image);
+            return new Capture(image, null);
         }
 
         /// <summary>One observation with its pixels, within the window. Upstream's <c>observePixels</c>.</summary>
@@ -266,6 +292,47 @@ internal static partial class ScreenshotAssertion
                 : new BoundingBox(rect.X * factor, rect.Y * factor, rect.Width * factor, rect.Height * factor);
 
         /// <summary>
+        /// The [first, last] image pixel span that covers every device pixel the browser paints for a rect of
+        /// <paramref name="length"/> starting at <paramref name="start"/>: first is the rounded start times
+        /// <paramref name="scale"/>, last is the rounded end times <paramref name="scale"/>; with
+        /// <paramref name="snapsToLogicalPixels"/> the span is widened to the whole logical pixels around
+        /// start and end. A zero length gives [0, 0]. Upstream's <c>paintedSpan</c>.
+        /// </summary>
+        private static (int First, int Last) PaintedSpan(
+            double start,
+            double length,
+            double scale,
+            bool snapsToLogicalPixels
+        )
+        {
+            if (length == 0)
+            {
+                return (0, 0);
+            }
+
+            var end = start + length;
+            var first = RoundToInt(start * scale);
+            var last = RoundToInt(end * scale);
+            if (!snapsToLogicalPixels)
+            {
+                return (first, last);
+            }
+
+            var left = Math.Min(first, FloorToInt(RoundToInt(start) * scale));
+            var right = Math.Max(last, CeilingToInt(RoundToInt(end) * scale));
+            return (left, right);
+        }
+
+        /// <summary><c>Math.round</c>: round half up, like JavaScript.</summary>
+        private static int RoundToInt(double value) => (int)Math.Floor(value + 0.5);
+
+        /// <summary><c>Math.floor</c> to an <see cref="int"/>.</summary>
+        private static int FloorToInt(double value) => (int)Math.Floor(value);
+
+        /// <summary><c>Math.ceil</c> to an <see cref="int"/>.</summary>
+        private static int CeilingToInt(double value) => (int)Math.Ceiling(value);
+
+        /// <summary>
         /// The cut of a region of the screen. A clip with nothing of the viewport inside it fails at once, since the viewport does not grow while
         /// the call waits; one past the end of a page is missing, since the page may still. Upstream's <c>regionCut</c>.
         /// </summary>
@@ -296,7 +363,7 @@ internal static partial class ScreenshotAssertion
         {
             var shown = Subject(match);
             var (node, _) = await screen
-                .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                .Engine.TryReadAsync(match.Query, cancellationToken, reads, MissingFrame.Empty)
                 .ConfigureAwait(false);
             if (node is not null && store.ScrollsIntoView && !_scrolled)
             {
@@ -319,7 +386,7 @@ internal static partial class ScreenshotAssertion
 
                 _scrolled = true;
                 (node, _) = await screen
-                    .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                    .Engine.TryReadAsync(match.Query, cancellationToken, reads, MissingFrame.Empty)
                     .ConfigureAwait(false);
             }
             else if (node is not null && store.ScrollsIntoView && !reads.Deadline.Expired(screen.Clock.GetUtcNow()))
@@ -352,7 +419,7 @@ internal static partial class ScreenshotAssertion
                 }
 
                 (node, _) = await screen
-                    .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                    .Engine.TryReadAsync(match.Query, cancellationToken, reads, MissingFrame.Empty)
                     .ConfigureAwait(false);
             }
 

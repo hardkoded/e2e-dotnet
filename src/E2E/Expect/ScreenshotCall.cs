@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -19,9 +18,6 @@ internal static partial class ScreenshotAssertion
     /// system suffix, an attachment's <c>-expected</c>, and a temporary suffix take the rest.
     /// </summary>
     private const int MaxNameBytes = 150;
-
-    /// <summary>UTF-8 bytes of a test title an unnamed screenshot keeps; a longer title is cut and a hash of the whole added.</summary>
-    private const int MaxTitleNameBytes = 100;
 
     /// <summary>One checked call.</summary>
     internal sealed record ScreenshotCall(
@@ -155,50 +151,19 @@ internal static partial class ScreenshotAssertion
     }
 
     /// <summary>
-    /// A name for an unnamed call: the test's title, lowercase so titles that differ only in case never share a
-    /// file on a case-insensitive disk, and a count, <c>checkout-pays-by-card-1</c>. A title cut to fit keeps a hash of the whole.
-    /// A context <c>launch()</c> made adds its key: <c>checkout-pays-by-card--alice-1</c>.
+    /// A name for an unnamed call: the test's title path, dashed and cut to the byte limit, so titles that differ only in
+    /// symbols, case, or spacing do not share a file, and a count, <c>checkout-pays-by-card-1</c>. A context
+    /// <c>launch()</c> made adds its key: <c>checkout-pays-by-card--alice-1</c>.
     /// </summary>
     private static string UnnamedStem(ScreenshotContext store)
     {
         var count = store.NextUnnamed();
-        // A dashed title holds no `--` (only one cut right before a dash does, ahead of its hash), so a made context's key after one is no name the test's
-        // own context, or another test, gives.
+        // A made context's key goes after the title, so it is no name the test's own context, or another test, gives.
         var context = store.Context is null ? "" : "--" + store.Context.ToLowerInvariant();
-        return Slug(store.Title, MaxTitleNameBytes, "screenshot") + context + "-" + Number(count);
-    }
-
-    /// <summary>A lowercase, dash-separated form of <paramref name="text"/> within <paramref name="maxBytes"/>; a cut one ends in a hash of the whole.</summary>
-    internal static string Slug(string text, int maxBytes, string empty)
-    {
-        var title = NonWord().Replace(text.ToLowerInvariant(), "-").Trim('-');
-        var cut = CutToBytes(title, maxBytes);
-        var fitted =
-            cut == title
-                ? title
-                : cut
-                    + "-"
-                    + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..8].ToLowerInvariant();
-        return fitted.Length == 0 ? empty : fitted;
-    }
-
-    /// <summary>The longest start of <paramref name="text"/> that takes at most <paramref name="maxBytes"/> UTF-8 bytes, cut between code points.</summary>
-    private static string CutToBytes(string text, int maxBytes)
-    {
-        var bytes = 0;
-        var end = 0;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            bytes += rune.Utf8SequenceLength;
-            if (bytes > maxBytes)
-            {
-                break;
-            }
-
-            end += rune.Utf16SequenceLength;
-        }
-
-        return text[..end];
+        return ScreenshotContext.UnnamedScreenshotTitle(store.TitlePath, store.TitleShared)
+            + context
+            + "-"
+            + Number(count);
     }
 
     /// <summary><c>#rrggbb</c> as its three channels.</summary>
@@ -219,9 +184,6 @@ internal static partial class ScreenshotAssertion
     /// <summary>Characters a stored screenshot's name may not hold: path separators, controls, and what Windows refuses in a file name.</summary>
     [GeneratedRegex("[\\\\/<>:\"|?*\\p{Cc}]")]
     private static partial Regex UnsafeName();
-
-    [GeneratedRegex("[^\\p{L}\\p{N}]+")]
-    private static partial Regex NonWord();
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex HexColor();

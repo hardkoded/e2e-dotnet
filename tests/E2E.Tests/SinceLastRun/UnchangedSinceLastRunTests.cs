@@ -41,6 +41,7 @@ internal static class PairKit
                 Kind = kind,
                 Title = id,
                 TitlePath = [id],
+                ScreenshotTitleShared = false,
                 DeclarationIndex = 0,
                 Sessions = sessions ?? [],
                 File = "tests/a.e2e.ts",

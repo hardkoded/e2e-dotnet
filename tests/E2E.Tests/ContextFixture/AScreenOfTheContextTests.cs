@@ -163,6 +163,8 @@ public sealed class AScreenOfTheContextTests
             TargetName = ScreenPinningSession.Target,
             PathTemplate = "{arg}",
             Title = "popup",
+            TitlePath = ["popup"],
+            TitleShared = false,
             ResultsDirectory = Path.GetTempPath(),
             Tolerance = ScreenshotTolerance.Default.Tolerance,
             Scale = ScreenshotScale.Css,

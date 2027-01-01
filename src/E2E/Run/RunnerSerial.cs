@@ -69,6 +69,7 @@ internal static partial class Runner
                         Id = Ids.TestId(file, registered[index].TitlePath),
                         SerialId = serialId,
                         SerialRoot = root,
+                        ScreenshotTitleShared = false,
                         Options = resolved,
                     },
                     Target = target,

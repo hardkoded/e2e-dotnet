@@ -4,19 +4,37 @@
 
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
 
 /// <summary>Where one attempt's <c>ToHaveScreenshotAsync</c> calls keep their screenshots, and what the process has written so far.</summary>
-internal sealed class ScreenshotContext
+internal sealed partial class ScreenshotContext
 {
     // Stored screenshots this process wrote. A retry, a repeat, or another test naming the same screenshot
     // compares against an unreviewed file, so the comparison fails rather than passes.
     private static readonly ConcurrentDictionary<string, bool> WrittenFiles = new(StringComparer.Ordinal);
 
     private int _unnamed;
+
+    /// <summary>The UTF-8 byte limit for the name of a dashed title path (upstream's <c>MAX_TITLE_NAME_BYTES</c>).</summary>
+    private const int MaxTitleNameBytes = 100;
+
+    /// <summary>Characters a title path may not hold: not a letter or a number.</summary>
+    [GeneratedRegex("[^\\p{L}\\p{N}]+")]
+    private static partial Regex NonWord();
+
+    // JSON.stringify leaves <, >, and & as written.
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>The project root; stored screenshots are reported relative to it.</summary>
     public required string ProjectRoot { get; init; }
@@ -29,6 +47,12 @@ internal sealed class ScreenshotContext
 
     /// <summary>The test's title, which names a screenshot the test does not name.</summary>
     public required string Title { get; init; }
+
+    /// <summary>The test's title path: the describe titles, then the test title (upstream's <c>titlePath</c>).</summary>
+    public required IReadOnlyList<string> TitlePath { get; init; }
+
+    /// <summary>Whether the test shares its unnamed screenshot title with another test of the same dashed stem (upstream's <c>titleShared</c>).</summary>
+    public required bool TitleShared { get; init; }
 
     /// <summary>
     /// The key of the context <c>launch()</c> made (<see cref="TestLaunch"/>), when the screenshots are of one: it goes into the name of an
@@ -151,4 +175,55 @@ internal sealed class ScreenshotContext
         : RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "win32"
         : RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "linux"
         : "unknown";
+
+    /// <summary>
+    /// The longest start of <paramref name="text"/> that takes at most <paramref name="maxBytes"/> UTF-8 bytes (upstream's <c>cutToBytes</c>).
+    /// </summary>
+    internal static string CutToBytes(string text, int maxBytes)
+    {
+        var bytes = 0;
+        var end = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            bytes += rune.Utf8SequenceLength;
+            if (bytes > maxBytes)
+            {
+                break;
+            }
+
+            end += rune.Utf16SequenceLength;
+        }
+
+        return text[..end];
+    }
+
+    /// <summary>An 8-hex-digit digest of <paramref name="text"/> (upstream's <c>shortDigest</c>).</summary>
+    internal static string ShortDigest(string text)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..8].ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// The name an unnamed screenshot of <paramref name="titlePath"/> keeps: the dashed form of the title path's join, cut to
+    /// <see cref="MaxTitleNameBytes"/> bytes, with a digest of the whole title path when the cut is not the whole, and for a shared
+    /// test always a digest of the title path (upstream's <c>unnamedScreenshotTitle</c>).
+    /// </summary>
+    internal static string UnnamedScreenshotTitle(IReadOnlyList<string> titlePath, bool shared)
+    {
+        var dashed = NonWord().Replace(string.Join(" ", titlePath).ToLowerInvariant(), "-");
+        var start = dashed.StartsWith('-') ? 1 : 0;
+        var end = dashed.Length > 1 && dashed.EndsWith('-') ? dashed.Length - 1 : dashed.Length;
+        var title = dashed[start..end];
+        var cut = CutToBytes(title, MaxTitleNameBytes);
+        var name = cut.Length == 0 ? "screenshot" : cut;
+        if (shared)
+        {
+            return name + "-" + ShortDigest(JsonOf(titlePath));
+        }
+
+        return cut == title ? name : name + "-" + ShortDigest(string.Join(" ", titlePath));
+    }
+
+    /// <summary><c>JSON.stringify</c> of <paramref name="titlePath"/>.</summary>
+    private static string JsonOf(IReadOnlyList<string> titlePath) => JsonSerializer.Serialize(titlePath, JsonOptions);
 }
