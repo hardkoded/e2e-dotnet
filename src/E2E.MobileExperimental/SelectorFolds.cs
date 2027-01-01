@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text;
 
 namespace E2E.MobileExperimental;
 
@@ -25,6 +26,30 @@ internal static partial class SelectorFolds
     {
         var classes = unicode ? s_unicode.Value : s_nonUnicode.Value;
         return classes.TryGetValue(codePoint, out var found) ? found : [codePoint];
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with each code point, or each code unit without <c>u</c>, replaced by the first of
+    /// its fold class, so two texts that JavaScript's <c>i</c> reads as one are equal.
+    /// </summary>
+    public static string Canonicalize(string text, bool unicode)
+    {
+        var canonical = new StringBuilder(text.Length);
+        for (var at = 0; at < text.Length; at++)
+        {
+            var paired = unicode && at + 1 < text.Length && char.IsSurrogatePair(text[at], text[at + 1]);
+            var first = ClassOf(paired ? char.ConvertToUtf32(text[at], text[++at]) : text[at], unicode)[0];
+            if (first > char.MaxValue)
+            {
+                canonical.Append(char.ConvertFromUtf32(first));
+            }
+            else
+            {
+                canonical.Append((char)first);
+            }
+        }
+
+        return canonical.ToString();
     }
 
     /// <summary>The code points in <paramref name="low"/>..<paramref name="high"/>, inclusive, whose fold class is more than themselves.</summary>
