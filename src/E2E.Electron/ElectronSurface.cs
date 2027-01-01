@@ -813,37 +813,43 @@ internal sealed partial class ElectronSurface
         // Refused before it waits its turn; the modifiers held when the turn comes are added then.
         _ = NativeKeys.NativeCombo(key);
         var driver = NativeDriver("a native key press");
-        await ActAsync(operation, "keyboard.press", window, async budget =>
-            {
-                var combo = NativeKeys.NativeCombo(key, window.Page.Keyboard.Modifiers());
-                var windowId = await _app.OsWindowIdAsync(window.Page).ConfigureAwait(false);
-                if (windowId is null)
+        await ActAsync(
+                operation,
+                "keyboard.press",
+                window,
+                async budget =>
                 {
-                    throw ElectronErrors.NotActionable(
-                        "a native key goes to an OS window, and the active window is a view inside one: activate the window that holds it"
-                    );
-                }
+                    var combo = NativeKeys.NativeCombo(key, window.Page.Keyboard.Modifiers());
+                    var windowId = await _app.OsWindowIdAsync(window.Page).ConfigureAwait(false);
+                    if (windowId is null)
+                    {
+                        throw ElectronErrors.NotActionable(
+                            "a native key goes to an OS window, and the active window is a view inside one: activate the window that holds it"
+                        );
+                    }
 
-                var pid = _app.Pid();
-                await DesktopDriverCalls
-                    .DriverCallAsync(driver, budget, true, call => driver.PressAsync(
-                            new PressRequest
-                            {
-                                Pid = pid,
-                                WindowId = windowId,
-                                Combo = combo,
-                                Physical = false,
-                                InputId = call.InputId,
-                                TimeoutMs = call.TimeoutMs,
-                            }
-                        ))
-                    .ConfigureAwait(false);
-                // The key went down and up through the OS: a hold of it by `keyboard.down` ended, as a page press ends it.
-                if (KeyGrammar.ParseKey(key) is { } pressed)
-                {
-                    window.Page.Keyboard.Forget(pressed.Name ?? pressed.Character!);
-                }
-            })
+                    var pid = _app.Pid();
+                    await DesktopDriverCalls
+                        .DriverCallAsync(driver, budget, true, call => driver.PressAsync(
+                                new PressRequest
+                                {
+                                    Pid = pid,
+                                    WindowId = windowId,
+                                    Combo = combo,
+                                    Physical = false,
+                                    InputId = call.InputId,
+                                    TimeoutMs = call.TimeoutMs,
+                                }
+                            ))
+                        .ConfigureAwait(false);
+                    // The key went down and up through the OS: a hold of it by `keyboard.down` ended, as a page press ends it.
+                    if (KeyGrammar.ParseKey(key) is { } pressed)
+                    {
+                        window.Page.Keyboard.Forget(pressed.Name ?? pressed.Character!);
+                    }
+                },
+                native: true
+            )
             .ConfigureAwait(false);
     }
 
@@ -1787,6 +1793,16 @@ internal sealed partial class ElectronSurface
     private ActionContext BuildActionContext(OperationContext operation) =>
         new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen, ChromiumMajor());
 
+    /// <summary>Keyboard input with no element of its own: it goes to whatever has focus. Upstream's <c>FOCUSED_KEYBOARD_INPUT</c>.</summary>
+    private static readonly HashSet<string> FocusedKeyboardInput =
+    [
+        "keyboard.type",
+        "keyboard.press",
+        "keyboard.insertText",
+        "keyboard.down",
+        "keyboard.up",
+    ];
+
     /// <summary>
     /// The window an operation's input goes to: the one it names, else the shown one. <c>INVALID_STATE</c> while the app is not running or has no
     /// open window, and <c>ACTION_FAILED</c> for a window the operation names that has closed. Upstream's <c>requireWindow</c>.
@@ -1812,7 +1828,13 @@ internal sealed partial class ElectronSurface
     /// Every action goes through here: its input within the operation's budget, then time for the UI to settle when an agent acts (it
     /// reads the screen right after; a test's own steps verify with <c>expect</c>), then the screen it left for the trace. Upstream's <c>act</c>.
     /// </summary>
-    private async Task ActAsync(OperationContext operation, string label, AppWindow window, Func<Budget, Task> input)
+    private async Task ActAsync(
+        OperationContext operation,
+        string label,
+        AppWindow window,
+        Func<Budget, Task> input,
+        bool native = false
+    )
     {
         var page = window.Page;
         Action? release = null;
@@ -1855,6 +1877,12 @@ internal sealed partial class ElectronSurface
                             if (KeyboardInput.Contains(label))
                             {
                                 await page.TakeKeyboardAsync(() => budget.Check()).ConfigureAwait(false);
+                                budget.Check();
+                            }
+
+                            if (!native && FocusedKeyboardInput.Contains(label))
+                            {
+                                await _app.RefocusWebviewAsync(page, () => budget.Check()).ConfigureAwait(false);
                                 budget.Check();
                             }
 

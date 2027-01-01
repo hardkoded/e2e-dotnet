@@ -109,6 +109,34 @@ internal sealed partial class AppProcess
         ({ webContents }, targetId) => webContents.fromDevToolsTargetId(targetId)?.id
         """;
 
+    /// <summary>Upstream's <c>WEBVIEW_KEYS_LOST</c>.</summary>
+    private const string WebviewKeysLost =
+        "the focused element of this screen is a <webview>, and it did not take the keys; type through the screen of its guest from context.waitForScreen()";
+
+    /// <summary>
+    /// Runs in the page: focuses the <c>&lt;webview&gt;</c> element that holds focus again, when one does; answers whether it holds focus.
+    /// Upstream's <c>REFOCUS_WEBVIEW</c>.
+    /// </summary>
+    private const string RefocusWebview = """
+        () => {
+          const closed = globalThis[Symbol.for('e2e.closedShadowRoots')];
+          const focused = () => {
+            let active = document.activeElement;
+            while (active !== null && active.localName !== 'webview') {
+              const inner = (active.shadowRoot ?? closed?.get(active) ?? null)?.activeElement ?? null;
+              if (inner === null) break;
+              active = inner;
+            }
+            return active;
+          };
+          const webview = focused();
+          if (webview?.localName !== 'webview' || !(webview instanceof HTMLElement)) return true;
+          webview.blur();
+          webview.focus();
+          return focused() === webview;
+        }
+        """;
+
     /// <summary>
     /// Runs in the page that holds a guest: focuses the one <c>&lt;webview&gt;</c> element that shows it, found by its web contents id, or by
     /// its address in an app with no inspector; answers whether it holds focus. Upstream's <c>FOCUS_WEBVIEW</c>.

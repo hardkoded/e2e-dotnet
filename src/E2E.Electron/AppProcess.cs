@@ -846,6 +846,32 @@ internal sealed partial class AppProcess
         return rest[..colon];
     }
 
+    /// <summary>
+    /// Keys typed on a page whose <c>&lt;webview&gt;</c> has focus go to the guest only once the element is focused again: a focus a tap
+    /// moved there from the window leaves them with the host page. Upstream's <c>refocusWebview</c>.
+    /// </summary>
+    public async Task RefocusWebviewAsync(PageTarget page, Action check)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(check);
+        if (App?.Pages.Values.Any(each => each.IsGuest()) != true)
+        {
+            return;
+        }
+
+        check();
+        var response = await page
+            .Session.SendAsync("Runtime.evaluate", new { expression = $"({RefocusWebview})()", returnByValue = true })
+            .ConfigureAwait(false);
+        if (
+            response.GetProperty("result").TryGetProperty("value", out var taken)
+            && taken.ValueKind == JsonValueKind.False
+        )
+        {
+            throw ElectronErrors.NotActionable(WebviewKeysLost);
+        }
+    }
+
     /// <summary>Reloads a <c>&lt;webview&gt;</c> guest alone: <c>Page.reload</c> on its session would reload the page that holds it. Upstream's <c>reloadGuest</c>.</summary>
     public async Task ReloadGuestAsync(PageTarget page, Action check)
     {
