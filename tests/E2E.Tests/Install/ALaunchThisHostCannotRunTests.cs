@@ -77,10 +77,11 @@ public sealed class ALaunchThisHostCannotRunTests
         Assert.True(message == refused.Message, $"{label}: expected {message}, got {refused.Message}");
         Assert.Equal(
             [new EngineDoctorCheck("browser", EngineDoctorStatus.Fail, message)],
-            WebEngineAdapter.BrowserCheck(
+            await WebEngineAdapter.BrowserCheckAsync(
                 browser,
                 new Dictionary<string, string?>(),
                 headed,
+                false,
                 platform: hostPlatform,
                 uid: uid
             )

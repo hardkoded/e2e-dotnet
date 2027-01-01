@@ -50,6 +50,13 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
                 throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, problem);
             }
 
+            _ = ProjectEnv(
+                projectRoot,
+                new Dictionary<string, string?>
+                {
+                    [BrowsersPathVariable] = Environment.GetEnvironmentVariable(BrowsersPathVariable),
+                }
+            );
             await EnsureBrowser(_options.BrowserName, launchingHeaded, cancellationToken).ConfigureAwait(false);
         }
     }

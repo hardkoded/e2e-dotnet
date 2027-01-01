@@ -2,6 +2,10 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -14,6 +18,14 @@ namespace E2E.Engine;
 public sealed partial class WebEngineAdapter : IDoctorEngine
 {
     private const string BrowsersPathVariable = "PLAYWRIGHT_BROWSERS_PATH";
+
+    /// <summary>Upstream's bound on the sandbox probe.</summary>
+    private static readonly TimeSpan SandboxProbeTimeout = TimeSpan.FromSeconds(10);
+
+    private static readonly Lock s_browsersPathLock = new();
+
+    // What ProjectEnv last wrote to the process, and the relative path it came from, so another project resolves its own.
+    private static (string Declared, string Resolved)? s_browsersPath;
 
     /// <summary>
     /// The checks of <c>e2e doctor</c>: the init scripts a start reads, and the browser, which only a local launch needs on this machine.
@@ -50,13 +62,16 @@ public sealed partial class WebEngineAdapter : IDoctorEngine
         return
         [
             .. scripts,
-            .. BrowserCheck(
-                _options.BrowserName,
-                info.Env,
-                info.Headed || !_headless,
-                platform: HostPlatform,
-                uid: HostUid
-            ),
+            .. await BrowserCheckAsync(
+                    _options.BrowserName,
+                    ProjectEnv(info.ProjectRoot, info.Env),
+                    info.Headed || !_headless,
+                    _options.ChromiumSandbox ?? BrowserConnection.DefaultChromiumSandbox(),
+                    platform: HostPlatform,
+                    uid: HostUid,
+                    cancellationToken: cancellationToken
+                )
+                .ConfigureAwait(false),
         ];
     }
 
@@ -93,40 +108,275 @@ public sealed partial class WebEngineAdapter : IDoctorEngine
     }
 
     /// <summary>
-    /// The <c>browser</c> check of <c>e2e doctor</c>: a <c>fail</c> when this host cannot run the local launch, else whether the build a run
-    /// launches is on disk, a <c>warn</c> when the first run will download it, or none when <paramref name="env"/> points at another browser
-    /// cache than this process loaded (upstream's <c>browserCheck</c>). <paramref name="isInstalled"/>, <paramref name="platform"/>, and
-    /// <paramref name="uid"/> are test seams.
+    /// The <c>browser</c> check of <c>e2e doctor</c>: a <c>fail</c> when this host cannot run the local launch (a headed browser on Linux
+    /// with no display server, or a Chromium whose sandbox cannot start with <paramref name="chromiumSandbox"/> on), else whether the build
+    /// a run launches is on disk, a <c>warn</c> when the first run will download it (a <c>fail</c> when the download host is no URL), or none
+    /// when <paramref name="env"/> points at another browser cache than this process loaded (upstream's <c>browserCheck</c>).
+    /// <paramref name="isInstalled"/>, <paramref name="platform"/>, and <paramref name="uid"/> are test seams.
     /// </summary>
-    internal static IReadOnlyList<EngineDoctorCheck> BrowserCheck(
+    internal static async Task<IReadOnlyList<EngineDoctorCheck>> BrowserCheckAsync(
         BrowserName name,
         IReadOnlyDictionary<string, string?> env,
         bool headed,
+        bool chromiumSandbox,
         Func<BrowserName, bool?>? isInstalled = null,
         OSPlatform? platform = null,
-        int? uid = null
+        int? uid = null,
+        CancellationToken cancellationToken = default
     )
     {
+        var browserName = BrowserConnection.NameOf(name);
         if (LaunchSupportProblem(name, headed, platform, uid) is { } problem)
         {
-            return [new EngineDoctorCheck("browser", EngineDoctorStatus.Fail, problem)];
+            return [BrowserFailure(problem)];
+        }
+
+        var linux = (platform ?? BrowserConnection.CurrentPlatform()) == OSPlatform.Linux;
+        if (headed && linux && !HasDisplayServer(env))
+        {
+            return
+            [
+                BrowserFailure(
+                    $"headed {browserName} needs a display server on Linux, but DISPLAY and WAYLAND_DISPLAY are unset; run headless or under xvfb-run"
+                ),
+            ];
         }
 
         var installed = (isInstalled ?? (browser => IsBrowserInstalled(browser, env, headed)))(name);
-        var browserName = BrowserConnection.NameOf(name);
-        return installed switch
+        if (installed is null)
         {
-            null => [],
-            true => [new EngineDoctorCheck("browser", EngineDoctorStatus.Pass, browserName + " is installed")],
-            false =>
+            return [];
+        }
+
+        if (installed is false)
+        {
+            if (DownloadHostProblem(name, env) is { } downloadHost)
+            {
+                return [BrowserFailure(downloadHost)];
+            }
+
+            return
             [
                 new EngineDoctorCheck(
                     "browser",
                     EngineDoctorStatus.Warn,
                     $"{browserName} is not installed; the first run downloads it, or run \"e2e install {browserName}\" now"
                 ),
-            ],
-        };
+            ];
+        }
+
+        if (
+            name == BrowserName.Chromium
+            && chromiumSandbox
+            && linux
+            && await ChromiumSandboxProblemAsync(env, headed, cancellationToken).ConfigureAwait(false) is { } sandbox
+        )
+        {
+            return [BrowserFailure(sandbox)];
+        }
+
+        return [new EngineDoctorCheck("browser", EngineDoctorStatus.Pass, browserName + " is installed")];
+    }
+
+    private static EngineDoctorCheck BrowserFailure(string message) => new("browser", EngineDoctorStatus.Fail, message);
+
+    /// <summary>
+    /// Whether a headed browser on Linux has a display server to open a window on: <c>DISPLAY</c>, <c>WAYLAND_DISPLAY</c>, or, with
+    /// <c>WAYLAND_DISPLAY</c> unset, the default <c>wayland-0</c> socket of <c>XDG_RUNTIME_DIR</c> (upstream's <c>hasDisplayServer</c>).
+    /// </summary>
+    private static bool HasDisplayServer(IReadOnlyDictionary<string, string?> env)
+    {
+        var wayland = env.GetValueOrDefault("WAYLAND_DISPLAY");
+        if (!string.IsNullOrEmpty(env.GetValueOrDefault("DISPLAY")) || !string.IsNullOrEmpty(wayland))
+        {
+            return true;
+        }
+
+        var runtime = env.GetValueOrDefault("XDG_RUNTIME_DIR");
+        if (wayland is not null || string.IsNullOrEmpty(runtime))
+        {
+            return false;
+        }
+
+        // .NET has no `isSocket`: only a listening socket accepts the connection.
+        try
+        {
+            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+            {
+                Blocking = false,
+            };
+            socket.Connect(new UnixDomainSocketEndPoint(Path.Combine(runtime, "wayland-0")));
+            return true;
+        }
+        catch (SocketException cause) when (cause.SocketErrorCode == SocketError.WouldBlock)
+        {
+            // A listener whose backlog is full is still a socket.
+            return true;
+        }
+        catch (Exception cause) when (cause is SocketException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Why the first run cannot download from the download host of <paramref name="name"/>, or null (upstream's check of
+    /// <c>downloadUrl</c>, as far as the driver refuses the value too). The driver reads the browser's own variable before
+    /// <c>PLAYWRIGHT_DOWNLOAD_HOST</c>. The value is not echoed: it may hold a credential.
+    /// </summary>
+    private static string? DownloadHostProblem(BrowserName name, IReadOnlyDictionary<string, string?> env)
+    {
+        var variable = $"PLAYWRIGHT_{BrowserConnection.NameOf(name).ToUpperInvariant()}_DOWNLOAD_HOST";
+        if (string.IsNullOrEmpty(env.GetValueOrDefault(variable)))
+        {
+            variable = DownloadHostVariable;
+        }
+
+        var configured = env.GetValueOrDefault(variable);
+        return
+            string.IsNullOrEmpty(configured)
+            || (
+                Uri.TryCreate(configured, UriKind.Absolute, out var host)
+                && (host.Scheme == Uri.UriSchemeHttp || host.Scheme == Uri.UriSchemeHttps)
+            )
+            ? null
+            : variable + " must be an http:// or https:// URL, such as \"https://mirror.corp.example/playwright\"";
+    }
+
+    /// <summary>
+    /// Starts the installed Chromium with its sandbox on and reads what it prints: a sandbox this host refuses is named (upstream's
+    /// <c>chromiumSandboxProblem</c>). Null when it starts, or when the executable is not where the driver installs it.
+    /// </summary>
+    private static async Task<string?> ChromiumSandboxProblemAsync(
+        IReadOnlyDictionary<string, string?> env,
+        bool headed,
+        CancellationToken cancellationToken
+    )
+    {
+        if (RunnableExecutable(env, headed) is not var (executable, fullBuild))
+        {
+            return null;
+        }
+
+        var profile = Directory.CreateTempSubdirectory("e2e-chromium-").FullName;
+        try
+        {
+            var start = new ProcessStartInfo(executable)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add(fullBuild ? "--headless=new" : "--headless");
+            start.ArgumentList.Add("--user-data-dir=" + profile);
+            start.ArgumentList.Add("--dump-dom");
+            start.ArgumentList.Add("about:blank");
+            using var process = Process.Start(start)!;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(SandboxProbeTimeout);
+            var refused = new StrongBox<bool>();
+            try
+            {
+                var errors = ReadSandboxFailureAsync(process.StandardError, refused, deadline.Token);
+                var dom = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
+                await Task.WhenAll(errors, dom, process.WaitForExitAsync(deadline.Token)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A browser that hangs is judged by what it printed, as upstream's `execFile` timeout is.
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    // The profile cannot go while the browser still writes it.
+                    using var killed = new CancellationTokenSource(SandboxProbeTimeout);
+                    await process.WaitForExitAsync(killed.Token).ConfigureAwait(false);
+                }
+            }
+
+            return refused.Value ? BrowserConnection.ChromiumSandboxProblem : null;
+        }
+        catch (Win32Exception)
+        {
+            // A file that does not start says nothing about the sandbox.
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(profile, recursive: true);
+            }
+            catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
+            {
+                // A browser process still writing its profile leaves a temp directory, which fails no check.
+            }
+        }
+    }
+
+    private static async Task ReadSandboxFailureAsync(
+        StreamReader reader,
+        StrongBox<bool> refused,
+        CancellationToken cancellationToken
+    )
+    {
+        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        {
+            refused.Value |= BrowserConnection.ChromiumSandboxFailure().IsMatch(line);
+        }
+    }
+
+    /// <summary>The installed Chromium the run launches on Linux, and whether it is the full build; null when it is not found.</summary>
+    private static (string Executable, bool FullBuild)? RunnableExecutable(
+        IReadOnlyDictionary<string, string?> env,
+        bool headed
+    )
+    {
+        var product = headed ? "chromium" : "chromium-headless-shell";
+        if (
+            BrowsersCache(env.GetValueOrDefault(BrowsersPathVariable)) is not { } cache
+            || BrowserRevision(product) is not var (revision, _)
+        )
+        {
+            return null;
+        }
+
+        var directory = Path.Combine(cache, product.Replace('-', '_') + "-" + revision);
+        string[] candidates = headed
+            ? ["chrome-linux64/chrome", "chrome-linux/chrome"]
+            : ["chrome-headless-shell-linux64/chrome-headless-shell", "chrome-linux/headless_shell"];
+        var executable = candidates.Select(each => Path.Combine(directory, each)).FirstOrDefault(File.Exists);
+        return executable is null ? null : (executable, headed);
+    }
+
+    /// <summary>
+    /// <paramref name="env"/> with a relative <c>PLAYWRIGHT_BROWSERS_PATH</c> resolved against the project root (upstream's <c>projectEnv</c>).
+    /// The Playwright driver reads this process's environment, so the resolved path is set there too when it holds the same value.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string?> ProjectEnv(
+        string? projectRoot,
+        IReadOnlyDictionary<string, string?> env
+    )
+    {
+        lock (s_browsersPathLock)
+        {
+            var value = env.GetValueOrDefault(BrowsersPathVariable);
+            var declared = s_browsersPath is var (relative, written) && value == written ? relative : value;
+            if (projectRoot is null || string.IsNullOrEmpty(declared) || declared == "0" || Path.IsPathRooted(declared))
+            {
+                return env;
+            }
+
+            var resolved = Path.GetFullPath(declared, Path.GetFullPath(projectRoot));
+            if (Environment.GetEnvironmentVariable(BrowsersPathVariable) == value)
+            {
+                Environment.SetEnvironmentVariable(BrowsersPathVariable, resolved);
+                s_browsersPath = (declared, resolved);
+            }
+
+            return new Dictionary<string, string?>(env) { [BrowsersPathVariable] = resolved };
+        }
     }
 
     /// <summary>

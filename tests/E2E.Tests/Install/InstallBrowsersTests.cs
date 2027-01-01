@@ -31,6 +31,27 @@ public sealed class InstallBrowsersTests
         Assert.Contains("verify with \"e2e doctor\"", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Upstream's <c>refuses E2E_DOWNLOAD_HOST=%s in the install and in doctor</c>, in part: doctor, and only a value that is no HTTP URL.</summary>
+    [Theory]
+    [InlineData("mirror.corp.example")]
+    [InlineData("ftp://hunter2@mirror.corp.example")]
+    public async Task Partial_refuses_E2E_DOWNLOAD_HOST_in_doctor_without_echoing_it(string configured)
+    {
+        var check = Assert.Single(
+            await WebEngineAdapter.BrowserCheckAsync(
+                BrowserName.Chromium,
+                new Dictionary<string, string?> { ["PLAYWRIGHT_DOWNLOAD_HOST"] = configured },
+                false,
+                false,
+                _ => false,
+                cancellationToken: CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineDoctorStatus.Fail, check.Status);
+        Assert.StartsWith("PLAYWRIGHT_DOWNLOAD_HOST must be an http", check.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", check.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>.NET-only: <c>e2e install</c> runs Playwright's own CLI, so its hint is a line after that output.</summary>
     [Fact]
     public void Says_how_to_fix_a_failed_install_command()
