@@ -44,8 +44,8 @@ internal static partial class Catalog
         IReadOnlyList<ObservabilityPreset> Observability
     )> LoadCatalogAsync(HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<GatewayPreset> gateways = [];
-        IReadOnlyList<ObservabilityPreset> observability = [];
+        IReadOnlyList<GatewayPreset> gateways;
+        IReadOnlyList<ObservabilityPreset> observability;
         try
         {
             using var document = await FetchJsonAsync(CatalogUrl, CatalogTimeout, handler, cancellationToken)
@@ -61,7 +61,7 @@ internal static partial class Catalog
         catch (Exception)
 #pragma warning restore CA1031
         {
-            // The shipped lists stand.
+            return (Cli.Gateways.All, Cli.Observability.All);
         }
 
         return (Merge(Cli.Gateways.All, gateways), Merge(Cli.Observability.All, observability));
