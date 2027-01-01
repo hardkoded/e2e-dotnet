@@ -80,6 +80,8 @@ internal sealed record NodeBinding
 
     public required bool TakesText { get; init; }
 
+    public required bool OneLine { get; init; }
+
     public required bool HidesText { get; init; }
 
     public required bool InDialog { get; init; }
@@ -186,6 +188,7 @@ internal static class Screens
             ControlAim = control == entry ? aim : AimAt(control, screen, trigger is null ? null : TargetParent(entry)),
             Viewport = screen.Viewport,
             TakesText = Nodes.MayTakeText(entry.Node),
+            OneLine = Nodes.HoldsOneLine(entry),
             HidesText = entry.Raw.Secure,
             InDialog = IsInDialog(entry),
             Ordinal = place?.Ordinal ?? -1,

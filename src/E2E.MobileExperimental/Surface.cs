@@ -598,9 +598,9 @@ internal sealed class NativeMobileSurface : ISurfaceHost, IAppsHost, IStateLifec
         return screen;
     }
 
-    async Task IAppsHost.ReadInteractive(EngineCall operation, InputBudget input)
+    async Task<Screens.Capture> IAppsHost.ReadInteractive(EngineCall operation, InputBudget input)
     {
-        await Snapshot(operation.Signal, true, input).ConfigureAwait(false);
+        return await Snapshot(operation.Signal, true, input).ConfigureAwait(false);
     }
 
     private Screen Project(Screens.Capture capture, bool keyboardCheck = false)
