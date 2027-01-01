@@ -133,7 +133,13 @@ public sealed class EmulatorTests
             : new ProcessStartInfo("/bin/sh", ["-c", "exit 0"]);
         using var child = Process.Start(start)!;
         Assert.True(child.WaitForExit(TimeSpan.FromSeconds(30)));
-        CoreEmulator.End(child, "Pixel_9", port, new CoreCall("boot", TimeSpan.FromSeconds(5), new CancelToken()));
+        CoreEmulator.End(
+            child,
+            "Pixel_9",
+            port,
+            false,
+            new CoreCall("boot", TimeSpan.FromSeconds(5), new CancelToken())
+        );
         // Nothing spoke to the other emulator.
         var error = Assert.Throws<SocketException>(() => console.Accept().Dispose());
         Assert.Equal(SocketError.WouldBlock, error.SocketErrorCode);

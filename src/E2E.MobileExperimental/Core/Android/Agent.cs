@@ -108,8 +108,12 @@ internal sealed class Link(Socket socket, Shell host) : IDisposable
 /// <summary>Speaks to the server, and starts it again when it is gone.</summary>
 internal sealed class Agent : IDisposable
 {
-    /// <summary>How long one way of starting the server may take before the other is tried. Upstream's <c>START</c>.</summary>
-    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// How long the server may take to start. It is up in about a second, but a device that just booted on a busy machine
+    /// needs more than ten. It is less than the minute a run gives an engine to start, so that the reason is what the
+    /// run shows. Upstream's <c>START</c>.
+    /// </summary>
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(45);
 
     /// <summary>Android has one place for a UiAutomation client, and frees it a moment after the last one is gone.</summary>
     private static readonly TimeSpan PlaceFrees = TimeSpan.FromSeconds(2);
