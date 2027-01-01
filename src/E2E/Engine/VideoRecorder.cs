@@ -221,7 +221,7 @@ internal sealed class VideoRecorder(string artifactsDir, WebScreencastOptions? o
     /// </summary>
     internal static async Task<WebViewport> CurrentViewportAsync(IPage page)
     {
-        if (page.ViewportSize is { } emulated)
+        if (page.ViewportSize is { Width: > 0, Height: > 0 } emulated)
         {
             return new WebViewport(emulated.Width, emulated.Height);
         }

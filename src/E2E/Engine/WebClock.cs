@@ -126,6 +126,49 @@ public readonly record struct ClockCall(ClockMethod Method, long Ms = 0)
         };
 }
 
+/// <summary>The time a run of clock calls reads, without a page to ask (upstream's <c>clockModel</c>).</summary>
+internal sealed class ClockModel
+{
+    private readonly Lock _gate = new();
+    private double? _origin;
+    private double _ticks;
+    private double? _fixed;
+
+    public double? Now
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _origin is { } origin ? _fixed ?? origin + _ticks : null;
+            }
+        }
+    }
+
+    public void Apply(ClockCall call)
+    {
+        lock (_gate)
+        {
+            if (call.Method is ClockMethod.Install or ClockMethod.SetSystemTime or ClockMethod.PauseAt)
+            {
+                _origin = call.Ms;
+                _ticks = 0;
+                _fixed = null;
+            }
+            else if (call.Method == ClockMethod.SetFixedTime)
+            {
+                _origin ??= 0;
+                _fixed = call.Ms;
+            }
+            else if (call.Method != ClockMethod.Resume)
+            {
+                _origin ??= 0;
+                _ticks += call.Ms;
+            }
+        }
+    }
+}
+
 /// <summary>
 /// <c>browser.clock</c>: Playwright's page clock, driven through the attempt's <c>BrowserContext.clock</c> (upstream's
 /// <c>web/src/clock.ts</c>). What the engine adds around it: argument checks with Playwright's grammar, the step labels, the

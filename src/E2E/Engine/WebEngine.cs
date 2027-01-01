@@ -4,6 +4,7 @@
 
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -612,7 +613,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         if (settings.TimezoneId is { } timezoneId)
         {
-            profile["timezoneId"] = timezoneId;
+            profile["timezoneId"] = CanonicalTimeZone(timezoneId) ?? timezoneId;
         }
 
         if (_options.Touchscreen == true)
@@ -1922,11 +1923,26 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
     }
 
-    // True when the name is an IANA time zone spelled with its own case. The
-    // runtime lookup ignores case, and Chromium refuses a miscased name
-    // (europe/berlin), so the spelling must also be one ICU knows or a tz
-    // database file. Links (US/Eastern, GMT) are both.
-    private static bool IsTimeZone(string timezoneId)
+    private static bool IsTimeZone(string timezoneId) => CanonicalTimeZone(timezoneId) is not null;
+
+    // The IANA time zone a name matches in any case, spelled as the database spells it, or null: upstream's canonicalTimeZone, which
+    // asks Node's Intl. Chromium refuses a miscased name (europe/berlin), so the context takes this spelling. The browser itself
+    // runs an alias (US/Pacific) as its canonical zone.
+    internal static string? CanonicalTimeZone(string timezoneId)
+    {
+        if (IsSpelledTimeZone(timezoneId))
+        {
+            return timezoneId;
+        }
+
+        return TimeZoneSpellings.Value.TryGetValue(timezoneId, out var spelled) && IsSpelledTimeZone(spelled)
+            ? spelled
+            : null;
+    }
+
+    // True when the name is an IANA time zone spelled with its own case. The runtime lookup ignores case, so the spelling must
+    // also be one ICU knows or a tz database file. Links (US/Eastern, GMT) are both.
+    private static bool IsSpelledTimeZone(string timezoneId)
     {
         return TimeZoneLinks.Contains(timezoneId)
             || (
@@ -2111,14 +2127,56 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         "WET",
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    // .NET-only: every spelling the host and TimeZoneLinks know, looked up without case. Built once, for a miscased name.
+    private static readonly Lazy<FrozenDictionary<string, string>> TimeZoneSpellings = new(() =>
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string name) => names.TryAdd(name, name);
+        foreach (var link in TimeZoneLinks)
+        {
+            Add(link);
+        }
+
+        Add("UTC");
+        Add("Etc/UTC");
+        var regions = CultureInfo
+            .GetCultures(CultureTypes.SpecificCultures)
+            .Select(culture => culture.Name.Split('-')[^1])
+            .Where(region => region.Length == 2)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        foreach (var zone in TimeZoneInfo.GetSystemTimeZones())
+        {
+            if (zone.HasIanaId)
+            {
+                Add(zone.Id);
+                continue;
+            }
+
+            // Windows lists its own ids.
+            foreach (var region in regions)
+            {
+                if (TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, region, out var iana))
+                {
+                    Add(iana);
+                }
+            }
+        }
+
+        foreach (var name in ZoneInfoNames())
+        {
+            Add(name);
+        }
+
+        return names.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    });
+
     // True when each segment of the name is an entry of the tz database
     // directory the runtime reads on Unix, matched with its own case. ICU
     // misses a few zones (EST5EDT), and is absent in invariant globalization.
     private static bool IsZoneInfoName(string timezoneId)
     {
-        var directory = Environment.GetEnvironmentVariable("TZDIR") is { Length: > 0 } tzdir
-            ? tzdir
-            : "/usr/share/zoneinfo";
+        var directory = ZoneInfoDirectory();
         var caseSensitive = new EnumerationOptions
         {
             MatchCasing = MatchCasing.CaseSensitive,
@@ -2139,6 +2197,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         return true;
     }
+
+    // The names of the tz database files on this host, relative to its directory.
+    private static IEnumerable<string> ZoneInfoNames()
+    {
+        var directory = ZoneInfoDirectory();
+        return Directory.Exists(directory)
+            ? Directory
+                .EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
+            : [];
+    }
+
+    private static string ZoneInfoDirectory() =>
+        Environment.GetEnvironmentVariable("TZDIR") is { Length: > 0 } tzdir ? tzdir : "/usr/share/zoneinfo";
 
     // An attribute name an element could carry, so a test id query can match something.
     [GeneratedRegex(@"^[A-Za-z_:][A-Za-z0-9_:.-]*\z")]
@@ -2201,7 +2273,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             ViewportSize = viewport ?? ViewportSize.NoViewport,
             Locale = options.Locale,
-            TimezoneId = options.TimezoneId,
+            TimezoneId = options.TimezoneId is { } timezoneId ? CanonicalTimeZone(timezoneId) : null,
         };
 
         // Playwright enables touch emulation for every document of the context when it has touch (`web({ touchscreen: true })`).
@@ -2357,6 +2429,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         // Whether the attempt called browser.clock, even a call that failed after Playwright installed it (upstream's clockState).
         private readonly ClockState _clockState = new();
+
+        // The time the attempt's clock calls add up to, for a pauseAt before any page is open (upstream's clockState = clockModel()).
+        private readonly ClockModel _clockModel = new();
         private IBrowserContext? _context;
 
         // The handlers nobody awaits (dialog routing, route handlers): what they fail with reaches the engine's event sink as an error event,
@@ -2386,8 +2461,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         // Upstream's ATTACH_TIMEOUT_MS: the budget the browser's own first tab gets to reach about:blank before a new tab replaces it,
         // never the test's action timeout, which a short one would otherwise spend here.
         private const float AttachTimeoutMs = 10_000;
-        private Task<IPage>? _pendingPage;
+
+        // The page being opened, with the signal of the call that opens it: a call that joins it opens its own once that one gave up.
+        private (Task<IPage> Work, CancellationToken Signal)? _pendingPage;
         private ViewportSize? _viewport;
+
+        // Upstream's viewportRequests and viewportSaved: setViewport calls in the order made, and the latest one the browser took.
+        private int _viewportRequests;
+        private int _viewportSaved;
         private readonly double? _captureDeviceScaleFactor;
 
         internal double DeviceScaleFactor => _captureDeviceScaleFactor ?? 1;
@@ -2638,13 +2719,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                 await budget
                                                     .WithinAsync(
                                                         NavigationError.RaiseAsync(
-                                                            Page.GotoAsync(
-                                                                resolved,
-                                                                new PageGotoOptions
-                                                                {
-                                                                    WaitUntil = until,
-                                                                    Timeout = budget.FullPlaywrightTimeout,
-                                                                }
+                                                            UnlessDocumentFailsAsync(Page, resolved, page =>
+                                                                page.GotoAsync(
+                                                                    resolved,
+                                                                    new PageGotoOptions
+                                                                    {
+                                                                        WaitUntil = until,
+                                                                        Timeout = budget.FullPlaywrightTimeout,
+                                                                    }
+                                                                )
                                                             ),
                                                             resolved,
                                                             budget
@@ -2694,6 +2777,54 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 openPage: true,
                 cancellationToken: cancellationToken
             );
+        }
+
+        /// <summary>
+        /// Runs a navigation, failing it when the body of the document that answered it fails to load, such as one that does not
+        /// decode (upstream's <c>failedMainDocument</c> of <c>chromium/page.ts</c>). Playwright waits for a load event such a
+        /// document never fires. A body the browser or a later navigation aborted is not a failure.
+        /// </summary>
+        private static async Task<IResponse?> UnlessDocumentFailsAsync(
+            IPage page,
+            string url,
+            Func<IPage, Task<IResponse?>> navigate
+        )
+        {
+            var answered = new System.Collections.Concurrent.ConcurrentDictionary<IRequest, bool>();
+            var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            EventHandler<IResponse> onResponse = (_, response) =>
+            {
+                if (response.Request.IsNavigationRequest && ReferenceEquals(response.Frame, page.MainFrame))
+                {
+                    answered[response.Request] = true;
+                }
+            };
+            EventHandler<IRequest> onRequestFailed = (_, request) =>
+            {
+                if (answered.ContainsKey(request) && request.Failure is { } error && !NetworkTrace.IsCancelled(error))
+                {
+                    failed.TrySetResult(error);
+                }
+            };
+            page.Response += onResponse;
+            page.RequestFailed += onRequestFailed;
+            try
+            {
+                var navigation = navigate(page);
+                await Task.WhenAny(navigation, failed.Task).ConfigureAwait(false);
+                if (!failed.Task.IsCompleted)
+                {
+                    return await navigation.ConfigureAwait(false);
+                }
+
+                _ = navigation.ContinueWith(static task => task.Exception, TaskScheduler.Default);
+                throw new PlaywrightException(await failed.Task.ConfigureAwait(false) + " at " + url);
+            }
+            finally
+            {
+                page.Response -= onResponse;
+                page.RequestFailed -= onRequestFailed;
+            }
         }
 
         /// <summary>
@@ -5960,8 +6091,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             EventHandler<IDownload>? onDownload = null;
             // The documents this move asked for: a failure or download of one of them ends a move that superseded a navigation.
             var moveRequests = new System.Collections.Concurrent.ConcurrentDictionary<IRequest, bool>();
+            SubframeTraversals? subframes = null;
             try
             {
+                // A move that leaves the URL as it is may navigate only an iframe.
+                if (target == page.Url)
+                {
+                    subframes = await SubframeTraversals.WatchAsync(page, budget).ConfigureAwait(false);
+                }
+
                 if (target is null)
                 {
                     popped = await PopStateProbeAsync(page, budget).ConfigureAwait(false);
@@ -6018,6 +6156,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             Page.Url,
                             budget
                         );
+                if (
+                    subframes is not null
+                    && await budget.WithinAsync(Task.WhenAny(navigation, subframes.Moved)).ConfigureAwait(false)
+                        == subframes.Moved
+                    && !navigation.IsCompleted
+                )
+                {
+                    // Playwright keeps waiting for the main frame, which this move does not navigate.
+                    _ = navigation.ContinueWith(static task => task.Exception, TaskScheduler.Default);
+                    return;
+                }
+
                 var response = await budget.WithinAsync(navigation).ConfigureAwait(false);
                 if (response is null && popped is not null)
                 {
@@ -6063,6 +6213,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             finally
             {
+                if (subframes is not null)
+                {
+                    subframes.Dispose();
+                }
                 if (onNavigated is not null)
                 {
                     page.FrameNavigated -= onNavigated;
@@ -6284,13 +6438,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 await budget
                                     .WithinAsync(
                                         NavigationError.RaiseAsync(
-                                            Page.GotoAsync(
-                                                url,
-                                                new PageGotoOptions
-                                                {
-                                                    WaitUntil = until,
-                                                    Timeout = budget.FullPlaywrightTimeout,
-                                                }
+                                            UnlessDocumentFailsAsync(Page, url, page =>
+                                                page.GotoAsync(
+                                                    url,
+                                                    new PageGotoOptions
+                                                    {
+                                                        WaitUntil = until,
+                                                        Timeout = budget.FullPlaywrightTimeout,
+                                                    }
+                                                )
                                             ),
                                             url,
                                             budget
@@ -6555,9 +6711,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             return MutateAsync("context.storage.clear", context, cancellationToken, (current, signal) =>
-                GuardMutationAsync("context.storage.clear", signal, () =>
-                    ReplaceContextAsync(null, Budget("context.storage.clear", signal, current.Timeout))
-                )
+                GuardMutationAsync("context.storage.clear", signal, async () =>
+                {
+                    await ReopenLocalContextAsync(signal).ConfigureAwait(false);
+                    await ReplaceContextAsync(null, Budget("context.storage.clear", signal, current.Timeout))
+                        .ConfigureAwait(false);
+                })
             );
         }
 
@@ -6693,6 +6852,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         ) => GuardAsync("state capture", cancellationToken, async () =>
             {
                 var budget = Budget("state capture", cancellationToken, context.Timeout);
+                ThrowIfAnyCrashed();
                 try
                 {
                     var storageState = await budget
@@ -6753,6 +6913,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         );
                     }
 
+                    await ReopenLocalContextAsync(signal).ConfigureAwait(false);
                     var budget = Budget("state restore", signal, current.Timeout);
                     try
                     {
@@ -7502,6 +7663,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var context = RequireContext();
+            ThrowIfAnyCrashed();
             // Tracked so the attempt end waits for a handler still running and reports what it fails with.
             Func<IRoute, Task> playwrightHandler = route =>
             {
@@ -7540,6 +7702,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var context = RequireContext();
+            ThrowIfAnyCrashed();
             Func<string, bool> matches;
             Func<IRoute, Task> playwrightHandler;
             int index;
@@ -7926,9 +8089,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 if (width < 0 || height < 0)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        width < 0 ? nameof(width) : nameof(height),
-                        "the viewport needs whole, non-negative pixels, got "
+                    throw new TestException(
+                        "INVALID_ARGUMENT",
+                        "context.setViewport needs whole, non-negative pixels, got "
                             + width.ToString(System.Globalization.CultureInfo.InvariantCulture)
                             + "x"
                             + height.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -7936,10 +8099,29 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 var budget = Budget("setViewport", cancellationToken, context.Timeout);
-                _viewport = new ViewportSize { Width = width, Height = height };
-                if (_page is not null)
+                var next = new ViewportSize { Width = width, Height = height };
+                var request = Interlocked.Increment(ref _viewportRequests);
+                var shown = _page;
+                if (shown is not null)
                 {
-                    await budget.WithinAsync(SetViewportAsync(_page, width, height, budget)).ConfigureAwait(false);
+                    await budget.WithinAsync(SetViewportAsync(shown, width, height, budget)).ConfigureAwait(false);
+                }
+
+                // Kept only once the browser took it, so a refused size leaves the one before. A later call that already saved wins.
+                lock (_pageLock)
+                {
+                    if (request < _viewportSaved)
+                    {
+                        return;
+                    }
+
+                    _viewportSaved = request;
+                    _viewport = next;
+                }
+
+                if (_page is { } current && current != shown)
+                {
+                    await budget.WithinAsync(SetViewportAsync(current, width, height, budget)).ConfigureAwait(false);
                 }
 
                 // The size is the attempt's: a tab in the background is sized now when a call names it, and the others when shown or named.
@@ -7956,6 +8138,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 ArgumentNullException.ThrowIfNull(media);
                 var context = RequireContext();
+                ThrowIfAnyCrashed();
                 var budget = Budget("emulateMedia", cancellationToken);
 
                 // Merged before the first await, so a second call made meanwhile builds on this one instead of the old value.
@@ -8001,6 +8184,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             GuardAsync("setNetwork", cancellationToken, async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                ThrowIfAnyCrashed();
                 var budget = Budget("setNetwork", cancellationToken);
                 // Gate admission is part of the operation's deadline: a timed-out waiter is cancelled, never acquiring later.
                 Task? admission = null;
@@ -8480,6 +8664,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var context = RequireContext();
+                ThrowIfAnyCrashed();
                 var budget = Budget("addInitScript", cancellationToken);
                 // Logged before the call, as upstream's surface.addInitScript does, so a clock call that is still running orders after it.
                 _documentSetup.Add(new DocumentSetup(source, null));
@@ -8503,6 +8688,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     var setup = _documentSetup;
                     var context = RequireContext();
+                    ThrowIfAnyCrashed();
                     _clockState.Used = true;
                     try
                     {
@@ -8512,6 +8698,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
                     finally
                     {
+                        _clockModel.Apply(call);
                         setup.Add(new DocumentSetup(null, call));
                     }
                 }
@@ -8542,7 +8729,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         // Reads the clock of every frame of the current context.
         private async Task<double?> ClockNowCoreAsync()
         {
-            var frames = RequireContext().Pages.SelectMany(page => page.Frames).ToArray();
+            var frames = RequireContext().Pages.Where(page => !Crashed(page)).SelectMany(page => page.Frames).ToArray();
 
             // A frame that detaches or navigates while it is read has no clock to compare with.
             var times = await Task.WhenAll(
@@ -8560,7 +8747,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 )
                 .ConfigureAwait(false);
             var read = times.Where(time => time is not null).Select(time => time!.Value).ToArray();
-            return read.Length == 0 ? null : read.Max();
+            return read.Length == 0 ? _clockModel.Now : read.Max();
         }
 
         public Task KeyboardTypeAsync(string text, CancellationToken cancellationToken) =>
@@ -10643,9 +10830,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return OpenReplacementFirstTabAsync(cancellationToken);
                 }
 
-                return _pendingPage is { IsCompleted: false } pending
-                    ? pending
-                    : _pendingPage = NewPageAsync(RequireContext(), cancellationToken, needsNavigation);
+                if (_pendingPage is { Work.IsCompleted: false } pending)
+                {
+                    return JoinPendingPageAsync(pending, first, cancellationToken, needsNavigation);
+                }
+
+                var work = NewPageAsync(RequireContext(), cancellationToken, needsNavigation);
+                _pendingPage = (work, cancellationToken);
+                return work;
+            }
+        }
+
+        private async Task<IPage> JoinPendingPageAsync(
+            (Task<IPage> Work, CancellationToken Signal) pending,
+            bool first,
+            CancellationToken cancellationToken,
+            bool needsNavigation
+        )
+        {
+            try
+            {
+                return await pending.Work.ConfigureAwait(false);
+            }
+            catch when (pending.Signal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // The call that opened the page gave up on its own budget; this one has its own left.
+                return await EnsurePageAsync(first, cancellationToken, needsNavigation).ConfigureAwait(false);
             }
         }
 
@@ -10666,9 +10876,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 Check(generation);
                 cancellationToken.ThrowIfCancellationRequested();
                 page.SetDefaultTimeout(ActionMs);
-                if (_viewport is { } viewport)
+                var attachedViewport = _viewport;
+                if (attachedViewport is not null)
                 {
-                    await SetViewportAsync(page, viewport.Width, viewport.Height).ConfigureAwait(false);
+                    await SetViewportAsync(page, attachedViewport.Width, attachedViewport.Height).ConfigureAwait(false);
+                }
+
+                // A size set while the page opened reaches it too.
+                if (!ReferenceEquals(_viewport, attachedViewport) && _viewport is { } latest)
+                {
+                    await SetViewportAsync(page, latest.Width, latest.Height).ConfigureAwait(false);
                 }
 
                 await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
@@ -11116,8 +11333,39 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     throw new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, ex);
                 }
 
+                if (ClassifyFailure(ex, label) is { } lost)
+                {
+                    throw lost;
+                }
+
                 throw;
             }
+        }
+
+        /// <summary>
+        /// A call that fails because its tab is gone, on a browser that dropped, is the engine's fault and not the test's (upstream's
+        /// <c>classifyFailure</c>). Null for any other failure, which stays as it is.
+        /// </summary>
+        private EngineException? ClassifyFailure(Exception cause, string label)
+        {
+            var tabClosed =
+                cause is TestException { Code: "ACTION_FAILED" }
+                && (
+                    cause.Message.Contains("the tab closed", StringComparison.OrdinalIgnoreCase)
+                    || cause.Message.Contains("the tab has closed", StringComparison.OrdinalIgnoreCase)
+                );
+            var noPage =
+                cause is EngineException { Code: EngineErrorCodes.InvalidState }
+                && cause.Message.Contains(TabSet.NoPageOpen, StringComparison.Ordinal);
+            // The browser is asked last: only a failure about the tab is worth the question.
+            return (tabClosed || noPage) && _failure is null && !_disposed && !_browser.IsConnected
+                ? new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    label + ": CDP transport disconnected (" + cause.Message.Split('\n', 2)[0] + ")",
+                    retryable: false,
+                    cause
+                )
+                : null;
         }
 
         /// <summary>
@@ -11169,6 +11417,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 )
                 {
                     throw new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, ex);
+                }
+
+                if (ClassifyFailure(ex, label) is { } lost)
+                {
+                    throw lost;
                 }
 
                 throw;

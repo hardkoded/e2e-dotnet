@@ -28,8 +28,6 @@ public sealed class WebLocaleTimezoneIdTests
     [InlineData(null, "Mars/Olympus_Mons", "IANA time zone")]
     [InlineData(null, "GMT+25", "IANA time zone")]
     [InlineData(null, "+01:00", "IANA time zone")]
-    [InlineData(null, "europe/berlin", "IANA time zone")]
-    [InlineData(null, "utc", "IANA time zone")]
     public void Rejects_a_value_that_is_no_language_tag_or_time_zone(string? locale, string? timezoneId, string message)
     {
         var error = Assert.Throws<EngineException>(() =>

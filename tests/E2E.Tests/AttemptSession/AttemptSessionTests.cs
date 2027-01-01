@@ -431,9 +431,7 @@ public sealed class AttemptSessionTests
         var browser = (IBrowserSession)owner;
 
         // Not ported: 390.5x600. A fractional pixel cannot be passed as an int.
-        var refused = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            browser.SetViewportAsync(390, -1, None)
-        );
+        var refused = await Assert.ThrowsAsync<TestException>(() => browser.SetViewportAsync(390, -1, None));
         Assert.Contains("whole, non-negative pixels, got 390x-1", refused.Message, StringComparison.Ordinal);
         Assert.Empty(active.ViewportCalls);
         await browser.SetViewportAsync(390, 600, None);

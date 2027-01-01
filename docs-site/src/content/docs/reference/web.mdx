@@ -161,9 +161,9 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 #### Crashed tabs
 
-When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay. On Chromium the tab keeps its session storage, except that of an origin its history no longer holds and of a cross-origin iframe; on Firefox and WebKit session storage starts empty. On Chromium the tab also keeps its history, so `BackAsync()` and `ForwardAsync()` recover it too; on Firefox and WebKit they fail on a crashed tab. The history and session storage are restored with empty documents that the app gets no request for, and the context's init scripts run in each. An entry `pushState` added comes back as a document of its own, without its `history.state`. A crash of a cross-site iframe's renderer counts as a crash of the whole tab, because Playwright cannot use the page afterwards. Upstream e2e fails only the calls into that iframe.
+When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. While any tab is crashed, `WebContext.RouteAsync()`, `UnrouteAsync()`, `UnrouteAllAsync()`, `EmulateMediaAsync()`, `AddInitScriptAsync()`, `Clock`, `SetNetworkAsync()`, and `Context.Storage.GetAsync()` fail the same way. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay. On Chromium the tab keeps its session storage, except that of an origin its history no longer holds and of a cross-origin iframe; on Firefox and WebKit session storage starts empty. On Chromium the tab also keeps its history, so `BackAsync()` and `ForwardAsync()` recover it too; on Firefox and WebKit they fail on a crashed tab. The history and session storage are restored with empty documents that the app gets no request for, and the context's init scripts run in each. An entry `pushState` added comes back as a document of its own, without its `history.state`. A crash of a cross-site iframe's renderer counts as a crash of the whole tab, because Playwright cannot use the page afterwards. Upstream e2e fails only the calls into that iframe.
 
-After a local Chromium crash, `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with empty cookies and browser storage.
+When the browser itself crashes or disconnects, calls fail with `ENGINE_FAILURE`. After a local Chromium crash, `App.OpenAsync()`, `Screen.NavigateAsync()`, or `Context.Storage.ClearAsync()` launches a fresh browser with empty cookies and browser storage.
 
 #### Cookies, init scripts, and routes
 
@@ -660,6 +660,10 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   override, can make actions inside nested cross-site iframes miss their target.
   Set `Viewport` on the engine instead, or launch the client with
   `DedicatedProcess = true` and a size.
+- `SetViewportAsync` takes whole, non-negative pixels, and a negative side fails
+  with `INVALID_ARGUMENT`. A size the browser rejects leaves the one before.
+- `TimezoneId` names match in any case (`europe/berlin`), and an alias such as
+  `US/Pacific` runs as its canonical zone.
 - `DeviceScaleFactor` (default `1`) sets how many device pixels draw one CSS
   pixel, as `window.devicePixelRatio` reads it. At `2` a 1280 by 720 viewport
   makes a 2560 by 1440 `Screen.ScreenshotAsync()` file, while the image the

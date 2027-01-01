@@ -462,7 +462,7 @@ public sealed class DirectChromiumServicesTests
                 Headless = true,
                 UserAgent = "Dispatch/23",
                 Locale = "de-DE",
-                TimezoneId = "Pacific/Chatham",
+                TimezoneId = "nz-chat",
             }
         ).StartAsync(new EngineStartOptions { BaseUrl = site.Url }, CancellationToken.None);
         await session.OpenAsync(site.Url + "isolated", CancellationToken.None);

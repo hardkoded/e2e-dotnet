@@ -20,6 +20,18 @@ public sealed class ACrashedTabTests
         await using var session = await StartAsync(site.Url);
         var page = await OpenAsync(session, "/analytics");
         var button = Assert.Single(await LocateAsync(session, "button", "Export everything"));
+        var browser = new Browser(
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
+            "web",
+            site.Url,
+            Directory.GetCurrentDirectory(),
+            Call,
+            Call,
+            () => CancellationToken.None,
+            () => { },
+            new SoftFailures()
+        );
+        await browser.RouteAsync("**/report", route => route.AbortAsync());
         await CrashAsync(page);
 
         AssertCrashed(
@@ -44,6 +56,18 @@ public sealed class ACrashedTabTests
         AssertCrashed(
             await Record.ExceptionAsync(() => ((IBrowserSession)session).MouseMoveAsync(1, 1, CancellationToken.None))
         );
+        AssertCrashed(await Record.ExceptionAsync(() => browser.RouteAsync("**/export", route => route.AbortAsync())));
+        AssertCrashed(await Record.ExceptionAsync(() => browser.UnrouteAsync("**/report")));
+        AssertCrashed(await Record.ExceptionAsync(() => browser.UnrouteAllAsync()));
+        AssertCrashed(
+            await Record.ExceptionAsync(() =>
+                browser.EmulateMediaAsync(new WebMedia { ColorScheme = WebColorScheme.Dark })
+            )
+        );
+        AssertCrashed(await Record.ExceptionAsync(() => browser.AddInitScriptAsync("window.seen = true")));
+        AssertCrashed(await Record.ExceptionAsync(() => browser.Clock.InstallAsync()));
+        AssertCrashed(await Record.ExceptionAsync(() => browser.SetNetworkAsync(WebNetworkState.Offline)));
+        AssertCrashed(await Record.ExceptionAsync(() => session.CaptureStateAsync(CancellationToken.None)));
 
         await session.OpenAsync("/tickets", CancellationToken.None);
         Assert.Single(await LocateAsync(session, "heading", "Tickets"));

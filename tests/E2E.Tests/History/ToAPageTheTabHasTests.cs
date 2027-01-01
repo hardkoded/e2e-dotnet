@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Engine;
+using Microsoft.Playwright;
 using static E2E.Tests.History.HistoryMoves;
 
 namespace E2E.Tests.History;
@@ -169,6 +172,54 @@ public sealed class ToAPageTheTabHasTests
                 Assert.Equal(url + "/", await browser.UrlAsync());
                 await browser.ForwardAsync();
                 Assert.Equal(url + "/#section", await browser.UrlAsync());
+            }
+        );
+
+    [Fact]
+    public Task Back_and_forward_that_move_only_an_iframe_wait_for_that_iframe_to_load_while_other_frames_commit_and_replace_state() =>
+        WithAttemptAsync(
+            async (app, browser, _) =>
+            {
+                await browser.RouteAsync(new Regex(@"/(form|login)$"), async route =>
+                {
+                    await Task.Delay(300);
+                    await route.FulfillAsync(
+                        new RouteFulfillResponse
+                        {
+                            ContentType = "text/html",
+                            Body =
+                                "<script>setInterval(() => history.replaceState(null, ''), 16)</script><img src=\"/late-font?ms=300\">",
+                        }
+                    );
+                });
+                await browser.GotoAsync("/");
+                await browser.EvaluateAsync<JsonElement?>(
+                    """
+                    () => new Promise((resolve) => {
+                      const frame = document.createElement('iframe');
+                      frame.id = 'moving';
+                      frame.src = '/form';
+                      frame.addEventListener('load', () => {
+                        frame.addEventListener('load', () => resolve(true), { once: true });
+                        setTimeout(() => frame.contentWindow.location.assign('/login'), 0);
+                      }, { once: true });
+                      document.body.append(frame);
+                    })
+                    """
+                );
+                await InPageAsync(
+                    browser,
+                    "setInterval(() => document.body.append(Object.assign(document.createElement('iframe'), { src: '/fresh' })), 20)"
+                );
+                Task<string?> FrameStateAsync() =>
+                    browser.EvaluateAsync<string?>(
+                        "() => { const frame = document.getElementById('moving').contentWindow; return frame === null ? null : `${frame.location.pathname} ${frame.document.readyState}`; }"
+                    );
+                await browser.BackAsync();
+                Assert.Equal("/form complete", await FrameStateAsync());
+                await browser.ForwardAsync();
+                Assert.Equal("/login complete", await FrameStateAsync());
+                Assert.Equal(app.Url.TrimEnd('/') + "/", await browser.UrlAsync());
             }
         );
 

@@ -426,6 +426,30 @@ public sealed class WebPlatformIntegrationTests
     }
 
     [Fact]
+    public async Task Records_the_viewport_only_when_the_resize_succeeds()
+    {
+        var (error, steps) = await RunWithStepsAsync(Scenarios["record the viewport after a successful resize"]);
+        Assert.Null(error);
+        Assert.Equal(
+            [
+                (StepStatus.Passed, null),
+                (StepStatus.Passed, "640x480@1"),
+                (StepStatus.Failed, null),
+                (StepStatus.Failed, null),
+            ],
+            steps
+                .Where(step => step.Api == "context.setViewport")
+                .Select(step =>
+                    (
+                        step.Status,
+                        step.Viewport is { } viewport ? $"{viewport.Width}x{viewport.Height}@{viewport.Scale}" : null
+                    )
+                )
+                .ToArray()
+        );
+    }
+
+    [Fact]
     public async Task Sets_a_viewport_before_the_first_navigation_without_opening_a_page()
     {
         var (error, steps) = await RunWithStepsAsync(
@@ -1248,6 +1272,19 @@ public sealed class WebPlatformIntegrationTests
             await session.App.OpenAsync();
             await session.App.OpenAsync();
             Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
+        },
+        ["record the viewport after a successful resize"] = async session =>
+        {
+            await session.Web().SetViewportAsync(0, 480);
+            await session.Web().SetViewportAsync(640, 480);
+            var refused = await Assert.ThrowsAsync<TestException>(() => session.Web().SetViewportAsync(-1, 480));
+            Assert.Equal("INVALID_ARGUMENT", refused.Code);
+            await session.App.OpenAsync();
+            var rejected = await Assert.ThrowsAnyAsync<Exception>(() => session.Web().SetViewportAsync(20000000, 480));
+            Assert.Contains("setDeviceMetricsOverride", rejected.Message, StringComparison.Ordinal);
+            Assert.Equal(640, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
+            await session.App.RestartAsync();
+            Assert.Equal(640, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
         },
         ["a viewport set before the first navigation opens no page"] = async session =>
         {
