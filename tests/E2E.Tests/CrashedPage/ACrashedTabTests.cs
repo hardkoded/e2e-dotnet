@@ -230,6 +230,48 @@ public sealed class ACrashedTabTests
         Assert.Equal("""[["other","kept"]]""", await StoredAsync());
     }
 
+    // .NET-only, as above: a cross-origin iframe's storage.
+    [Fact]
+    public async Task Keeps_the_session_storage_of_a_cross_origin_iframe()
+    {
+        var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        // The other site, whose /form stores a sessionStorage item.
+        var other = await TinySite.StartAsync(context =>
+        {
+            requests.Enqueue(context.Request.Url!.AbsolutePath);
+            return TinySite.RespondAsync(
+                context,
+                context.Request.Url!.AbsolutePath switch
+                {
+                    "/form" =>
+                        "<!doctype html><title>Form</title><script>sessionStorage.setItem('frame', 'kept')</script>",
+                    _ => "<!doctype html><title>Other</title>",
+                }
+            );
+        });
+        // The site, whose root has an iframe to the other's /form.
+        var site = await TinySite.StartAsync(context =>
+            TinySite.RespondAsync(
+                context,
+                "<!doctype html><title>Frame host</title><iframe src='" + other.Url + "/form'></iframe>"
+            )
+        );
+        await using var session = await StartAsync(site.Url);
+        var browser = (IBrowserSession)session;
+        Task<System.Text.Json.JsonElement?> RunAsync(string script) =>
+            browser.EvaluateAsync(script, null, false, CancellationToken.None);
+        async Task<string?> StoredAsync() =>
+            (await RunAsync("JSON.stringify(Object.entries(sessionStorage).sort())"))?.ToString();
+
+        // Open the root, with the iframe; the iframe's document stores its origin's item.
+        await session.OpenAsync("/", CancellationToken.None);
+        await CrashAsync(await WebEngineAdapter.EnsurePageAsync(session));
+        await browser.ReloadAsync(CancellationToken.None);
+        // Go to the iframe origin's /form.
+        await session.OpenAsync(other.Url + "form", CancellationToken.None);
+        Assert.Equal("""[["frame","kept"]]""", await StoredAsync());
+    }
+
     private static Task<string> UrlAsync(IEngineSession session) =>
         ((IBrowserSession)session).GetUrlAsync(CancellationToken.None);
 

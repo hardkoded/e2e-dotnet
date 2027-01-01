@@ -137,7 +137,7 @@ public sealed partial class WebEngineAdapter
                 var history = await TabHistoryAsync(candidate, budget).ConfigureAwait(false);
                 var storage = history is null
                     ? []
-                    : await TabSessionStorageAsync(candidate, history, budget).ConfigureAwait(false);
+                    : await TabSessionStorageAsync(candidate, history, url, budget).ConfigureAwait(false);
                 return new CrashedTab(url, history, storage);
             }));
             try
@@ -167,7 +167,8 @@ public sealed partial class WebEngineAdapter
         /// document at one of its history entries, answered by the engine, so the app gets no request and no entry is added. The
         /// context's init scripts run in each stand-in. The page is only closed after this, so it keeps answering its own requests
         /// and stays out of the network events and the app log. It takes at most half of <paramref name="budget"/>; the origins
-        /// not read by then start empty, as does an origin the history no longer holds.
+        /// not read by then start empty, and an origin the history no longer holds is read at the tab's url or frame's url
+        /// when one has it.
         /// </summary>
         [SlopwatchSuppress(
             "SW003",
@@ -176,6 +177,7 @@ public sealed partial class WebEngineAdapter
         private async Task<Dictionary<string, string>> TabSessionStorageAsync(
             IPage page,
             TabHistory history,
+            string url,
             OperationBudget budget
         )
         {
@@ -214,6 +216,19 @@ public sealed partial class WebEngineAdapter
 
                     await MoveToEntryAsync(session, entries[index], reading).ConfigureAwait(false);
                     await ReadOriginAsync(session, history.Urls[index], storage, reading).ConfigureAwait(false);
+                }
+
+                // Origins that no history entry holds: the tab's url and the frames' urls.
+                foreach (var extra in ExtraUrls(page, url, history))
+                {
+                    var origin = StorageOrigin(extra);
+                    if (origin is null || storage.ContainsKey(origin))
+                    {
+                        continue;
+                    }
+
+                    await MoveToUrlAsync(session, extra, reading).ConfigureAwait(false);
+                    await ReadOriginAsync(session, extra, storage, reading).ConfigureAwait(false);
                 }
 
                 await MoveToEntryAsync(session, entries[history.Index], reading).ConfigureAwait(false);
@@ -262,6 +277,40 @@ public sealed partial class WebEngineAdapter
                         new Dictionary<string, object> { ["entryId"] = entry.GetProperty("id").GetInt32() }
                     )
             );
+
+        // Navigates the session's target to url, so a stand-in document of the url's origin is shown.
+        private static Task MoveToUrlAsync(ICDPSession session, string url, OperationBudget budget) =>
+            budget.WithinAsync(
+                (Task)session.SendAsync("Page.navigate", new Dictionary<string, object> { ["url"] = url })
+            );
+
+        // The urls whose origins no history entry holds: the tab's url, and the frames' urls.
+        private static List<string> ExtraUrls(IPage page, string url, TabHistory history)
+        {
+            var urls = new List<string>();
+            void Add(string? candidate)
+            {
+                if (
+                    candidate is null
+                    || candidate.Length == 0
+                    || history.Urls.Contains(candidate)
+                    || urls.Contains(candidate)
+                )
+                {
+                    return;
+                }
+
+                urls.Add(candidate);
+            }
+
+            Add(url);
+            foreach (var frame in page.Frames)
+            {
+                Add(frame.Url);
+            }
+
+            return urls;
+        }
 
         // Waits up to a second for the document of url's origin, then reads its storage. JSON keeps a lone surrogate, escaped.
         [SlopwatchSuppress("SW003", "A document that is not there yet fails the read, which is tried again")]
