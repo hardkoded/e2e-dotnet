@@ -591,7 +591,7 @@ internal sealed partial class MobileSurface
         // A pinned app this handle has not launched yet starts fresh, so the link reaches a clean process rather than one
         // an earlier test left behind. The link itself starts it, so the app can build the screens behind the linked one;
         // an app with launch arguments is launched first, since the link carries none.
-        var starts = target is not null && target == PinnedApp && !_appSession;
+        var starts = target is not null && target == PinnedApp && !_launchedIds.ContainsKey(target);
         var linkStarts = starts && _app.LaunchArguments is null && _app.LaunchArgumentValues is null;
         if (linkStarts)
         {

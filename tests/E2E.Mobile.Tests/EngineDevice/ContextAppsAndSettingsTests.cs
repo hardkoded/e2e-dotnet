@@ -1173,6 +1173,10 @@ public sealed class ContextAppsAndSettingsTests
         }
     }
 
+    // Upstream's /^opened$/ for a success, and /crashed as it started/ for a failure.
+    private static bool Matches(string said, string outcome) =>
+        outcome == "opened" ? said == outcome : said.Contains(outcome, StringComparison.Ordinal);
+
     private static Harness CrashHarness(IReadOnlyDictionary<string, LaunchArgumentValue?>? launchArguments = null)
     {
         var h = Harness.Create(
@@ -1261,7 +1265,7 @@ public sealed class ContextAppsAndSettingsTests
 
         var said = await Opened(session);
 
-        Assert.True(said.Contains(outcome, StringComparison.Ordinal), $"{name}: {said}");
+        Assert.True(Matches(said, outcome), $"{name}: {said}");
         var launches = h
             .Fake.Calls.Skip(before)
             .Where(call => call.Method == DeviceMethods.AppsOpen)
@@ -1287,7 +1291,7 @@ public sealed class ContextAppsAndSettingsTests
 
         var said = await Opened(session);
 
-        Assert.True(said.Contains(outcome, StringComparison.Ordinal), $"{name}: {said}");
+        Assert.True(Matches(said, outcome), $"{name}: {said}");
         Assert.Single(h.Fake.Methods(), method => method == DeviceMethods.AppsOpen);
     }
 
