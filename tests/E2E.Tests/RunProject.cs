@@ -50,6 +50,9 @@ internal sealed record RunProjectOptions
     /// <summary>The agents given in code, by name.</summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
+    /// <summary>Where artifacts go over the results directory: upstream's <c>config.artifacts.store</c>, which is code.</summary>
+    public IArtifactStore? ArtifactStore { get; init; }
+
     /// <summary>The app's URL; the run resolves against it as the fixture app's.</summary>
     public string BaseUrl { get; init; } = "https://counter.test";
 
@@ -135,6 +138,7 @@ internal static class RunProject
                 EngineFixtures = options.EngineFixtures,
                 TargetEngines = options.TargetEngines,
                 Agents = options.Agents,
+                ArtifactStore = options.ArtifactStore,
                 Services = options.Services,
                 SecretProviders = options.SecretProviders,
                 InterruptSignal = options.InterruptSignal,

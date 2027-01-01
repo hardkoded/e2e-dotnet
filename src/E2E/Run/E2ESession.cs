@@ -1373,7 +1373,16 @@ public sealed class E2ESession : IAsyncDisposable
                                 options.ResolveTarget,
                                 options.ReserveHost,
                                 options.RunEnvironment ?? env,
-                                softFailures
+                                softFailures,
+                                cause =>
+                                {
+                                    lock (session._cleanupErrors)
+                                    {
+                                        session._cleanupErrors.Add(cause);
+                                        session.CleanupFailed = true;
+                                    }
+                                },
+                                options.OnLaunchNotice
                             ),
                             () => session._failOnAppError
                         );
@@ -3664,6 +3673,9 @@ internal sealed record E2ESessionOptions
 
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }
+
+    /// <summary>Takes a progress line of a context <c>launch()</c> makes, its name in front. Upstream's <c>notice</c> of <c>createLaunch</c> (<c>run/execute.ts</c>).</summary>
+    internal Action<string>? OnLaunchNotice { get; init; }
 
     /// <summary>Hears that the target's engine records no video for the run-wide video asked of it (upstream's <c>onTargetNotice</c>).</summary>
     internal Action<string>? OnTargetNotice { get; init; }

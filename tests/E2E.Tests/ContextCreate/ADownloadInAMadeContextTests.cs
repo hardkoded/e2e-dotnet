@@ -36,7 +36,7 @@ public sealed class ADownloadInAMadeContextTests
             var downloads = attempt.Artifacts.Where(artifact => artifact.Kind == ArtifactKind.Download).ToList();
             var download = Assert.Single(downloads);
             Assert.Equal("other", download.Actor);
-            Assert.Equal("downloads/other-001.txt", string.Join('/', download.Path!.Split('/')[^2..]));
+            Assert.Equal("contexts/other/downloads/001.txt", string.Join('/', download.Path!.Split('/')[^4..]));
             Assert.Equal(
                 "report body",
                 await File.ReadAllTextAsync(Path.Combine(project.Dir, ".e2e", "results", download.Path))

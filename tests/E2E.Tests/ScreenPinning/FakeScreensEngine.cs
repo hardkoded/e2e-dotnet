@@ -114,6 +114,12 @@ internal sealed record FakeEngineBehavior
 
     /// <summary>Runs when an attempt starts, before it is handed out (upstream's <c>onStartAttempt</c>).</summary>
     public Func<Task>? OnStartAttempt { get; init; }
+
+    /// <summary>Runs when a handle's session opens a URL, with the handle's position (upstream's <c>onNavigate(url, index)</c>).</summary>
+    public Func<int, Task>? OnNavigate { get; init; }
+
+    /// <summary>Runs when a handle closes, with its position (upstream's <c>onClose(index)</c>).</summary>
+    public Action<int>? OnClose { get; init; }
 }
 
 /// <summary>What the test's actions asked the engine to do, with their payloads (upstream's <c>RecordedCall</c>).</summary>
@@ -357,6 +363,7 @@ internal sealed class FakeScreensEngine
 
     private void CloseHandle(string attemptId)
     {
+        int closed;
         lock (_attemptIds)
         {
             // Every end counts, as upstream's fake counts each dispose: a handle ended twice makes closes exceed opens.
@@ -372,9 +379,12 @@ internal sealed class FakeScreensEngine
             }
 
             _openHandles--;
-            _events.Add($"close:{_attemptIds.IndexOf(attemptId)}");
+            closed = _attemptIds.IndexOf(attemptId);
+            _events.Add($"close:{closed}");
             _counts.Remove(attemptId);
         }
+
+        _behavior.OnClose?.Invoke(closed);
     }
 
     /// <summary>The ids of the attempts (handles) the engine started, in order: one per context a test made, and one for the test's own (upstream's <c>opens</c>).</summary>
@@ -635,7 +645,7 @@ internal sealed class FakeScreensEngine
                         }
                     }
 
-                    return Task.CompletedTask;
+                    return _behavior.OnNavigate?.Invoke(started.Index) ?? Task.CompletedTask;
                 }
                 : null,
             Back = _behavior.Navigation

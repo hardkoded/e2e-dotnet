@@ -31,6 +31,9 @@ internal sealed record AttemptGuestOptions
 /// </summary>
 internal sealed class AttemptGuestSessions
 {
+    // Where each session's files go, under its name; upstream's CONTEXT_DIR.
+    private const string ContextDir = "contexts";
+
     // Where an attempt's videos go, beside its own video; a report path, so POSIX.
     private const string VideoDir = "video";
 
@@ -63,7 +66,7 @@ internal sealed class AttemptGuestSessions
     private readonly Dictionary<CancellationTokenSource, string> _opening = [];
 
     // The openings not settled yet, each with the call it is: a cancelled one is still closing what it had opened.
-    private readonly Dictionary<Task, string> _unsettled = [];
+    private readonly Dictionary<Task, (string Call, CancellationTokenSource Opening)> _unsettled = [];
 
     // The openings that rejected, held until the body's end: a rejection nobody awaited cannot be collected and reported before then.
     private readonly List<Task> _faultedOpenings = [];
@@ -267,7 +270,7 @@ internal sealed class AttemptGuestSessions
         }
 
         CancelOpenings();
-        List<KeyValuePair<Task, string>> unsettled;
+        List<KeyValuePair<Task, (string Call, CancellationTokenSource Opening)>> unsettled;
         lock (_gate)
         {
             unsettled = [.. _unsettled];
@@ -322,7 +325,7 @@ internal sealed class AttemptGuestSessions
         CancelOpenings();
 
         // A cancelled opening closes what it had opened by itself: the attempt only waits for that, so none of it runs into the next test.
-        List<KeyValuePair<Task, string>> unsettled;
+        List<KeyValuePair<Task, (string Call, CancellationTokenSource Opening)>> unsettled;
         lock (_gate)
         {
             unsettled = [.. _unsettled];
@@ -475,8 +478,9 @@ internal sealed class AttemptGuestSessions
     }
 
     // Waits for an opening the attempt cancelled within the cleanup budget; one still closing past it is the attempt's cleanup failure.
-    private async Task WaitOutAsync(Task opening, string call, long order)
+    private async Task WaitOutAsync(Task opening, (string Call, CancellationTokenSource Opening) waited, long order)
     {
+        var call = waited.Call;
         try
         {
             await Time.WithTimeout(
@@ -496,6 +500,7 @@ internal sealed class AttemptGuestSessions
         {
             lock (_gate)
             {
+                _opening.Remove(waited.Opening);
                 _failures.Add((order, cause));
             }
         }
@@ -524,11 +529,22 @@ internal sealed class AttemptGuestSessions
                 bool taking;
                 lock (_gate)
                 {
-                    _opening.Remove(opening);
+                    // A refused opening stays pending, so what closing it finds is still the attempt's (upstream's `take`).
                     taking = _taking && !opening.IsCancellationRequested;
+                    if (taking)
+                    {
+                        _opening.Remove(opening);
+                    }
                 }
 
                 return taking ? take(opened) : default;
+            },
+            () =>
+            {
+                lock (_gate)
+                {
+                    return _opening.ContainsKey(opening);
+                }
             },
             () =>
             {
@@ -562,7 +578,7 @@ internal sealed class AttemptGuestSessions
                 );
                 lock (_gate)
                 {
-                    _unsettled[settled] = call;
+                    _unsettled[settled] = (call, opening);
                 }
 
                 _ = settled.ContinueWith(
@@ -571,6 +587,7 @@ internal sealed class AttemptGuestSessions
                         lock (_gate)
                         {
                             _unsettled.Remove(finished);
+                            _opening.Remove(opening);
                         }
                     },
                     CancellationToken.None,
@@ -919,7 +936,7 @@ internal sealed class AttemptGuestSessions
         await previous.ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(Path.Combine(sink.Dir, held.Dir));
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(sink.Dir, file))!);
             await using (
                 var source = new FileStream(
                     held.Path,
@@ -990,11 +1007,11 @@ internal sealed class AttemptGuestSessions
             extension.Length > 0 && safeBase.EndsWith(extension, StringComparison.Ordinal)
                 ? safeBase[..^extension.Length]
                 : safeBase;
-        var prefix = _options.FilePrefix + key + "-" + stem;
-        var file = held.Dir + "/" + prefix + extension;
+        var prefix = ContextDir + "/" + _options.FilePrefix + key + "/" + held.Dir + "/" + stem;
+        var file = prefix + extension;
         for (var n = 2; _reserved.Contains(file) || File.Exists(Path.Combine(root, file)); n++)
         {
-            file = held.Dir + "/" + prefix + "-" + n.ToString(CultureInfo.InvariantCulture) + extension;
+            file = prefix + "-" + n.ToString(CultureInfo.InvariantCulture) + extension;
         }
 
         _reserved.Add(file);
@@ -1030,6 +1047,7 @@ internal sealed class AttemptGuestSessions
     private sealed class Seat<TOpened, TTaken>(
         CancellationToken signal,
         Func<TOpened, TTaken?> take,
+        Func<bool> pending,
         Action release,
         Action<Task> wait
     ) : IGuestSeat<TOpened, TTaken>
@@ -1037,6 +1055,8 @@ internal sealed class AttemptGuestSessions
         public CancellationToken Signal { get; } = signal;
 
         public TTaken? Take(TOpened opened) => take(opened);
+
+        public bool Pending => pending();
 
         public void Release() => release();
 

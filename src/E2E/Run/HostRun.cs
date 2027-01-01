@@ -276,6 +276,13 @@ internal sealed class HostRun : IDisposable
         Unshown(secrets, target, line);
     }
 
+    /// <summary>A line of a context <c>launch()</c> made, which names itself: upstream's <c>worker</c> source, with no worker label.</summary>
+    public static void LaunchNotice(IReadOnlyList<Secret> secrets, string target, string line)
+    {
+        Notice(secrets, new RunNotice(new WorkerNoticeSource(target), NoticeLevel.Info, line));
+        Unshown(secrets, target, line);
+    }
+
     private static void Unshown(IReadOnlyList<Secret> secrets, string target, string line)
     {
         if (!RunEvents.ShowsRun)

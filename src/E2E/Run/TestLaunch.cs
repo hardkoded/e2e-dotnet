@@ -11,7 +11,7 @@ namespace E2E;
 /// <summary>
 /// What the attempt a test runs in gives the contexts the test makes. Upstream's <c>TestLaunchHosting</c> (<c>run/test-launch.ts</c>). Its <c>restore</c> is the
 /// attempt's <see cref="AttemptSessions"/>: the worker loads the saved session when the context's handle opens. Its <c>cache</c> is the replay cache of a
-/// context's agent steps. Its <c>notice</c> is not ported yet.
+/// context's agent steps.
 /// </summary>
 /// <param name="Guests">What the attempt offers the sessions opened in it: the seat a made context takes.</param>
 /// <param name="Sessions">The saved sessions the test listed, in its <c>[E2ESession]</c> and <c>[E2ESessions]</c> attributes: the ones a context may start from.</param>
@@ -25,6 +25,8 @@ namespace E2E;
 /// <param name="ReserveHost">The run's host reservations, which a context that opens its own runtime beside the test reserves and commits through; null uses the process's.</param>
 /// <param name="RunEnvironment">The run's own environment, before any engine prepare; a foreign target's context prepares on it (null falls back to <paramref name="Env"/>).</param>
 /// <param name="Soft">The attempt's soft failures (upstream's <c>PublishedAttempt.soft</c>): every context keeps its own into them.</param>
+/// <param name="OnLaunchCleanup">Takes what closing a context that failed to open found: the attempt's cleanup failed (upstream's <c>onLaunchCleanup</c>).</param>
+/// <param name="Notice">Takes the progress lines of each context, its name in front (upstream's <c>notice</c>). Null drops them.</param>
 internal sealed record TestLaunchHosting(
     IAttemptGuests Guests,
     IReadOnlyList<string> Sessions,
@@ -34,7 +36,9 @@ internal sealed record TestLaunchHosting(
     Func<string, SessionTargetRuntime?>? Target = null,
     ReserveHost? ReserveHost = null,
     IReadOnlyDictionary<string, string?>? RunEnvironment = null,
-    SoftFailures? Soft = null
+    SoftFailures? Soft = null,
+    Action<Exception>? OnLaunchCleanup = null,
+    Action<string>? Notice = null
 );
 
 /// <summary>The runtime of a configured target a context <c>TestLaunch.LaunchAsync</c> makes can open on (.NET-only: upstream's config holds each target's engine).</summary>
@@ -393,7 +397,33 @@ internal sealed partial class TestLaunch
         Engine<object>? siblingDefinition = null;
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
-        Task? closing = null;
+        Task<List<Exception>>? finishing = null;
+        // Upstream's onCleanup: what closing a failed opening found is the attempt's only while it still waits for that opening.
+        void OnCleanup(Exception error)
+        {
+            if (!guest.Pending)
+            {
+                return;
+            }
+
+            // Redacted now, while the context's secrets are still shared: the report is written after they are withdrawn.
+            var redacted = Secrecy.Redact(error.Message);
+            _hosting.OnLaunchCleanup?.Invoke(
+                string.Equals(redacted, error.Message, StringComparison.Ordinal)
+                    ? error
+                    : new EngineException(
+                        error is E2EException coded ? coded.Code : EngineErrorCodes.EngineFailure,
+                        redacted
+                    )
+                    {
+                        Mapped = true,
+                    }
+            );
+        }
+
+        var notice = _hosting.Notice is { } hosted
+            ? new Action<string>(message => hosted(Secrecy.Redact($"context \"{name}\": {message}")))
+            : null;
         CancellationTokenSource? linked = null;
         var released = false;
         var held = new List<Action>();
@@ -442,16 +472,23 @@ internal sealed partial class TestLaunch
             }
         }
 
-        Task Close()
-        {
-            return closing ??= CloseOnceAsync();
+        async Task Close() =>
+            HostLifecycle.ThrowClosingErrors(
+                await Finish().ConfigureAwait(false),
+                $"closing context \"{name}\"",
+                $"context \"{name}\": "
+            );
 
-            async Task CloseOnceAsync()
+        Task<List<Exception>> Finish()
+        {
+            return finishing ??= FinishOnceAsync();
+
+            async Task<List<Exception>> FinishOnceAsync()
             {
                 try
                 {
                     var opened = attempt;
-                    var errors = host is null
+                    return host is null
                         ? await CloseOutputAsync(output).ConfigureAwait(false)
                         : await HostLifecycle
                             .CloseHostAsync(
@@ -465,7 +502,6 @@ internal sealed partial class TestLaunch
                                 output
                             )
                             .ConfigureAwait(false);
-                    HostLifecycle.ThrowClosingErrors(errors, $"closing context \"{name}\"", $"context \"{name}\": ");
                 }
                 finally
                 {
@@ -531,6 +567,8 @@ internal sealed partial class TestLaunch
                         Overrides = options.Overrides,
                         CancellationToken = openingSignal,
                         ReserveHost = _hosting.ReserveHost,
+                        Notice = notice is null ? null : (_, message) => notice(message),
+                        OnStartupCleanup = OnCleanup,
                     }
                 )
                 .ConfigureAwait(false);
@@ -547,7 +585,8 @@ internal sealed partial class TestLaunch
                         sibling,
                         siblingDefinition,
                         Hold,
-                        options.Overrides
+                        options.Overrides,
+                        notice
                     ),
                     openingSignal,
                     hosted: true
@@ -578,14 +617,17 @@ internal sealed partial class TestLaunch
         {
             try
             {
-                await Close().ConfigureAwait(false);
+                // The opening's own failure is the one the caller meets; what closing after it found is the attempt's.
+                foreach (var error in await Finish().ConfigureAwait(false))
+                {
+                    OnCleanup(error);
+                }
             }
 #pragma warning disable CA1031 // The opening's own failure is the one the caller meets, not the close after it.
             catch (Exception closeFailure)
 #pragma warning restore CA1031
             {
-                // Read, so it never faults unobserved; the guest's own cleanup reports it.
-                _ = closeFailure.Message;
+                OnCleanup(closeFailure);
             }
             finally
             {
@@ -618,7 +660,8 @@ internal sealed partial class TestLaunch
         EngineHandle? sibling,
         Engine<object>? siblingDefinition,
         Action<Action> holdSecrets,
-        object? overrides
+        object? overrides,
+        Action<string>? notice
     )
     {
         var (name, key) = (made.Name, made.Key);
@@ -653,7 +696,8 @@ internal sealed partial class TestLaunch
             EmitRunEvents = false,
             OnProgress = null,
             OnEvent = null,
-            OnNotice = null,
+            OnNotice = notice,
+            OnLaunchNotice = null,
             HostId = null,
             RerunDir = null,
             Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
@@ -791,6 +835,9 @@ internal sealed partial class TestLaunch
                 _seat.Release();
             }
         }
+
+        /// <summary>Upstream's <c>guest.pending()</c>.</summary>
+        public bool Pending => _seat.Pending;
 
         public int Opened => Volatile.Read(ref _steps)?.Opened ?? 0;
 

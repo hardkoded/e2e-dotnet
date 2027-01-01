@@ -1333,6 +1333,7 @@ public abstract class E2EFixture
                         Models = Prepared.Models,
                         TestFailed = testFailed,
                         OnNotice = line => HostRun.WorkerNotice(Config.AllSecrets, TargetName, line),
+                        OnLaunchNotice = line => HostRun.LaunchNotice(Config.AllSecrets, TargetName, line),
                         OnTargetNotice = message =>
                         {
                             if (Prepared.FirstVideoSkip(TargetName))
