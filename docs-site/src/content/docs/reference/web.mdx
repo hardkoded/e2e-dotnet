@@ -663,7 +663,8 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 - `SetViewportAsync` takes whole, non-negative pixels, and a negative side fails
   with `INVALID_ARGUMENT`. A size the browser rejects leaves the one before.
 - `TimezoneId` names match in any case (`europe/berlin`), and an alias such as
-  `US/Pacific` runs as its canonical zone.
+  `US/Pacific` runs as its canonical zone. On Windows, write a zone that is not
+  its region's default, such as `America/Boise`, in its own case.
 - `DeviceScaleFactor` (default `1`) sets how many device pixels draw one CSS
   pixel, as `window.devicePixelRatio` reads it. At `2` a 1280 by 720 viewport
   makes a 2560 by 1440 `Screen.ScreenshotAsync()` file, while the image the

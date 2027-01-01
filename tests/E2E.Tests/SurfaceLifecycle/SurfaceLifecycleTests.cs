@@ -297,7 +297,8 @@ public sealed class SurfaceLifecycleTests
         var rejected = Assert.ThrowsAsync<EngineException>(() => opening);
         world.Clock.Advance(TimeSpan.FromMilliseconds(40));
         Assert.Equal(EngineErrorCodes.OperationTimeout, (await rejected).Code);
-        var reopened = world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
+        // Not through app.open, which waits its turn: this call joins the page still being opened.
+        var reopened = WebEngineAdapter.EnsurePageAsync(world.Session);
         release.SetResult();
         await reopened;
         Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);

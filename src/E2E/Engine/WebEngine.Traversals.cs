@@ -29,6 +29,10 @@ public sealed partial class WebEngineAdapter
         public Task Moved => _moved.Task;
 
         /// <summary>Watches <paramref name="page"/> and each of its cross-site iframes, which report on sessions of their own.</summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A frame with no session of its own is watched on the page's, and one that went away moves nothing"
+        )]
         public static async Task<SubframeTraversals> WatchAsync(IPage page, OperationBudget budget)
         {
             var watch = new SubframeTraversals();
@@ -60,7 +64,24 @@ public sealed partial class WebEngineAdapter
 
         private async Task AttachAsync(Task<ICDPSession> opening, bool ofPage, OperationBudget budget)
         {
-            var session = await budget.WithinAsync(opening).ConfigureAwait(false);
+            ICDPSession session;
+            try
+            {
+                session = await budget.WithinAsync(opening).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A session that opens after the move gave up is nobody's to detach but this one's.
+                _ = opening.ContinueWith(
+                    static task =>
+                        task.IsCompletedSuccessfully ? task.Result.DetachAsync() : Task.FromResult(task.Exception),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
             lock (_gate)
             {
                 _sessions.Add(session);
