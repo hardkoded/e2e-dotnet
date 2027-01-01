@@ -60,6 +60,9 @@ internal static partial class DaemonSocket
 
     private const string WindowsPipePrefix = @"\\.\pipe\e2e-session-";
 
+    // Upstream's MAX_SOCKET_PATH_BYTES (108 on Linux, 104 elsewhere), less the NUL terminator .NET's UnixDomainSocketEndPoint keeps room for.
+    private static readonly int MaxSocketPathBytes = OperatingSystem.IsLinux() ? 107 : 103;
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -177,6 +180,7 @@ internal static partial class DaemonSocket
     /// The socket one daemon listens on, which clients read from its metadata. On POSIX it sits inside the private directory.
     /// On Windows each daemon picks an unguessable pipe name in the global pipe namespace.
     /// </summary>
+    /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c> when the POSIX path is too long for a Unix socket.</exception>
     public static string DaemonSocketPath(SessionAddress address)
     {
         if (OperatingSystem.IsWindows())
@@ -184,7 +188,20 @@ internal static partial class DaemonSocket
             return WindowsPipePrefix + address.Id + "-" + RandomHex(16);
         }
 
-        return Path.Combine(address.Dir, address.Id + ".sock");
+        var socket = Path.Combine(address.Dir, address.Id + ".sock");
+        var bytes = Encoding.UTF8.GetByteCount(socket);
+        if (bytes > MaxSocketPathBytes)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"session socket path {socket} is {bytes} bytes, over the {MaxSocketPathBytes}-byte Unix socket path limit; set E2E_SESSION_DIR to a shorter directory"
+                )
+            );
+        }
+
+        return socket;
     }
 
     /// <summary>Generates a 256-bit hex bearer token for daemon IPC authentication.</summary>

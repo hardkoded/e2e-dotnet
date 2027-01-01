@@ -138,6 +138,8 @@ internal static class DaemonClient
             return (existing, true);
         }
 
+        DaemonSocket.DaemonSocketPath(address);
+
         // Verify the log path is writable upfront, then spawn with redirected stdio so raw child descriptors never bypass SessionOutput redaction.
         try
         {

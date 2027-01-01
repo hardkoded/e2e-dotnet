@@ -1345,6 +1345,44 @@ public sealed class E2EConfig
         return targets;
     }
 
+    // Upstream's REMOVED_TARGET_KEYS (`command`, `readyUrl`) and their SERVICES_INSTEAD hint.
+    private static void CheckRemovedTargetKeys(JsonElement target)
+    {
+        foreach (
+            var (key, hint) in new[]
+            {
+                ("command", ""),
+                ("readyUrl", "; Define.Server polls its own URL at its ReadyPath"),
+            }
+        )
+        {
+            if (Property(target, key) is null)
+            {
+                continue;
+            }
+
+            var platform = Text(Property(target, "platform")) ?? "web";
+            var name = Text(Property(target, "name")) ?? platform;
+            // Only a web target's app takes `service`.
+            var use =
+                platform == "web"
+                    ? "name it in app.service, or add it to the target's needs"
+                    : "add it to the target's needs";
+            throw Invalid(
+                "target \""
+                    + name
+                    + "\" sets "
+                    + key
+                    + ", which targets no longer accept. Serve it from a Define.Server service with AutoStart = false and the host and port your app uses, set in code with E2EConfig.WithService. Then "
+                    + use
+                    + hint
+            );
+        }
+
+        static string? Text(JsonElement? value) =>
+            value is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+    }
+
     private static TargetConfig ReadTarget(
         JsonElement target,
         int index,
@@ -1362,6 +1400,7 @@ public sealed class E2EConfig
             throw Invalid(at + " must be an object");
         }
 
+        CheckRemovedTargetKeys(target);
         CheckKeys(target, at, TargetKeys, UnsupportedTargetKeys, null);
         var platform = OptionalString(target, "platform", at + ".platform") ?? "web";
         if (!Platforms.Contains(platform, StringComparer.Ordinal))
@@ -1450,13 +1489,23 @@ public sealed class E2EConfig
             {
                 if (Property(rawApp, removedKey) is { })
                 {
-                    throw Invalid(
-                        "target \""
-                            + name
-                            + "\" app."
-                            + removedKey
-                            + " was removed: start the app yourself and point app.url at it, or serve it from a Define.Server service set in code with E2EConfig.WithService and name it in app.service"
-                    );
+                    // Upstream's removed app keys suggest autoStart: false, so the server starts only for the targets that use it.
+                    const string service =
+                        "a Define.Server service with AutoStart = false, set in code with E2EConfig.WithService";
+                    // Without a Port the server takes a free one, which the app under test would not open.
+                    var instead =
+                        platform != "web"
+                            ? "start the app's server yourself, or serve it from "
+                                + service
+                                + ", with the host and port from app.readyUrl, and add it to the target's needs"
+                        : removedKey == "readyUrl"
+                            ? "use its path as the ReadyPath of "
+                                + service
+                                + ", with the host and port from app.readyUrl. If the tests do not start the app's server, remove app.readyUrl"
+                        : "start the app yourself and point app.url at it, or serve it from "
+                            + service
+                            + ", with the host and port from app.url, and name it in app.service in place of app.url. If app.url has a path, keep app.url, use its path as ReadyPath, and add the service to the target's needs";
+                    throw Invalid("target \"" + name + "\" app." + removedKey + " was removed: " + instead);
                 }
             }
 
