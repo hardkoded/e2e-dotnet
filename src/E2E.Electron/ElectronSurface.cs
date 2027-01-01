@@ -1595,8 +1595,11 @@ internal sealed partial class ElectronSurface
             .WithBudgetAsync(operation, "video start", _ => Ffmpeg.EnsureFfmpegAsync(_runEnv, operation.Signal))
             .ConfigureAwait(false);
         _recordings++;
-        var name = _recordings == 1 ? "video" : $"video-part{_recordings.ToString(CultureInfo.InvariantCulture)}";
-        var recorder = new Recorder(ffmpeg, Scratch(), $"video/{name}.webm");
+        var recorder = new Recorder(
+            ffmpeg,
+            Scratch(),
+            $"video/video-{_recordings.ToString(CultureInfo.InvariantCulture)}.webm"
+        );
         _recorder = recorder;
         recorder.Follow(_windows.Current()?.Page);
     }
