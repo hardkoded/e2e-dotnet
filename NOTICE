@@ -29,6 +29,7 @@ src/E2E.Mobile/CanonicalLocales.Aliases.cs holds locale alias data of the
 Unicode CLDR, Copyright Unicode, Inc., under the Unicode License v3
 (https://www.unicode.org/license.txt).
 
-src/E2E.MobileExperimental/SelectorFolds.Data.cs holds case fold data of the
-Unicode Character Database, Copyright Unicode, Inc., under the Unicode License
-v3 (https://www.unicode.org/license.txt).
+src/E2E.MobileExperimental/SelectorFolds.Data.cs holds case fold data, and
+src/E2E.MobileExperimental/SelectorProperties.Data.cs script and property
+data, of the Unicode Character Database, Copyright Unicode, Inc., under the
+Unicode License v3 (https://www.unicode.org/license.txt).

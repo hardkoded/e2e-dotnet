@@ -96,7 +96,15 @@ public sealed class TheSelectorGrammarTests
     [InlineData(@"label~=/(?</", "does not compile")]
     [InlineData(@"label~=/(?<x>a)(?<x>b)/", "does not compile")]
     [InlineData(@"label~=/\k<y>/u", "does not compile")]
-    [InlineData(@"label~=/\p{Script=Greek}/u", "does not compile")]
+    [InlineData(@"label~=/\p{Greek}/u", "does not compile")]
+    [InlineData(@"label~=/\p{Script=Emoji}/u", "does not compile")]
+    [InlineData(@"label~=/(a){99999999999}\1/", "does not compile")]
+    [InlineData(@"label~=/(a){2}??\1/", "does not compile")]
+    [InlineData(@"label~=/x(a){0}+\1/", "does not compile")]
+    [InlineData(
+        @"label~=/((((((((((((((((((((((a)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+)+\1/",
+        "nests repeated groups too deeply"
+    )]
     public void Refuses_a_selector_and_says_why(string selector, string reason)
     {
         var error = Assert.Throws<EngineException>(() => Subject.CompileSelector(selector, Platform.Ios));

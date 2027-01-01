@@ -11,13 +11,16 @@ namespace E2E.MobileExperimental;
 /// <summary>
 /// .NET-only: the <c>\p{…}</c> of a <c>u</c> pattern, which .NET reads one code unit at a time and by its short
 /// names alone. The general categories are read over all code points; .NET has no data for scripts or binary
-/// properties.
+/// properties, which <c>SelectorProperties.generate.mjs</c> writes.
 /// </summary>
 internal static partial class SelectorChains
 {
     private static readonly ConcurrentDictionary<string, (int Lo, int Hi)[]> s_properties = new(StringComparer.Ordinal);
 
     private static readonly Dictionary<string, UC[]> s_categories = Categories();
+
+    /// <summary>The scripts and binary properties, by each name ECMAScript gives them.</summary>
+    private static readonly Lazy<Dictionary<string, string>> s_propertyData = new(ParsePropertyData);
 
     /// <summary>The set of the <c>\p{…}</c> or <c>\P{…}</c> at <paramref name="at"/>, which is left on its <c>}</c>.</summary>
     private static (int Lo, int Hi)[] PropertyAt(string pattern, ref int at, bool ignoreCase)
@@ -55,10 +58,41 @@ internal static partial class SelectorChains
 
         var equals = name.IndexOf('=', StringComparison.Ordinal);
         var value = equals >= 0 && name[..equals] is "gc" or "General_Category" ? name[(equals + 1)..] : name;
-        return s_categories.TryGetValue(value, out var categories)
-            ? s_properties.GetOrAdd(value, static (_, wanted) => RangesOf(wanted), categories)
-            : throw new ArgumentException($@"\p{{{name}}} is not a property the port reads: use a general category");
+        if (s_categories.TryGetValue(value, out var categories))
+        {
+            return s_properties.GetOrAdd(value, static (_, wanted) => RangesOf(wanted), categories);
+        }
+
+        return s_propertyData.Value.TryGetValue(name, out var data)
+            ? s_properties.GetOrAdd(name, static (_, encoded) => Ranges(encoded), data)
+            : throw new ArgumentException($@"\p{{{name}}} is not a property that u reads");
     }
+
+    private static Dictionary<string, string> ParsePropertyData()
+    {
+        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in PropertyData.Split('|'))
+        {
+            var colon = entry.IndexOf(':', StringComparison.Ordinal);
+            foreach (var name in entry[..colon].Split(' '))
+            {
+                properties[name] = entry[(colon + 1)..];
+            }
+        }
+
+        return properties;
+    }
+
+    private static (int Lo, int Hi)[] Ranges(string encoded) =>
+        encoded
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(range =>
+            {
+                var ends = range.Split('-');
+                var lo = int.Parse(ends[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                return (lo, int.Parse(ends[^1], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+            })
+            .ToArray();
 
     private static (int Lo, int Hi)[] RangesOf(UC[] categories)
     {
