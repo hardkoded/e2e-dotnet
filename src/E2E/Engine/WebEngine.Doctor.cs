@@ -280,9 +280,10 @@ public sealed partial class WebEngineAdapter : IDoctorEngine
                 var dom = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
                 await Task.WhenAll(errors, dom, process.WaitForExitAsync(deadline.Token)).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
                 // A browser that hangs is judged by what it printed, as upstream's `execFile` timeout is.
+                Debug.WriteLine(ex.Message);
             }
             finally
             {
@@ -311,6 +312,7 @@ public sealed partial class WebEngineAdapter : IDoctorEngine
             catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
             {
                 // A browser process still writing its profile leaves a temp directory, which fails no check.
+                Debug.WriteLine(cause.Message);
             }
         }
     }
