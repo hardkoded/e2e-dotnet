@@ -108,4 +108,36 @@ public sealed class KeyboardShadowFocusTests
             );
         }
     }
+
+    [Fact]
+    public async Task Keeps_focus_on_an_editor_when_press_targets_a_part_of_it_that_cannot_take_focus()
+    {
+        var (session, page) = await ShadowFocusPage.OpenAsync();
+        await using (session)
+        {
+            await page.EvaluateAsync(
+                """
+                () => {
+                  document.body.innerHTML = '<div id="editor" contenteditable><p>Alpha</p><p id="part">Beta</p></div>';
+                  document.getElementById('editor').focus();
+                  getSelection().collapse(document.getElementById('part').firstChild, 4);
+                }
+                """
+            );
+            var part = Assert.Single(
+                await session.LocateAsync(
+                    WebLocators.SelectorNode("#part"),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            await session.PerformAsync(part, new LocatorAction.Press("Y"), CancellationToken.None);
+            Assert.Equal(
+                ["editor", "BetaY"],
+                await page.EvaluateAsync<string[]>(
+                    "() => [document.activeElement?.id, document.getElementById('part').textContent]"
+                )
+            );
+        }
+    }
 }

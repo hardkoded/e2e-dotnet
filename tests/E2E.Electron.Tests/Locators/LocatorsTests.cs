@@ -391,4 +391,30 @@ public sealed class LocatorsTests
 
     private static Locator Css(PublicApp app, string selector) =>
         app.Screen.Members<ElectronScreenMembers>().Locator(selector);
+
+    [Fact]
+    public async Task Fails_a_CSS_query_that_matches_150_000_elements_with_the_large_window_error()
+    {
+        await using var app = await OpenAsync("""<title>Page</title><ul></ul>""");
+
+        var listBottom = await app.ScreenEvaluateAsync<double>(
+            """
+            () => {
+              const items = document.createDocumentFragment();
+              for (let index = 0; index < 150_000; index += 1) items.append(document.createElement('li'));
+              const list = document.querySelector('ul');
+              list?.append(items);
+              return list?.getBoundingClientRect().bottom ?? 0;
+            }
+            """
+        );
+        Assert.True(listBottom > 0);
+
+        var failure = await Record.ExceptionAsync(() =>
+            Css(app, "li").First().TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(3) })
+        );
+
+        Assert.NotNull(failure);
+        Assert.Contains("the window was read only in part (more than 50000 elements)", failure.ToString());
+    }
 }

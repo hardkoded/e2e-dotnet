@@ -45,6 +45,9 @@ public sealed partial class Windows
     private readonly Dictionary<PageTarget, AppWindow> _byPage = [];
     private readonly HashSet<PageTarget> _openedBesideOthers = [];
     private readonly HashSet<PageTarget> _crashed = [];
+
+    /// <summary>The expression that found each node a locator matched alone, by node id.</summary>
+    private readonly Dictionary<string, LocatorExpression> _locators = [];
     private AppWindow? _shownWindow;
 
     /// <summary>The windows shown before the current one, oldest first: closing the shown window goes back to the latest still open, unless the window that opened it is.</summary>
@@ -193,10 +196,40 @@ public sealed partial class Windows
         lock (_gate)
         {
             _crashed.Clear();
+            _locators.Clear();
             _byPage.Clear();
             _openedBesideOthers.Clear();
             Shown = null;
             _history = [];
+        }
+    }
+
+    /// <summary>Keeps the expression that matched a node alone; a node it matched among others is forgotten. Upstream's <c>rememberLocator</c>.</summary>
+    public void RememberLocator(IReadOnlyList<NodeRef> refs, LocatorExpression expression)
+    {
+        ArgumentNullException.ThrowIfNull(refs);
+        lock (_gate)
+        {
+            if (refs.Count == 1)
+            {
+                _locators[refs[0].Id] = expression;
+                return;
+            }
+
+            foreach (var each in refs)
+            {
+                _locators.Remove(each.Id);
+            }
+        }
+    }
+
+    /// <summary>The expression that last matched the node alone. Upstream's <c>locatorOf</c>.</summary>
+    public LocatorExpression? LocatorOf(NodeRef nodeRef)
+    {
+        ArgumentNullException.ThrowIfNull(nodeRef);
+        lock (_gate)
+        {
+            return _locators.GetValueOrDefault(nodeRef.Id);
         }
     }
 

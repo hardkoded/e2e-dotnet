@@ -25,7 +25,18 @@ internal sealed record ActionContext(
     string ProjectRoot,
     string? Screen = null,
     bool Touchscreen = false,
-    int? ChromiumMajor = null
+    int? ChromiumMajor = null,
+    ActionLocated? Located = null
+);
+
+/// <summary>
+/// The node an action was located by: its ref, the expression that found it, and a way to run an expression over the same window again.
+/// Upstream's <c>Located</c> of <c>actions.ts</c>, named apart from the read's <see cref="Located"/>.
+/// </summary>
+internal sealed record ActionLocated(
+    NodeRef Ref,
+    LocatorExpression Expression,
+    Func<LocatorExpression, Task<IReadOnlyList<NodeRef>>> Locate
 );
 
 /// <summary>Where a finger goes down and where it lifts. Upstream's <c>SwipePath</c>.</summary>
@@ -58,6 +69,12 @@ internal static class Actions
 {
     /// <summary>How long a long press holds by default.</summary>
     private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(800);
+
+    /// <summary>The first Chromium that fires <c>cancel</c> on a file input a selection did not change. Upstream's <c>FILE_CANCEL_CHROMIUM</c>.</summary>
+    private const int FileCancelChromium = 113;
+
+    /// <summary>How long an older Chromium's input is waited on for a folder that changes nothing. Upstream's <c>UNCHANGED_UPLOAD_MS</c>.</summary>
+    private static readonly TimeSpan UnchangedUpload = TimeSpan.FromMilliseconds(1000);
 
     /// <summary>How long before its operation ends a held press is released: time for the release to reach the app.</summary>
     private static readonly TimeSpan ReleaseMargin = TimeSpan.FromMilliseconds(100);
@@ -337,7 +354,7 @@ internal static class Actions
                         budget,
                         window,
                         at,
-                        (await window.Page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!,
+                        await WheelExtentAsync(window, swipe.Direction, at).ConfigureAwait(false),
                         swipe.Direction,
                         swipe.Distance
                     )
@@ -365,15 +382,9 @@ internal static class Actions
         }
 
         var size = (await window.Page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!;
-        await SwipeAsync(
-                budget,
-                window,
-                Actionability.Whole(new Point(size.Width / 2, size.Height / 2)),
-                size,
-                action.Direction,
-                action.Distance
-            )
-            .ConfigureAwait(false);
+        var at = Actionability.Whole(new Point(size.Width / 2, size.Height / 2));
+        var extent = await WheelExtentAsync(window, action.Direction, at).ConfigureAwait(false);
+        await SwipeAsync(budget, window, at, extent, action.Direction, action.Distance).ConfigureAwait(false);
     }
 
     /// <summary>Types into the focused element of the shown window, one character at a time: no key goes out once the caller stopped waiting. Upstream's <c>typeText</c>.</summary>
@@ -389,7 +400,8 @@ internal static class Actions
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(budget);
         var keyboard = window.Page.Keyboard;
-        if (!await context.DevTools.FocusedTakesTextAsync(window.Page, replace).ConfigureAwait(false))
+        var field = await context.DevTools.FocusedTextFieldAsync(window.Page, replace).ConfigureAwait(false);
+        if (field is not { } focused)
         {
             throw ElectronErrors.NotActionable("nothing that takes text has keyboard focus; tap the field first");
         }
@@ -400,6 +412,13 @@ internal static class Actions
                     budget.SendAsync(() => keyboard.PressAsync("A"))
                 )
                 .ConfigureAwait(false);
+            if (
+                !await context.DevTools.SelectFocusedAsync(window.Page, focused, budget.SendAsync).ConfigureAwait(false)
+            )
+            {
+                throw ElectronErrors.LostFocus();
+            }
+
             await budget.SendAsync(() => keyboard.PressAsync("Delete")).ConfigureAwait(false);
         }
 
@@ -743,13 +762,14 @@ internal static class Actions
     private static async Task<bool?> ReadCheckedAsync(Step step)
     {
         var (devtools, window, backendNodeId) = (step.DevTools, step.Window, step.BackendNodeId);
-        var own = await devtools
-            .CallOnAsync<bool?>(window.Page, backendNodeId, NodeOps.ReadChecked)
-            .ConfigureAwait(false);
-        if (own is not null)
+        var own = await devtools.CallOnAsync(window.Page, backendNodeId, NodeOps.ReadChecked).ConfigureAwait(false);
+        if (own.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
-            return own;
+            return own.GetBoolean();
         }
+
+        // A role that should state whether it is checked, and does not, is not checked when Chromium's tree says nothing either.
+        bool? unstated = own.ValueKind == JsonValueKind.String ? false : null;
 
         var tree = await window
             .Page.Session.SendAsync("Accessibility.getPartialAXTree", new { backendNodeId, fetchRelatives = false })
@@ -757,7 +777,7 @@ internal static class Actions
         var nodes = tree.GetProperty("nodes");
         if (nodes.GetArrayLength() == 0 || !nodes[0].TryGetProperty("properties", out var properties))
         {
-            return null;
+            return unstated;
         }
 
         foreach (var property in properties.EnumerateArray())
@@ -773,7 +793,7 @@ internal static class Actions
                 || (checkedValue.ValueKind == JsonValueKind.String && checkedValue.GetString() == "true");
         }
 
-        return null;
+        return unstated;
     }
 
     /// <summary>The checked state a native checkbox or radio had when it left the page, or null when the node is no such input or can no longer be reached.</summary>
@@ -882,6 +902,114 @@ internal static class Actions
         return new CheckedWatch(() => Volatile.Read(ref reported) == 1, Stop);
     }
 
+    /// <summary>What <c>check</c> reads after the click once the control left the page: the control its locator finds now.</summary>
+    private sealed record Replacement(Step Control, bool? Checked = null);
+
+    /// <summary>Whether the toggle still has to happen: null when the control already is as wanted. Upstream's <c>toggleOf</c>.</summary>
+    private static async Task<CheckStateResult?> ToggleOfAsync(Step control, bool want, string kind)
+    {
+        var state = (
+            await control
+                .DevTools.CallOnAsync<CheckStateResult>(
+                    control.Window.Page,
+                    control.BackendNodeId,
+                    NodeOps.CheckState,
+                    want
+                )
+                .ConfigureAwait(false)
+        )!;
+        if (state.Kind == "radio")
+        {
+            // A click on a checked native radio leaves it checked: only another radio of its group clears it.
+            throw ElectronErrors.NotActionable(
+                "uncheck cannot clear a radio button; select another radio in its group"
+            );
+        }
+
+        if (state.Kind is "already" or "toggle")
+        {
+            return state.Kind == "already" ? null : state;
+        }
+
+        var now = await ReadCheckedAsync(control).ConfigureAwait(false);
+        if (now is null)
+        {
+            throw ElectronErrors.NotActionable(
+                $"the element has no checked state to {kind}: it is no checkbox, radio, or switch"
+            );
+        }
+
+        return now == want ? null : new CheckStateResult("toggle");
+    }
+
+    /// <summary>The nodes a positional locator chose from before the click, so a sibling it finds after is not taken for the clicked one. Upstream's <c>matchesBefore</c>.</summary>
+    private static async Task<HashSet<string>?> MatchesBeforeAsync(Step step)
+    {
+        if (step.Context.Located is not { } located)
+        {
+            return null;
+        }
+
+        var broad = LocatorExpressions.WithoutIndexes(located.Expression);
+        if (ReferenceEquals(broad, located.Expression))
+        {
+            return null;
+        }
+
+        try
+        {
+            return [.. (await located.Locate(broad).ConfigureAwait(false)).Select(each => each.Id)];
+        }
+        catch (EngineException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The control the locator finds now, in place of the one a click removed; null when the click is done. Upstream's <c>replacementOf</c>.</summary>
+    private static async Task<Replacement?> ReplacementOfAsync(Step step, Step current, HashSet<string>? earlier)
+    {
+        if (step.Context.Located is not { } located)
+        {
+            return null;
+        }
+
+        IReadOnlyList<NodeRef> matches;
+        try
+        {
+            matches = await located.Locate(located.Expression).ConfigureAwait(false);
+        }
+        catch (EngineException cause) when (cause.Code == EngineErrorCodes.NodeStale)
+        {
+            return null;
+        }
+
+        if (matches is not [var match] || (earlier?.Contains(match.Id) == true && match.Id != located.Ref.Id))
+        {
+            return null;
+        }
+
+        try
+        {
+            var found = await step
+                .DevTools.BackendNodeOfAsync(
+                    step.Window.Page,
+                    step.Context.Windows.Bind(match, step.Context.Screen).Node
+                )
+                .ConfigureAwait(false);
+            var control = step with
+            {
+                BackendNodeId = await step.DevTools.FollowLabelAsync(step.Window.Page, found).ConfigureAwait(false),
+            };
+            var now = await ReadCheckedAsync(control).ConfigureAwait(false);
+            return now is null ? null : new Replacement(control, now);
+        }
+        catch (Exception cause) when (IsGone(cause) && !ElectronErrors.TornDown(cause))
+        {
+            return new Replacement(current);
+        }
+    }
+
     private static async Task SetCheckedAsync(Step step, bool want)
     {
         var (devtools, window) = (step.DevTools, step.Window);
@@ -893,31 +1021,9 @@ internal static class Actions
         {
             BackendNodeId = await devtools.FollowLabelAsync(window.Page, step.BackendNodeId).ConfigureAwait(false),
         };
-        var now = await ReadCheckedAsync(control).ConfigureAwait(false);
-        if (now is null)
-        {
-            throw ElectronErrors.NotActionable(
-                $"the element has no checked state to {kind}: it is no checkbox, radio, or switch"
-            );
-        }
-
-        if (now == want)
+        if (await ToggleOfAsync(control, want, kind).ConfigureAwait(false) is null)
         {
             return;
-        }
-
-        // A click on a checked native radio leaves it checked: only another radio of its group clears it. A custom radio
-        // clears if its app says so, which the read after the click finds out.
-        if (
-            !want
-            && await devtools
-                .CallOnAsync<bool>(window.Page, control.BackendNodeId, NodeOps.IsNativeRadio)
-                .ConfigureAwait(false)
-        )
-        {
-            throw ElectronErrors.NotActionable(
-                "uncheck cannot clear a radio button; select another radio in its group"
-            );
         }
 
         // An enabled label still toggles a control marked aria-disabled: the control is waited on to be enabled, as the node clicked is.
@@ -929,6 +1035,7 @@ internal static class Actions
         var watch = await WatchCheckedAsync(control, want).ConfigureAwait(false);
         var navigations = window.Page.DocumentNavigations;
         var read = false;
+        var current = control;
         // A window that closed once the click went out can be read no more: the click is done only if its box reported the
         // wanted state and no read found it unchanged first, since a click that went out can have changed nothing, as one a
         // handler cancels. The app quitting or its connection dropping closes the window too, and says nothing of the box.
@@ -969,6 +1076,7 @@ internal static class Actions
 
         try
         {
+            var earlier = await MatchesBeforeAsync(step).ConfigureAwait(false);
             var at = await Actionability
                 .ActionablePointAsync(
                     step,
@@ -985,6 +1093,7 @@ internal static class Actions
                 return;
             }
 
+            var generation = window.Page.Generation;
             try
             {
                 await PrimaryTapAsync(step, at).ConfigureAwait(false);
@@ -1012,7 +1121,7 @@ internal static class Actions
                             bool? state;
                             try
                             {
-                                state = await ReadCheckedAsync(control).ConfigureAwait(false);
+                                state = await ReadCheckedAsync(current).ConfigureAwait(false);
                             }
                             catch (Exception cause)
                             {
@@ -1039,10 +1148,10 @@ internal static class Actions
                                 bool? left = null;
                                 try
                                 {
-                                    renamed = await CheckedNamedNowAsync(step, control).ConfigureAwait(false);
+                                    renamed = await CheckedNamedNowAsync(step, current).ConfigureAwait(false);
                                     if (renamed is null && !read)
                                     {
-                                        left = await LeftCheckedAsync(control).ConfigureAwait(false);
+                                        left = await LeftCheckedAsync(current).ConfigureAwait(false);
                                     }
                                 }
                                 catch (Exception later)
@@ -1071,15 +1180,60 @@ internal static class Actions
                                     );
                                 }
 
+                                if (!read && left is null)
+                                {
+                                    if (watch.Reported() == want || window.Page.Generation != generation)
+                                    {
+                                        return true;
+                                    }
+
+                                    Replacement? replacement;
+                                    try
+                                    {
+                                        replacement = await ReplacementOfAsync(step, current, earlier)
+                                            .ConfigureAwait(false);
+                                    }
+                                    catch (Exception later)
+                                    {
+                                        var closedLater = await ClosedAfterAsync(later).ConfigureAwait(false);
+                                        if (closedLater is not null)
+                                        {
+                                            return closedLater;
+                                        }
+
+                                        if (ElectronErrors.TornDown(later))
+                                        {
+                                            return true;
+                                        }
+
+                                        throw;
+                                    }
+
+                                    if (replacement is null)
+                                    {
+                                        return true;
+                                    }
+
+                                    current = replacement.Control;
+                                    return replacement.Checked == want;
+                                }
+
                                 if (!read)
                                 {
-                                    if (left != !want)
+                                    if (left == want)
                                     {
                                         return true;
                                     }
 
                                     throw ElectronErrors.NotActionable(
                                         $"clicking the element did not {kind} it: {(control.BackendNodeId == step.BackendNodeId ? "it" : "the control its label names")} left the page {(want ? "unchecked" : "checked")}"
+                                    );
+                                }
+
+                                if (current != control)
+                                {
+                                    throw ElectronErrors.NotActionable(
+                                        $"clicking the element did not {kind} it before the control was replaced"
                                     );
                                 }
 
@@ -1109,7 +1263,7 @@ internal static class Actions
         // A focus handler can close the window, which takes effect a moment later: the key would reach a window on its way out.
         var focused = await step
             .Budget.SendAsync(() =>
-                step.DevTools.CallOnAsync<string>(step.Window.Page, step.BackendNodeId, NodeOps.Focus)
+                step.DevTools.CallOnAsync<string>(step.Window.Page, step.BackendNodeId, NodeOps.Focus, true)
             )
             .ConfigureAwait(false);
         if (focused == "closed")
@@ -1315,7 +1469,77 @@ internal static class Actions
         }
         else
         {
-            await step.Budget.SendAsync(() => attach(step.BackendNodeId, true)).ConfigureAwait(false);
+            await SendFilesAsync(step, step.BackendNodeId, true, attach, directory).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Gives the input its files, and for a folder waits until the input took them. Upstream's <c>sendFiles</c>.</summary>
+    private static async Task SendFilesAsync(
+        Step step,
+        int backendNodeId,
+        bool inDocument,
+        Func<int, bool, Task> attach,
+        bool directory
+    )
+    {
+        var (devtools, window, budget) = (step.DevTools, step.Window, step.Budget);
+        if (!directory)
+        {
+            await budget.SendAsync(() => attach(backendNodeId, inDocument)).ConfigureAwait(false);
+            return;
+        }
+
+        await devtools.CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.WatchUpload).ConfigureAwait(false);
+        try
+        {
+            await budget.SendAsync(() => attach(backendNodeId, inDocument)).ConfigureAwait(false);
+            Task<JsonElement> Settled() =>
+                devtools.CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.UploadSettled);
+            var left = step.Deadline.Remaining(step.Clock.GetUtcNow());
+            if (step.Context.ChromiumMajor < FileCancelChromium && left > UnchangedUpload)
+            {
+                var unchanged = new Exception("the selection changed nothing");
+                try
+                {
+                    await budget
+                        .SendAsync(() => Time.WithTimeout(Settled(), UnchangedUpload, () => unchanged))
+                        .ConfigureAwait(false);
+                }
+                catch (Exception cause) when (ReferenceEquals(cause, unchanged))
+                {
+                    // The selection was the one the input already held, which fires no event before Chromium 113.
+                }
+
+                return;
+            }
+
+            var late = left > TimeSpan.FromMilliseconds(1) ? left : TimeSpan.FromMilliseconds(1);
+            await budget
+                .SendAsync(() =>
+                    Time.WithTimeout(Settled(), late, () =>
+                        new EngineException(
+                            EngineErrorCodes.OperationTimeout,
+                            "the input did not take the folder's files before the step's timeout ran out",
+                            false
+                        )
+                    )
+                )
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                await devtools
+                    .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.UnwatchUpload)
+                    .ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Upstream's .catch(() => undefined): the window may be gone.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                System.Diagnostics.Debug.WriteLine($"removing the upload watch: {cause.Message}");
+            }
         }
     }
 
@@ -1414,7 +1638,7 @@ internal static class Actions
             }
             else
             {
-                await step.Budget.SendAsync(() => attach(backendNodeId, false)).ConfigureAwait(false);
+                await SendFilesAsync(step, backendNodeId, false, attach, directory).ConfigureAwait(false);
             }
         }
         finally
@@ -1492,15 +1716,21 @@ internal static class Actions
             return;
         }
 
-        var point = await Actionability.ActionablePointAsync(step, false).ConfigureAwait(false);
+        var centre = await Actionability.ActionablePointAsync(step, false).ConfigureAwait(false);
         // The layout can change after the wait for actionability read the box.
         var box = await Actionability.ContentBoxAsync(step).ConfigureAwait(false)
             ?? throw ElectronErrors.NotActionable("the element has no box on screen to swipe");
+        var vertical = action.Direction is ScrollDirection.Up or ScrollDirection.Down;
+        var aimed = (
+            await step
+                .DevTools.CallOnAsync<SwipeBoxResult>(step.Window.Page, step.BackendNodeId, NodeOps.SwipeBox, vertical)
+                .ConfigureAwait(false)
+        )!;
         await SwipeAsync(
                 step.Budget,
                 step.Window,
-                point,
-                new Size { Width = box.Width, Height = box.Height },
+                aimed.Ok ? Actionability.Whole(new Point(aimed.Point!.X, aimed.Point.Y)) : centre,
+                vertical ? box.Height : box.Width,
                 action.Direction,
                 action.Distance
             )
@@ -2477,14 +2707,8 @@ internal static class Actions
                             return false;
                         }
 
-                        var hit = await devtools
-                            .CallOnAsync<E2E.Engine.InPage.Readiness>(
-                                window.Page,
-                                backendNodeId,
-                                NodeOps.HitTest,
-                                split.Value.Route.From.X,
-                                split.Value.Route.From.Y
-                            )
+                        var hit = await Actionability
+                            .HitTestAsync(step, split.Value.Route.From.X, split.Value.Route.From.Y)
                             .ConfigureAwait(false);
                         covered = !hit!.Ok;
                         if (!hit.Ok)
@@ -2534,15 +2758,7 @@ internal static class Actions
                         }
 
                         return (
-                            await devtools
-                                .CallOnAsync<E2E.Engine.InPage.Readiness>(
-                                    window.Page,
-                                    backendNodeId,
-                                    NodeOps.HitTest,
-                                    next.From.X,
-                                    next.From.Y
-                                )
-                                .ConfigureAwait(false)
+                            await Actionability.HitTestAsync(step, next.From.X, next.From.Y).ConfigureAwait(false)
                         )!.Ok
                             ? next
                             : null;
@@ -2625,25 +2841,17 @@ internal static class Actions
                             return false;
                         }
 
-                        var dropped = await devtools
-                            .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, target, NodeOps.HitTest, to.X, to.Y)
+                        var dropped = await Actionability
+                            .HitTestAsync(step with { BackendNodeId = target }, to.X, to.Y)
                             .ConfigureAwait(false);
-                        if (!dropped!.Ok)
+                        if (!dropped.Ok)
                         {
                             reason = $"the target is covered: {dropped.Reason ?? ""}";
                             return false;
                         }
 
-                        var still = await devtools
-                            .CallOnAsync<E2E.Engine.InPage.Readiness>(
-                                window.Page,
-                                backendNodeId,
-                                NodeOps.HitTest,
-                                from.X,
-                                from.Y
-                            )
-                            .ConfigureAwait(false);
-                        if (!still!.Ok)
+                        var still = await Actionability.HitTestAsync(step, from.X, from.Y).ConfigureAwait(false);
+                        if (!still.Ok)
                         {
                             reason =
                                 $"the source is covered or moved while its target was waited on: {still.Reason ?? ""}";
@@ -3092,20 +3300,32 @@ internal static class Actions
         }
     }
 
+    /// <summary>The client size, along the swipe's axis, of the container a wheel at <paramref name="at"/> scrolls.</summary>
+    private static async Task<double> WheelExtentAsync(AppWindow window, ScrollDirection direction, Point at) =>
+        (
+            await window
+                .Page.EvaluateAsync<ScrollTargetResult>(
+                    NodeOps.ScrollTarget,
+                    DirectionName(direction),
+                    new { x = at.X, y = at.Y },
+                    null
+                )
+                .ConfigureAwait(false)
+        )!.Extent;
+
     /// <summary>
-    /// A wheel scroll with the pointer at a point for <paramref name="distance"/> of <paramref name="box"/>, then a frame for the app to render
+    /// A wheel scroll with the pointer at a point for <paramref name="distance"/> of what scrolls under <paramref name="at"/>, then a frame for the app to render
     /// it. Ignores the action's duration because wheel events have no drag.
     /// </summary>
     private static async Task SwipeAsync(
         Budget budget,
         AppWindow window,
         Point at,
-        Size box,
+        double extent,
         ScrollDirection direction,
         double distance
     )
     {
-        var extent = direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
         var zoom = await ZoomOfAsync(window).ConfigureAwait(false);
         var distanceInPixels = Math.Max(1, Math.Floor((extent * distance * zoom) + 0.5));
         var (deltaX, deltaY) = direction switch

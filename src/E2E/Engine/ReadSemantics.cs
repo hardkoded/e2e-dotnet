@@ -1847,11 +1847,11 @@ internal static class ReadSemantics
             return isA(root, ShadowRoot) ? root.host : null;
           };
           // The nearest aria-disabled on the element or above it; "false" cuts the chain.
-          const ariaDisabledInChain = memoizedUp((el) => parentOrHostOf(el), (el) => {
+          const ariaDisabledInChain = memoizedUp((el) => flatParentOf(el), (el) => {
             const value = (getAttr(el, "aria-disabled") || "").toLowerCase();
             if (value === "true") return true;
             if (value === "false") return false;
-            const parent = parentOrHostOf(el);
+            const parent = flatParentOf(el);
             return parent !== null && ariaDisabledInChain(parent);
           });
           // The roles that take aria-readonly, as Playwright's getReadonly lists them.

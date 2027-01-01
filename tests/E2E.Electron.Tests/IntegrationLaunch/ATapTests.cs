@@ -65,4 +65,37 @@ public sealed class ATapTests
         await Expect.That(app.Screen.GetByRole("checkbox", "After")).ToBeCheckedAsync();
         await Expect.That(app.Screen.GetByRole("link")).ToHaveCountAsync(0);
     }
+
+    [Fact]
+    public async Task Taps_a_button_that_a_fixed_drawer_covers_at_the_centred_scroll_position_and_a_button_that_shows_slotted_text()
+    {
+        await using var app = await PublicApp.OneWindowAsync(
+            """
+            <body style="margin: 0">
+              <ui-button>Save changes</ui-button>
+              <div style="height: 900px"></div>
+              <button onclick="document.querySelector('output').textContent = 'Deleted'">Delete row</button>
+              <div style="height: 900px"></div>
+              <div style="position: fixed; bottom: 0; left: 0; right: 0; height: 340px; background: #ccc">Drawer</div>
+              <output></output>
+              <script>
+                customElements.define('ui-button', class extends HTMLElement {
+                  constructor() {
+                    super();
+                    this.attachShadow({ mode: 'open' }).innerHTML = '<button style="padding: 8px 24px"><slot></slot></button>';
+                    this.shadowRoot.querySelector('button').onclick = () => (document.querySelector('output').textContent = 'Saved');
+                  }
+                });
+              </script>
+            </body>
+            """
+        );
+        var screen = app.Screen;
+
+        await screen.GetByRole("button", "Delete row").TapAsync();
+        await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Deleted");
+
+        await screen.GetByRole("button", "Save changes").TapAsync();
+        await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Saved");
+    }
 }

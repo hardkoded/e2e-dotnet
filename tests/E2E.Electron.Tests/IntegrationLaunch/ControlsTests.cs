@@ -31,15 +31,17 @@ public sealed class ControlsTests
         app.Screen.Members<ElectronScreenMembers>().Locator(selector);
 
     [Fact]
-    public async Task Refuses_to_tap_a_button_when_a_disabled_fieldset_or_an_aria_disabled_part_of_its_component_disables_it()
+    public async Task Refuses_to_tap_a_button_when_a_disabled_fieldset_its_own_disabled_state_or_an_aria_disabled_part_of_its_component_disables_it()
     {
         await using var app = await PublicApp.OneWindowAsync(
             """
             <title>Page</title>
                   <fieldset disabled><button onclick="document.querySelector('output').value++">In fieldset</button></fieldset>
                   <span id="host"><button onclick="document.querySelector('output').value++">Slotted</button></span>
+                  <x-button role="button" tabindex="0" disabled onclick="document.querySelector('output').value++">Custom</x-button>
                   <output>0</output>
                   <script>
+                    customElements.define('x-button', class extends HTMLElement { static formAssociated = true; });
                     document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<div aria-disabled="true"><slot></slot></div>';
                   </script>
             """
@@ -52,6 +54,10 @@ public sealed class ControlsTests
         );
         await RejectsAsync(
             () => screen.GetByRole("button", "Slotted").TapAsync(s_refusalWait),
+            "the element cannot take the action: it is disabled"
+        );
+        await RejectsAsync(
+            () => screen.GetByRole("button", "Custom").TapAsync(s_refusalWait),
             "the element cannot take the action: it is disabled"
         );
         await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("0");
@@ -315,5 +321,38 @@ public sealed class ControlsTests
         );
         await Expect.That(Css(app, "#handing")).ToHaveTextAsync("Old");
         await Expect.That(screen.GetByRole("textbox", "Other")).ToHaveValueAsync("");
+    }
+
+    [Fact]
+    public async Task Appends_pressSequentially_text_to_a_prefilled_field_it_focuses_presses_a_key_at_the_start_of_one_in_a_form_with_a_control_named_focus_and_in_a_part_of_a_focused_editor()
+    {
+        await using var app = await PublicApp.OneWindowAsync(
+            """
+            <title>Page</title>
+                  <input aria-label="City" value="War">
+                  <textarea aria-label="Note">Hello</textarea>
+                  <div contenteditable role="textbox" aria-label="Rich">Hello <b>big</b></div>
+                  <input aria-label="Code" value="23">
+                  <form tabindex="0" aria-label="Preferences" onkeydown="this.dataset.key = event.key"><input name="focus" aria-label="Focus"></form>
+                  <div contenteditable><p>Alpha</p><p data-testid="part">Beta</p></div>
+            """
+        );
+        var screen = app.Screen;
+
+        await screen.GetByRole("textbox", "City").PressSequentiallyAsync("saw");
+        await screen.GetByRole("textbox", "Note").PressSequentiallyAsync("saw");
+        await screen.GetByRole("textbox", "Rich").PressSequentiallyAsync("saw");
+        await screen.GetByRole("textbox", "Code").PressAsync("1");
+        await screen.GetByRole("form", "Preferences").PressAsync("Escape");
+        await screen.GetByTestId("part").ClickAsync();
+        await screen.GetByTestId("part").PressAsync("End");
+        await screen.GetByTestId("part").PressAsync("Y");
+
+        await Expect.That(screen.GetByRole("textbox", "City")).ToHaveValueAsync("Warsaw");
+        await Expect.That(screen.GetByRole("textbox", "Note")).ToHaveValueAsync("Hellosaw");
+        await Expect.That(screen.GetByRole("textbox", "Rich")).ToHaveTextAsync("Hello bigsaw");
+        await Expect.That(screen.GetByRole("textbox", "Code")).ToHaveValueAsync("123");
+        await Expect.That(screen.GetByRole("form", "Preferences")).ToHaveAttributeAsync("data-key", "Escape");
+        await Expect.That(screen.GetByTestId("part")).ToHaveTextAsync("BetaY");
     }
 }

@@ -31,6 +31,9 @@ internal static class Actionability
     /// <summary>Why Chromium's accessibility tree leaves out a node a modal dialog or an <c>inert</c> element blocks.</summary>
     private static readonly HashSet<string> InertReasons = ["activeModalDialog", "inertElement"];
 
+    /// <summary>The scroll alignments of a covered node's probes, in turn: the first leaves Chromium's own. Upstream's <c>COVERED_ALIGNS</c>.</summary>
+    private static readonly string?[] CoveredAligns = [null, .. NodeOps.RetryAligns];
+
     /// <summary>
     /// Whether the node, or the label that draws a checkbox with no box, is the same in two frames in a row. The read waits for two of the
     /// window's frames, which a hidden window on Linux draws about once a second, so it can outlast the wait: one the wait's deadline cuts
@@ -44,17 +47,10 @@ internal static class Actionability
         var cut = new Exception("the stability read outlasted the wait");
         try
         {
-            async Task<E2E.Engine.InPage.Readiness> ReadAsync()
-            {
-                return await target
-                    .DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
-                        target.Window.Page,
-                        target.BackendNodeId,
-                        NodeOps.CheckStable
-                    )
-                    .ConfigureAwait(false)
-                    ?? new E2E.Engine.InPage.Readiness { Ok = false, Reason = last ?? "" };
-            }
+            async Task<E2E.Engine.InPage.Readiness> ReadAsync() =>
+                await HoldsStillAsync(target).ConfigureAwait(false)
+                    ? new E2E.Engine.InPage.Readiness { Ok = true }
+                    : new E2E.Engine.InPage.Readiness { Ok = false, Reason = "it is not stable (it is still moving)" };
 
             var left = target.Deadline.Remaining(target.Clock.GetUtcNow());
             return await Time.WithTimeout(
@@ -72,6 +68,51 @@ internal static class Actionability
                 Reason = last ?? "it is not stable (its window drew no two frames in time to show it holding still)",
             };
         }
+    }
+
+    /// <summary>Whether the box a pointer reaches the node through is the same before and after a frame. Upstream's <c>holdsStill</c>.</summary>
+    private static async Task<bool> HoldsStillAsync(WaitTarget target)
+    {
+        var (devtools, window, backendNodeId) = (target.DevTools, target.Window, target.BackendNodeId);
+        var first = (
+            await devtools
+                .CallOnAsync<StableBoxResult>(window.Page, backendNodeId, NodeOps.StableBox)
+                .ConfigureAwait(false)
+        )!;
+        if (first.Moving)
+        {
+            return false;
+        }
+
+        await window.Page.EvaluateAsync<JsonElement>(NodeOps.NextFrame).ConfigureAwait(false);
+        var second = (
+            await devtools
+                .CallOnAsync<StableBoxResult>(window.Page, backendNodeId, NodeOps.StableBox)
+                .ConfigureAwait(false)
+        )!;
+        return !second.Moving && first.Box == second.Box;
+    }
+
+    /// <summary>
+    /// Whether a click at the point reaches the node: as the document sees it, or as the node's own shadow tree does. Upstream's
+    /// <c>hitTest</c>.
+    /// </summary>
+    public static async Task<E2E.Engine.InPage.Readiness> HitTestAsync(WaitTarget target, double x, double y)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var (devtools, window, backendNodeId) = (target.DevTools, target.Window, target.BackendNodeId);
+        var hit = (
+            await devtools
+                .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, backendNodeId, NodeOps.HitTest, x, y)
+                .ConfigureAwait(false)
+        )!;
+        return
+            hit.Ok
+            || await devtools
+                .CallOnAsync<bool>(window.Page, backendNodeId, NodeOps.OwnTreeHit, x, y)
+                .ConfigureAwait(false)
+            ? new E2E.Engine.InPage.Readiness { Ok = true }
+            : hit;
     }
 
     /// <summary>Waits until a page-side check passes, for actions that need no point. Gives up with the check's last reason at the deadline. Upstream's <c>waitReady</c>.</summary>
@@ -134,61 +175,38 @@ internal static class Actionability
     {
         ArgumentNullException.ThrowIfNull(target);
         var (devtools, window, backendNodeId) = (target.DevTools, target.Window, target.BackendNodeId);
-        var session = window.Page.Session;
         string? reason = null;
         Point? point = null;
         var covered = false;
+        var retries = 0;
+
+        async Task<ActionableProbe> ProbeActionableAsync(bool scrolls, string? align)
+        {
+            object?[] args = align is null ? [enabled, scrolls] : [enabled, scrolls, align];
+            return (
+                await devtools
+                    .CallOnAsync<ActionableProbe>(window.Page, backendNodeId, NodeOps.ProbeActionable, args)
+                    .ConfigureAwait(false)
+            )!;
+        }
 
         async Task<(Point? Point, string? Reason)> Probe()
         {
-            var state = await devtools
-                .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
-                .ConfigureAwait(false);
-            if (!state!.Ok)
+            // After a read where something covered the element, it is aligned elsewhere in the window in turn, clear of sticky chrome.
+            if (covered && scroll)
             {
-                return (null, state.Reason ?? "");
+                retries++;
             }
 
-            // After a read where something covered the element, it is scrolled to the window's centre, clear of sticky chrome at an edge.
-            if (scroll && covered)
-            {
-                await devtools
-                    .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoView)
-                    .ConfigureAwait(false);
-            }
-            else if (scroll)
-            {
-                try
-                {
-                    await session.SendAsync("DOM.scrollIntoViewIfNeeded", new { backendNodeId }).ConfigureAwait(false);
-                }
-                catch (Exception)
-                {
-                    await devtools
-                        .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoView)
-                        .ConfigureAwait(false);
-                }
-            }
-
-            // A checkbox or radio a label draws has no box of its own: the click goes to the label, as on the web. The label is
-            // scrolled into view before the waits below, so they read it where the touch finds it.
-            var own = await ContentBoxAsync(target).ConfigureAwait(false);
-            var fallback = scroll && own is null ? await FallbackBoxAsync(target, true).ConfigureAwait(false) : null;
-            if (stable)
+            var align = covered && scroll ? CoveredAligns[retries % CoveredAligns.Length] : null;
+            covered = false;
+            var probed = await ProbeActionableAsync(scroll, align).ConfigureAwait(false);
+            if (stable && (probed.Ok || probed.Covered))
             {
                 var still = await CheckStableAsync(target, reason).ConfigureAwait(false);
                 if (!still.Ok)
                 {
                     return (null, still.Reason ?? "");
-                }
-
-                // A control can turn disabled while it scrolls in or settles: it is touched only if it is still enabled at rest.
-                var rested = await devtools
-                    .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
-                    .ConfigureAwait(false);
-                if (!rested!.Ok)
-                {
-                    return (null, rested.Reason ?? "");
                 }
 
                 if (control is { } controlId)
@@ -202,55 +220,34 @@ internal static class Actionability
                     }
                 }
 
-                own = await ContentBoxAsync(target).ConfigureAwait(false);
-                fallback = null;
+                probed = await ProbeActionableAsync(false, null).ConfigureAwait(false);
             }
 
-            var box = own ?? fallback ?? await FallbackBoxAsync(target, false).ConfigureAwait(false);
-            if (box is null)
+            if (probed.Ok)
             {
-                return (null, "it has no box on screen (hidden, or empty)");
+                return (Hundredths(new Point(probed.Point!.X, probed.Point.Y)), null);
             }
 
-            // A node wider or taller than the window is clicked in the middle of the part the window shows. One that is not
-            // scrolled to, in the middle of the part its scrolling ancestors show too.
-            var metrics = await session.SendAsync("Page.getLayoutMetrics").ConfigureAwait(false);
-            var viewport = metrics.GetProperty("cssVisualViewport");
-            Box? area;
-            if (scroll || own is null)
+            if (probed.Covered)
             {
-                area = new Box(
-                    0,
-                    0,
-                    viewport.GetProperty("clientWidth").GetDouble(),
-                    viewport.GetProperty("clientHeight").GetDouble()
-                );
-            }
-            else
-            {
-                area = await devtools.VisibleBoxAsync(window.Page, backendNodeId).ConfigureAwait(false);
-            }
-
-            var shown = area is null ? null : Clip(box.Value, area.Value);
-            if (shown is null)
-            {
-                return (null, "it is outside the window");
+                var box = (
+                    await devtools
+                        .CallOnAsync<StableBoxResult>(window.Page, backendNodeId, NodeOps.StableBox, false)
+                        .ConfigureAwait(false)
+                )!.Box;
+                var own = box is null
+                    ? null
+                    : await devtools
+                        .CallOnAsync<LabelPointResult>(window.Page, backendNodeId, NodeOps.OwnTreePoint, box)
+                        .ConfigureAwait(false);
+                if (own is not null)
+                {
+                    return (Hundredths(new Point(own.X, own.Y)), null);
+                }
             }
 
-            var centre = Whole(
-                new Point(shown.Value.X + (shown.Value.Width / 2), shown.Value.Y + (shown.Value.Height / 2))
-            );
-            var hit = await devtools
-                .CallOnAsync<E2E.Engine.InPage.Readiness>(
-                    window.Page,
-                    backendNodeId,
-                    NodeOps.HitTest,
-                    centre.X,
-                    centre.Y
-                )
-                .ConfigureAwait(false);
-            covered = !hit!.Ok;
-            return hit.Ok ? (centre, null) : (null, hit.Reason ?? "");
+            covered = probed.Covered || probed.Outside;
+            return (null, probed.Reason ?? "");
         }
 
         await Time.PollConditionAsync(
@@ -345,23 +342,6 @@ internal static class Actionability
                 .Any(reason => InertReasons.Contains(reason.GetProperty("name").GetString() ?? ""));
     }
 
-    /// <summary>The box a node with no content box is reached through, as the page reads it. Upstream's <c>fallbackBox</c>.</summary>
-    private static async Task<Box?> FallbackBoxAsync(WaitTarget target, bool scroll)
-    {
-        var (devtools, window, backendNodeId) = (target.DevTools, target.Window, target.BackendNodeId);
-        if (scroll)
-        {
-            await devtools
-                .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoViewIfNeeded, true)
-                .ConfigureAwait(false);
-        }
-
-        var found = await devtools
-            .CallOnAsync<StableBoxResult>(window.Page, backendNodeId, NodeOps.StableBox, false)
-            .ConfigureAwait(false);
-        return found?.Box is { } box ? new Box(box.X, box.Y, box.Width, box.Height) : null;
-    }
-
     private static Box BoxOf(IReadOnlyList<double> quad)
     {
         double At(int index) => index < quad.Count ? quad[index] : 0;
@@ -372,13 +352,6 @@ internal static class Actionability
         return new Box(x, y, xs.Max() - x, ys.Max() - y);
     }
 
-    /// <summary>The part of a box inside <paramref name="area"/>, or null when none of it is. Upstream's <c>clip</c>.</summary>
-    private static Box? Clip(Box box, Box area)
-    {
-        var left = Math.Max(area.X, box.X);
-        var top = Math.Max(area.Y, box.Y);
-        var right = Math.Min(area.X + area.Width, box.X + box.Width);
-        var bottom = Math.Min(area.Y + area.Height, box.Y + box.Height);
-        return right > left && bottom > top ? new Box(left, top, right - left, bottom - top) : null;
-    }
+    private static Point Hundredths(Point point) =>
+        new(Math.Truncate(point.X * 100) / 100, Math.Truncate(point.Y * 100) / 100);
 }

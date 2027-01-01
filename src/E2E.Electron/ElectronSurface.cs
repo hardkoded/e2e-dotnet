@@ -713,6 +713,7 @@ internal sealed partial class ElectronSurface
                     }
                 }
 
+                _windows.RememberLocator([.. located.Nodes.Select(node => node.Ref)], expression);
                 return located.Nodes;
             })
             .ConfigureAwait(false);
@@ -751,9 +752,23 @@ internal sealed partial class ElectronSurface
             {
                 // Bound again once its turn has come: the gesture before it may have loaded another document.
                 _windows.Bind(nodeRef, operation.Screen);
+                var located = _windows.LocatorOf(nodeRef) is { } expression
+                    ? new ActionLocated(nodeRef, expression, async part =>
+                        [
+                            .. (
+                                await Locate
+                                    .LocateInAsync(_devtools, window, part, ReadContext(), false)
+                                    .ConfigureAwait(false)
+                            ).Nodes.Select(each => each.Ref),
+                        ]
+                    )
+                    : null;
                 await Actions
                     .PerformOnNodeAsync(
-                        BuildActionContext(operation),
+                        BuildActionContext(operation) with
+                        {
+                            Located = located,
+                        },
                         window,
                         await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
                         action,
