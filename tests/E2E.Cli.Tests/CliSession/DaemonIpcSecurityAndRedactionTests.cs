@@ -242,6 +242,39 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
     }
 
     [Fact]
+    public async Task Refuses_a_session_directory_too_long_for_a_Unix_socket_before_starting_a_daemon()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Upstream skips it there (it.skipIf(win32)): the daemon listens on a named pipe.
+            return;
+        }
+
+        var cwd = MakeTemp("e2e-long-dir-");
+        var env = new Dictionary<string, string?> { ["E2E_SESSION_DIR"] = Path.Combine(cwd, new string('d', 120)) };
+        var script = Path.Combine(cwd, "daemon.sh");
+        File.WriteAllText(script, "#!/bin/sh\nexit 1\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var signal = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            DaemonClient.OpenOnDaemonAsync(
+                new OpenOnDaemonOptions
+                {
+                    Cwd = cwd,
+                    Scope = cwd,
+                    Version = "test",
+                    CliEntry = script,
+                    Env = env,
+                    Signal = signal.Token,
+                },
+                new E2E.Cli.Session.OpenSessionOptions()
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Contains("E2E_SESSION_DIR", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Rejects_an_invalid_bearer_token_with_POLICY_DENIED()
     {
         await WithDaemonAsync(async meta =>

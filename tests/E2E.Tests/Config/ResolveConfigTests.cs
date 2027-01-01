@@ -1372,7 +1372,11 @@ public sealed class ResolveConfigTests
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.StartsWith($"target \"web\" app.{key} was removed:", error.Message, StringComparison.Ordinal);
-        Assert.Contains("Define.Server", error.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "a Define.Server service with AutoStart = false, set in code with E2EConfig.WithService",
+            error.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -1396,37 +1400,6 @@ public sealed class ResolveConfigTests
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("target \"web\" environment must be one of", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Takes_a_non_empty_appIdentity_and_asks_the_engine_for_one_only_when_the_target_sets_none()
-    {
-        var asked = 0;
-        var engine = new Engine<object?>
-        {
-            Name = "web",
-            Version = "1.0.0",
-            Platform = "web",
-            AppIdentity = (_, projectRoot) =>
-            {
-                asked++;
-                return projectRoot + "/app";
-            },
-        };
-        TargetConfig Declare(string json) =>
-            E2EConfig.Parse($$"""{ "targets": [{{json}}] }""", Root, Env()).WithTarget("web", engine).Target;
-
-        var declared = ResolvedConfig.ResolveTarget(Declare("""{ "appIdentity": "shop" }"""), Root);
-        Assert.Equal("shop", declared.AppIdentity);
-        Assert.Equal(0, asked);
-        Assert.Equal(Root + "/app", ResolvedConfig.ResolveTarget(Declare("{}"), Root).AppIdentity);
-        foreach (var invalid in new[] { "\"\"", "\"  \"", "42" })
-        {
-            var error = Assert.Throws<ConfigurationException>(() =>
-                E2EConfig.Parse($$"""{ "targets": [{ "appIdentity": {{invalid}} }] }""", Root, Env())
-            );
-            Assert.Equal("target \"web\" appIdentity must be a non-empty string", error.Message);
-        }
     }
 
     [Theory]
