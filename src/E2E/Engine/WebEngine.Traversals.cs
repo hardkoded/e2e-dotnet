@@ -72,13 +72,15 @@ public sealed partial class WebEngineAdapter
             catch
             {
                 // A session that opens after the move gave up is nobody's to detach but this one's.
-                _ = opening.ContinueWith(
-                    static task =>
-                        task.IsCompletedSuccessfully ? task.Result.DetachAsync() : Task.FromResult(task.Exception),
-                    CancellationToken.None,
-                    TaskContinuationOptions.None,
-                    TaskScheduler.Default
-                );
+                _ = opening
+                    .ContinueWith(
+                        static task => task.IsCompletedSuccessfully ? task.Result.DetachAsync() : task,
+                        CancellationToken.None,
+                        TaskContinuationOptions.None,
+                        TaskScheduler.Default
+                    )
+                    .Unwrap()
+                    .ContinueWith(static task => task.Exception, TaskScheduler.Default);
                 throw;
             }
 
