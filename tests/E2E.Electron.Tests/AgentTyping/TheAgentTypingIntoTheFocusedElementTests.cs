@@ -60,7 +60,7 @@ public sealed class TheAgentTypingIntoTheFocusedElementTests
     }
 
     [Fact]
-    public async Task Types_into_a_text_field_an_editing_host_or_a_listbox_and_refuses_a_checkbox_a_read_only_field_or_a_button()
+    public async Task Types_into_a_text_field_an_editing_host_a_listbox_a_checkbox_or_a_button_and_refuses_a_read_only_field()
     {
         var typing = new TypingAgent();
         await using var app = await AgentTypingApp.OpenAsync(
@@ -79,19 +79,19 @@ public sealed class TheAgentTypingIntoTheFocusedElementTests
         );
 
         Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("text"), "a"));
-        Assert.Contains(Refused, await app.TypeIntoAsync(typing, Focus("box"), "x"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("box"), "b"));
         Assert.Contains(Refused, await app.TypeIntoAsync(typing, Focus("read-only"), "x"));
-        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("editor"), "b"));
-        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("list"), "c"));
-        Assert.Contains(Refused, await app.TypeIntoAsync(typing, Focus("button"), "x"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("editor"), "c"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("list"), "d"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("button"), "e"));
 
         await Expect.That(app.Screen.GetByRole("textbox", "Text")).ToHaveValueAsync("a");
-        await Expect.That(app.Screen.Members<ElectronScreenMembers>().Locator("#editor")).ToHaveTextAsync("b");
-        await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("abc");
+        await Expect.That(app.Screen.Members<ElectronScreenMembers>().Locator("#editor")).ToHaveTextAsync("c");
+        await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("abcde");
     }
 
     [Fact]
-    public async Task Types_into_a_canvas_or_a_widget_that_handles_its_own_key_input_and_refuses_a_link_a_select_or_the_page()
+    public async Task Types_into_a_canvas_a_widget_that_handles_its_own_key_input_a_link_or_a_select_and_refuses_the_page()
     {
         var typing = new TypingAgent();
         await using var app = await AgentTypingApp.OpenAsync(
@@ -110,14 +110,14 @@ public sealed class TheAgentTypingIntoTheFocusedElementTests
 
         Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("canvas"), "a"));
         Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("widget"), "b"));
-        Assert.Contains(Refused, await app.TypeIntoAsync(typing, Focus("link"), "x"));
-        Assert.Contains(Refused, await app.TypeIntoAsync(typing, Focus("svg-link"), "x"));
-        Assert.Contains(Refused, await app.TypeIntoAsync(typing, Focus("pick"), "x"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("link"), "c"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("svg-link"), "d"));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("pick"), "e"));
         Assert.Contains(
             Refused,
             await app.TypeIntoAsync(typing, "() => document.querySelector(':focus')?.blur()", "x")
         );
 
-        await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("ab");
+        await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("abcde");
     }
 }

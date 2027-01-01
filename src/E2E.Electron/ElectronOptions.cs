@@ -166,16 +166,22 @@ public static partial class ElectronOptionsResolver
     /// <summary>Checks that <c>cwd</c> names a directory a process can start in, from the project root. Upstream's <c>checkCwd</c>.</summary>
     public static void CheckCwd(string label, string projectRoot, string? cwd, bool testInput)
     {
+        if (CwdProblem(label, projectRoot, cwd) is { } problem)
+        {
+            throw Refusal(testInput, problem);
+        }
+    }
+
+    /// <summary>Why <c>cwd</c> names no directory a process can start in, or null when it does. Upstream's <c>cwdProblem</c>.</summary>
+    public static string? CwdProblem(string label, string projectRoot, string? cwd)
+    {
         if (cwd is null)
         {
-            return;
+            return null;
         }
 
         var resolved = Path.GetFullPath(cwd, projectRoot);
-        if (!Directory.Exists(resolved))
-        {
-            throw Refusal(testInput, $"{label} names {resolved}, which is not a directory");
-        }
+        return Directory.Exists(resolved) ? null : $"{label} names {resolved}, which is not a directory";
     }
 
     /// <summary>What <c>app.open()</c> takes. Upstream's <c>LAUNCH_KEYS</c>.</summary>

@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using E2E.Electron.Tests.IntegrationLaunch;
 using E2E.Electron.Tests.Support;
 
 namespace E2E.Electron.Tests.AppLifecycle;
@@ -71,5 +73,68 @@ public sealed class ClosingTheAppTests
         await app.App.OpenAsync();
 
         Assert.NotEqual(pid, await app.EvaluateAsync<int>("() => process.pid"));
+    }
+
+    [Fact]
+    public async Task Keeps_using_the_app_when_a_webview_guest_closes_itself_and_the_host_keeps_the_guest()
+    {
+        const string page =
+            "<title>Host</title><webview src=\"data:text/html,<title>Guest</title><button onclick='window.close()'>Close</button>\"></webview>";
+        await using var app = await PublicApp.LaunchAsync(
+            $$"""app.whenReady().then(() => new BrowserWindow({ show: false, webPreferences: { webviewTag: true } }).loadURL({{PublicApp.Literal(PublicApp.DataUrl(page))}}));"""
+        );
+        await app.App.OpenAsync();
+        var pid = await app.EvaluateAsync<int>("() => process.pid");
+        var guest = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Guest" });
+
+        await guest.GetByRole("button", "Close").TapAsync();
+        await DomReads.PollUntilAsync(
+            async () => await guest.Members<ElectronScreenMembers>().EvaluateAsync("() => window.closed", null),
+            closed => closed is JsonElement { ValueKind: JsonValueKind.True }
+        );
+        await app.App.OpenAsync();
+
+        Assert.Equal(pid, await app.EvaluateAsync<int>("() => process.pid"));
+        Assert.Equal("Host", await app.Screen.TitleAsync());
+    }
+
+    [Theory]
+    // its main process is busy before it quits
+    [InlineData(
+        "app.on('window-all-closed', () => { const end = Date.now() + 300; while (Date.now() < end); app.quit(); });",
+        "window.close()"
+    )]
+    // the page is busy before its close reaches the main process
+    [InlineData(
+        "app.on('window-all-closed', () => app.quit());",
+        "setTimeout(() => { const end = Date.now() + 300; while (Date.now() < end); }); window.close()"
+    )]
+    public async Task Opens_the_app_again_when_a_tap_closes_its_last_window_and_the_app_quits_while(
+        string quit,
+        string onclick
+    )
+    {
+        var page = $"<title>Loaded</title><button onclick=\"{onclick}\">Quit</button>";
+        await using var app = await PublicApp.LaunchAsync(
+            $"{quit} app.whenReady().then(() => new BrowserWindow({{ show: false }}).loadURL({PublicApp.Literal(PublicApp.DataUrl(page))}));"
+        );
+        await app.App.OpenAsync();
+        var pid = await app.EvaluateAsync<int>("() => process.pid");
+
+        var tapped = "tapped";
+        try
+        {
+            await app.Screen.GetByRole("button", "Quit").TapAsync();
+        }
+        catch (E2EException error)
+        {
+            tapped = error.Code;
+        }
+
+        await app.App.OpenAsync();
+
+        Assert.Contains(tapped, new[] { "tapped", "ACTION_FAILED" });
+        Assert.NotEqual(pid, await app.EvaluateAsync<int>("() => process.pid"));
+        Assert.Equal("Loaded", await app.Screen.TitleAsync());
     }
 }

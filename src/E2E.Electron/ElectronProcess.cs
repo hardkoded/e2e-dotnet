@@ -149,12 +149,12 @@ public sealed partial class ElectronProcess
         ];
     }
 
-    /// <summary>The last lines the app wrote to stderr, each once, in order. Upstream's <c>stderrTail</c>.</summary>
+    /// <summary>The last lines the app wrote to stderr, in order, without back-to-back repeats. Upstream's <c>stderrTail</c>.</summary>
     public List<string> StderrTail(int count)
     {
         lock (_gate)
         {
-            var distinct = _stderr.Distinct(StringComparer.Ordinal).ToList();
+            var distinct = _stderr.Where((line, index) => index == 0 || line != _stderr[index - 1]).ToList();
             var tail = distinct.Skip(Math.Max(0, distinct.Count - count)).ToList();
             // Only the length: the run's redaction matches whole secrets, not a line cut short.
             if (_unfinishedShows)

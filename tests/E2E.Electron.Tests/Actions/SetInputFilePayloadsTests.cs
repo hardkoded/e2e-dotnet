@@ -22,9 +22,9 @@ public sealed class SetInputFilePayloadsTests
         List<List<JsonNode?>> calls = [];
         var answers = new Dictionary<string, string>
         {
-            ["isFileInput"] = "true",
+            ["fileInputState"] = """{"kind":"ready"}""",
             ["checkFileInput"] = """{"ok":true}""",
-            ["takesFiles"] = """{"ok":true}""",
+            ["fileInputKind"] = """{"directory":false,"multiple":false}""",
         };
         var transport = new ScriptedTransport(
             (method, parameters) =>

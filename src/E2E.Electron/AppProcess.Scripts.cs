@@ -95,6 +95,59 @@ internal sealed partial class AppProcess
         }
         """;
 
+    /// <summary>Runs in the main process: reloads the web contents of a target. Upstream's function in <c>reloadGuest</c>.</summary>
+    private const string ReloadContents = """
+        ({ webContents }, targetId) => webContents.fromDevToolsTargetId(targetId)?.reload()
+        """;
+
+    /// <summary>Runs in the main process: the web contents id of a target. Upstream's function in <c>webviewFocus</c>.</summary>
+    private const string ContentsIdOf = """
+        ({ webContents }, targetId) => webContents.fromDevToolsTargetId(targetId)?.id
+        """;
+
+    /// <summary>
+    /// Runs in the page that holds a guest: focuses the one <c>&lt;webview&gt;</c> element that shows it, found by its web contents id, or by
+    /// its address in an app with no inspector; answers whether it holds focus. Upstream's <c>FOCUS_WEBVIEW</c>.
+    /// </summary>
+    private const string FocusWebview = """
+        ({ contentsId, url }) => {
+          const closed = globalThis[Symbol.for('e2e.closedShadowRoots')];
+          const shadowOf = (element) => element.shadowRoot ?? closed?.get(element) ?? null;
+          const webviews = [];
+          const visit = (root) => {
+            for (const element of root.querySelectorAll('*')) {
+              if (element.localName === 'webview' && element instanceof HTMLElement) webviews.push(element);
+              const shadow = shadowOf(element);
+              if (shadow !== null) visit(shadow);
+            }
+          };
+          visit(document);
+          const shows = (webview) => {
+            try {
+              return contentsId === null ? webview.getURL() === url : webview.getWebContentsId() === contentsId;
+            } catch {
+              return false;
+            }
+          };
+          const matches = webviews.filter(shows);
+          const webview = matches.length === 1 ? matches[0] : undefined;
+          if (webview === undefined) return false;
+          const focused = () => {
+            let active = document.activeElement;
+            while (active !== null && active.localName !== 'webview') {
+              const inner = shadowOf(active)?.activeElement ?? null;
+              if (inner === null) break;
+              active = inner;
+            }
+            return active;
+          };
+          const before = focused();
+          if (before !== webview && before instanceof HTMLElement) before.blur();
+          webview.focus();
+          return focused() === webview;
+        }
+        """;
+
     /// <summary>Keeps a <c>beforeunload</c> guard from holding the app's quit. Upstream's function in <c>quitGracefully</c>.</summary>
     private const string PreventUnloadGuards = """
         ({ webContents }) => {
@@ -155,9 +208,15 @@ internal sealed partial class AppProcess
           const folderOf = (file) => file.replace(/[\\/][^\\/]*$/, '').replaceAll('\\', '/').toLowerCase();
           const unique = (name) => {
             const dot = name.lastIndexOf('.');
-            const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
-            let candidate = name;
-            for (let count = 1; taken.has(candidate.toLowerCase()) || files?.existsSync(`${downloads}/${candidate}`) === true; count += 1) candidate = `${stem} (${count})${extension}`;
+            const [stem, extension] = dot > 0 && new TextEncoder().encode(name.slice(dot)).length < 240 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+            // A name longer than a file system takes is cut at whole characters, its extension kept.
+            const fit = (tail) => {
+              const characters = Array.from(stem);
+              while (characters.length > 1 && new TextEncoder().encode(characters.join('') + tail).length > 255) characters.pop();
+              return characters.join('') + tail;
+            };
+            let candidate = fit(extension);
+            for (let count = 1; taken.has(candidate.toLowerCase()) || files?.existsSync(`${downloads}/${candidate}`) === true; count += 1) candidate = fit(` (${count})${extension}`);
             taken.add(candidate.toLowerCase());
             return candidate;
           };
@@ -173,7 +232,8 @@ internal sealed partial class AppProcess
               // A path the app chose in the downloads folder is taken, so a later download is not given it.
               else if (folderOf(chosen) === folderOf(`${downloads}/-`)) taken.add((chosen.split(/[\\/]/).pop() ?? '').toLowerCase());
               // What `context.waitForDownload` reads: each download the app started, and how it ended.
-              const entry = { filename: item.getFilename(), path: item.getSavePath(), state: 'progressing' };
+              // One the app cancelled in its own listener before this one gets no `done`.
+              const entry = { filename: item.getFilename(), path: item.getSavePath(), state: item.getState() === 'cancelled' ? 'cancelled' : 'progressing' };
               const log = (globalThis.e2eDownloads ??= []);
               log.push(entry);
               item.once('done', (_done, state) => {

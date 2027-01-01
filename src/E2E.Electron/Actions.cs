@@ -389,7 +389,7 @@ internal static class Actions
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(budget);
         var keyboard = window.Page.Keyboard;
-        if (!await context.DevTools.FocusedTakesTextAsync(window.Page).ConfigureAwait(false))
+        if (!await context.DevTools.FocusedTakesTextAsync(window.Page, replace).ConfigureAwait(false))
         {
             throw ElectronErrors.NotActionable("nothing that takes text has keyboard focus; tap the field first");
         }
@@ -1141,14 +1141,22 @@ internal static class Actions
             : new WantedOption { Label = action.Text };
         // An app can fill its options in after a request: the wait lasts until the option is there and enabled.
         await Actionability.WaitReadyAsync(step, NodeOps.CheckSelect, option).ConfigureAwait(false);
+        var (devtools, window) = (step.DevTools, step.Window);
+        var control = await devtools.FollowLabelAsync(window.Page, step.BackendNodeId).ConfigureAwait(false);
+        await step
+            .Budget.SendAsync(() => devtools.CallOnAsync<JsonElement>(window.Page, control, NodeOps.Focus))
+            .ConfigureAwait(false);
+        var ready = await devtools
+            .CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, step.BackendNodeId, NodeOps.CheckSelect, option)
+            .ConfigureAwait(false);
+        if (!ready!.Ok)
+        {
+            throw ElectronErrors.NotActionable($"the element cannot take the action: {ready.Reason}");
+        }
+
         var outcome = await step
             .Budget.SendAsync(() =>
-                step.DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
-                    step.Window.Page,
-                    step.BackendNodeId,
-                    NodeOps.SelectOption,
-                    option
-                )
+                devtools.CallOnAsync<E2E.Engine.InPage.Readiness>(window.Page, control, NodeOps.SelectOption, option)
             )
             .ConfigureAwait(false);
         if (!outcome!.Ok)
@@ -1271,26 +1279,22 @@ internal static class Actions
         bool directory = false
     )
     {
-        if (
-            !await step
-                .DevTools.CallOnAsync<bool>(step.Window.Page, step.BackendNodeId, NodeOps.IsFileInput)
-                .ConfigureAwait(false)
-        )
+        Task<FileInputState?> StateAsync() =>
+            step.DevTools.CallOnAsync<FileInputState>(
+                step.Window.Page,
+                step.BackendNodeId,
+                NodeOps.FileInputState,
+                count
+            );
+        if ((await StateAsync().ConfigureAwait(false))!.Kind == "chooser")
         {
             await ChooseFilesAsync(step, count, attach, directory).ConfigureAwait(false);
             return;
         }
 
         await Actionability.WaitReadyAsync(step, NodeOps.CheckFileInput).ConfigureAwait(false);
-        var takes = await step
-            .DevTools.CallOnAsync<E2E.Engine.InPage.Readiness>(
-                step.Window.Page,
-                step.BackendNodeId,
-                NodeOps.TakesFiles,
-                count
-            )
-            .ConfigureAwait(false);
-        if (!takes!.Ok)
+        var takes = (await StateAsync().ConfigureAwait(false))!;
+        if (takes.Kind == "invalid")
         {
             throw new TestException("INVALID_ARGUMENT", $"setInputFiles: {takes.Reason}");
         }
@@ -1326,9 +1330,11 @@ internal static class Actions
             return;
         }
 
-        var folders = await step
-            .DevTools.CallOnAsync<bool>(step.Window.Page, backendNodeId, NodeOps.TakesDirectory)
-            .ConfigureAwait(false);
+        var folders = (
+            await step
+                .DevTools.CallOnAsync<FileInputKind>(step.Window.Page, backendNodeId, NodeOps.FileInputKind)
+                .ConfigureAwait(false)
+        )!.Directory;
         if (directory && !folders)
         {
             throw new TestException(
@@ -3100,7 +3106,8 @@ internal static class Actions
     )
     {
         var extent = direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
-        var distanceInPixels = Math.Max(1, Math.Floor((extent * distance) + 0.5));
+        var zoom = await ZoomOfAsync(window).ConfigureAwait(false);
+        var distanceInPixels = Math.Max(1, Math.Floor((extent * distance * zoom) + 0.5));
         var (deltaX, deltaY) = direction switch
         {
             ScrollDirection.Down => (0d, distanceInPixels),

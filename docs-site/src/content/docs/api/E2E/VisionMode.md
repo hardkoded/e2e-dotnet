@@ -29,7 +29,7 @@ answer yes, while the pixels show the overlay. For a judgment about what the scr
 distractor, so the mode that means it removes it. It also costs fewer input tokens than [On](#E2E_VisionMode_On).
 &lt;/p&gt;
 &lt;p&gt;
-In every mode that sends pixels and the tree, pixel evidence degrades away rather than failing the call when it
+In every mode that sends pixels and the tree, pixel evidence degrades away rather than failing the call when
 the engine captures none. [Only](#E2E_VisionMode_Only) has nothing to degrade to, so it fails with `POLICY_DENIED`
 instead of answering the wrong question from the tree.
 &lt;/p&gt;

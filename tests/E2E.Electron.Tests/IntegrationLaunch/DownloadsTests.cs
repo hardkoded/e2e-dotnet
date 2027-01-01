@@ -4,7 +4,7 @@
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('context.waitForDownload')</c> of <c>packages/electron/tests/integration/downloads.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
+/// <summary>Upstream's <c>describe('downloads')</c> of <c>packages/electron/tests/integration/downloads.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class DownloadsTests : IAsyncDisposable
@@ -49,7 +49,7 @@ public sealed class DownloadsTests : IAsyncDisposable
     }
 
     [FactSkipOnWindows]
-    public async Task Numbers_a_download_whose_name_the_app_took_itself_by_a_download_or_a_file_written_after_launch()
+    public async Task Numbers_a_download_to_avoid_a_filename_that_the_app_saved_itself_or_a_file_written_after_launch_and_shortens_a_name_too_long_for_the_file_system()
     {
         var launched = _apps.AppWith(
             """
@@ -81,11 +81,16 @@ public sealed class DownloadsTests : IAsyncDisposable
             );
         }
 
+        // A file the app wrote there itself before any download.
+        await launched.App.EvaluateAsync(
+            "({ app }) => process.getBuiltinModule('node:fs').writeFileSync(`${app.getPath('downloads')}/notes.txt`, 'the app\\'s own')",
+            null
+        );
         await DownloadAsync("report.txt", "report.txt");
         await DownloadAsync("report.txt", "report (1).txt");
-        // A file the app wrote there itself after launch.
-        File.WriteAllText(Path.Combine(downloads, "notes.txt"), "the app's own");
         await DownloadAsync("notes.txt", "notes (1).txt");
+        await DownloadAsync($"{new string('a', 300)}.txt", $"{new string('a', 251)}.txt");
+        await DownloadAsync($"{new string('a', 300)}.txt", $"{new string('a', 247)} (1).txt");
         Assert.Equal("/report.txt", File.ReadAllText(Path.Combine(downloads, "report.txt")));
         Assert.Equal("the app's own", File.ReadAllText(Path.Combine(downloads, "notes.txt")));
     }

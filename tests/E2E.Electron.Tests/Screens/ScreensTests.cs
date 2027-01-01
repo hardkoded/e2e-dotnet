@@ -208,4 +208,74 @@ public sealed class ScreensTests
         await FailsAsync(() => EvaluateAsync(second, "() => 1"), "has closed");
         Assert.True(await app.Screen.IsActiveAsync());
     }
+
+    /// <summary>Upstream's <c>WEBVIEWS</c>: a host with a field of its own and guests, two of them at one URL, one inside a closed shadow root.</summary>
+    private static string Webviews()
+    {
+        static string Guest(string title) =>
+            $"<webview src=\"{PublicApp.DataUrl($"<title>{title}</title><input aria-label=\"Field\">")}\"></webview>";
+        var boxed =
+            $"<div id=\"box\"></div><script>document.getElementById('box').attachShadow({{ mode: 'closed' }}).innerHTML = '{Guest("Boxed")}';</script>";
+        var host =
+            $"<title>Host</title><input aria-label=\"Host field\">{Guest("Left")}{Guest("Right")}{Guest("Right")}{boxed}";
+        return $"app.whenReady().then(() => new BrowserWindow({{ show: false, webPreferences: {{ webviewTag: true }} }}).loadURL({PublicApp.Literal(PublicApp.DataUrl(host))}));";
+    }
+
+    [Fact]
+    public async Task Sends_keys_for_a_webview_guest_to_that_guest_also_inside_a_closed_shadow_root_not_to_the_field_the_host_window_had_focused()
+    {
+        await using var app = await PublicApp.LaunchAsync(Webviews());
+        await app.App.OpenAsync();
+        var left = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Left" });
+        await WindowReading.PollAsync(
+            async () => (await app.Context.ScreensAsync(new ScreenMatcher { Title = "Right" })).Count,
+            2,
+            TimeSpan.FromSeconds(10)
+        );
+        var guests = await app.Context.ScreensAsync(new ScreenMatcher { Title = "Right" });
+        var (right, twin) = (guests[0], guests[1]);
+        var hostField = app.Screen.GetByRole("textbox", "Host field");
+
+        await hostField.TapAsync();
+        await right.GetByRole("textbox").FillAsync("typed");
+        await hostField.TapAsync();
+        await right.GetByRole("textbox").PressAsync("!");
+        await twin.GetByRole("textbox").FillAsync("twin");
+        await Core.Expect.That(right.GetByRole("textbox")).ToHaveValueAsync("typed!");
+        await Core.Expect.That(twin.GetByRole("textbox")).ToHaveValueAsync("twin");
+        await Core.Expect.That(left.GetByRole("textbox")).ToHaveValueAsync("");
+
+        var boxed = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Boxed" });
+        await hostField.TapAsync();
+        await boxed.GetByRole("textbox").FillAsync("boxed");
+        await Core.Expect.That(boxed.GetByRole("textbox")).ToHaveValueAsync("boxed");
+        await Core.Expect.That(hostField).ToHaveValueAsync("");
+    }
+
+    [FactSkipOnWindows]
+    public async Task Finds_the_webview_of_a_guest_by_its_URL_in_an_app_with_no_inspector_and_refuses_keys_when_two_webview_elements_show_that_URL()
+    {
+        // Drops the engine's first switch, --inspect=0, as a binary with the EnableNodeCliInspectArguments fuse off ignores it.
+        await using var app = await PublicApp.LaunchAsync(
+            Webviews(),
+            executable: $"#!/bin/sh\nshift\nexec \"{ElectronBinary.Binary()}\" \"$@\"\n"
+        );
+        await app.App.OpenAsync();
+        var left = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Left" });
+        var right = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Right" });
+        await WindowReading.PollAsync(
+            async () => (await app.Context.ScreensAsync(new ScreenMatcher { Title = "Right" })).Count,
+            2,
+            TimeSpan.FromSeconds(10)
+        );
+        var hostField = app.Screen.GetByRole("textbox", "Host field");
+
+        await hostField.TapAsync();
+        await left.GetByRole("textbox").FillAsync("typed");
+        await Core.Expect.That(left.GetByRole("textbox")).ToHaveValueAsync("typed");
+
+        await hostField.TapAsync();
+        await FailsAsync(() => right.GetByRole("textbox").FillAsync("secret"), "did not take focus");
+        await Core.Expect.That(hostField).ToHaveValueAsync("");
+    }
 }

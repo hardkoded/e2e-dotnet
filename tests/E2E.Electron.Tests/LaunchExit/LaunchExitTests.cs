@@ -15,6 +15,13 @@ namespace E2E.Electron.Tests.LaunchExit;
 /// </summary>
 public sealed class LaunchExitTests
 {
+    /// <summary>Upstream's <c>thrown</c>: an error and its stack of ten frames, as the app prints it.</summary>
+    private const string Thrown =
+        "Error: boom\n    at frame0 (main.cjs:1:1)\n    at frame1 (main.cjs:2:1)\n    at frame2 (main.cjs:3:1)\n"
+        + "    at frame3 (main.cjs:4:1)\n    at frame4 (main.cjs:5:1)\n    at frame5 (main.cjs:6:1)\n"
+        + "    at frame6 (main.cjs:7:1)\n    at frame7 (main.cjs:8:1)\n    at frame8 (main.cjs:9:1)\n"
+        + "    at frame9 (main.cjs:10:1)";
+
     [TheoryOnLinux]
     [InlineData(3_000, "0.25", "license failure", @"exit code 3[\s\S]*license failure\z")]
     [InlineData(
@@ -28,6 +35,22 @@ public sealed class LaunchExitTests
         "3",
         "license failure",
         @"exit code 3[\s\S]*:\n\(unfinished last line of 15 characters not shown\)\z"
+    )]
+    [InlineData(
+        3_000,
+        "0.25",
+        "Error: boom\n    at frame0 (main.cjs:1:1)\nError: boom\n",
+        @"exit code 3[\s\S]*:\nError: boom\nat frame0 \(main\.cjs:1:1\)\nError: boom\z"
+    )]
+    [InlineData(
+        3_000,
+        "0.25",
+        "App threw an error during load\n"
+            + Thrown
+            + "\nA JavaScript error occurred in the main process\nUncaught Exception:\n"
+            + Thrown
+            + "\n",
+        @"exit code 3[\s\S]*\nA JavaScript error occurred in the main process\nUncaught Exception:\nError: boom\nat frame0 \(main\.cjs:1:1\)\n[\s\S]*\nat frame9 \(main\.cjs:10:1\)\z"
     )]
     public async Task Reports_an_early_exit_when_stderr_closes_after_closeAfterMs_ms_with_a_timeoutMs_ms_launch_budget(
         int timeoutMs,

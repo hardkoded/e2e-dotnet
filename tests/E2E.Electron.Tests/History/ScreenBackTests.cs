@@ -332,4 +332,34 @@ public sealed class ScreenBackTests
 
     private static Task WaitForUrlAsync(PublicApp app, string pattern) =>
         app.Screen.Members<ElectronScreenMembers>().WaitForUrlAsync(new Regex(pattern));
+
+    [Fact]
+    public async Task Fails_reload_and_back_when_the_page_they_load_does_not_arrive()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            """
+            let dropping = false;
+            const server = require('node:http').createServer((request, response) => {
+              if (request.url === '/drop') dropping = true;
+              if (dropping && request.url !== '/drop') return request.socket.destroy();
+              response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+              response.end('<title>' + request.url + '</title><h1>' + request.url + '</h1>');
+            });
+            server.listen(0, '127.0.0.1', () => app.whenReady().then(() => new BrowserWindow({ show: false }).loadURL('http://127.0.0.1:' + server.address().port + '/a')));
+            """
+        );
+        await app.App.OpenAsync();
+        await app.ScreenEvaluateAsync<object>("() => { location.assign('/b'); }");
+        await WaitForUrlAsync(app, @"/b\z");
+        await app.ScreenEvaluateAsync<object>("async () => { await fetch('/drop'); }");
+
+        var reload = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            app.Screen.Members<ElectronScreenMembers>().ReloadAsync(Within(10_000))
+        );
+        Assert.Equal("ACTION_FAILED", reload.Code);
+        Assert.Matches(@"navigation failed: .*/b\z", reload.Message);
+        var back = await Assert.ThrowsAnyAsync<E2EException>(() => app.Screen.BackAsync(Within(10_000)));
+        Assert.Equal("ACTION_FAILED", back.Code);
+        Assert.Matches(@"navigation failed: .*/a\z", back.Message);
+    }
 }

@@ -525,7 +525,7 @@ internal class DevTools
     /// Whether the element with keyboard focus takes typed text. Page script stops at the host of a closed shadow root; the DevTools
     /// protocol reaches into one, so the walk goes on inside until it finds the focused element. Upstream's <c>focusedTakesText</c>.
     /// </summary>
-    public Task<bool> FocusedTakesTextAsync(PageTarget page) =>
+    public Task<bool> FocusedTakesTextAsync(PageTarget page, bool replacing) =>
         InWorldAsync(page, async (session, executionContextId, objectGroup) =>
         {
             async Task<string?> FocusedUnder(string objectId)
@@ -623,7 +623,7 @@ internal class DevTools
                         {
                             new { objectId = active },
                             new { value = NodeOps.TakesText },
-                            new { value = Array.Empty<object>() },
+                            new { value = new object[] { replacing } },
                         },
                         returnByValue = true,
                     }

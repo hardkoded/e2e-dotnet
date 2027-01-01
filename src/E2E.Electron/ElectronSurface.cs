@@ -77,6 +77,19 @@ internal sealed partial class ElectronSurface
         "setInputFilePayloads",
     ];
 
+    /// <summary>Input whose keys go to whatever the page has the keyboard for. Upstream's <c>KEYBOARD_INPUT</c>.</summary>
+    private static readonly HashSet<string> KeyboardInput =
+    [
+        "fill",
+        "clear",
+        "press",
+        "keyboard.type",
+        "keyboard.press",
+        "keyboard.insertText",
+        "keyboard.down",
+        "keyboard.up",
+    ];
+
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -193,6 +206,11 @@ internal sealed partial class ElectronSurface
             checks.Add(new EngineDoctorCheck("electron-app", EngineDoctorStatus.Fail, problem));
         }
 
+        if (ElectronOptionsResolver.CwdProblem("electron({ cwd })", info.ProjectRoot, _options.Cwd) is { } cwd)
+        {
+            checks.Add(new EngineDoctorCheck("electron-cwd", EngineDoctorStatus.Fail, cwd));
+        }
+
         return Task.FromResult<IReadOnlyList<EngineDoctorCheck>>(checks);
     }
 
@@ -269,7 +287,8 @@ internal sealed partial class ElectronSurface
         _attempt = context;
         _recordings = 0;
         // The app's data lives here for the whole attempt: `app.restart()` keeps it, `context.storage.clear()` empties it.
-        _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
+        // A relative TMPDIR gives a relative directory, and an unpackaged app then opens no window.
+        _userDataDir = Path.GetFullPath(Directory.CreateTempSubdirectory("e2e-electron-").FullName);
         _ending = false;
         return Task.CompletedTask;
     }
@@ -746,7 +765,7 @@ internal sealed partial class ElectronSurface
     public async Task PressNativeKeyAsync(string key, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(key);
-        var window = RequireWindow(operation);
+        var window = RequireWindow(operation, crashedOk: true);
         // Refused before it waits its turn; the modifiers held when the turn comes are added then.
         _ = NativeKeys.NativeCombo(key);
         var driver = NativeDriver("a native key press");
@@ -1058,8 +1077,15 @@ internal sealed partial class ElectronSurface
             throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
         }
 
+        var page = window.Page;
         await Budgets
-            .WithBudgetAsync(operation, api, budget => window.Page.ReloadAsync(budget, operation.Signal))
+            .WithBudgetAsync(operation, api, budget =>
+                page.ReloadAsync(
+                    budget,
+                    operation.Signal,
+                    page.IsGuest() ? () => _app.ReloadGuestAsync(page, () => budget.Check()) : null
+                )
+            )
             .ConfigureAwait(false);
     }
 
@@ -1203,7 +1229,7 @@ internal sealed partial class ElectronSurface
     /// <summary><c>app.back()</c>: the shown window's previous history entry, when it has one. Upstream's <c>back</c>.</summary>
     public async Task BackAsync(OperationContext operation)
     {
-        var window = RequireWindow(operation);
+        var window = RequireWindow(operation, crashedOk: true);
         await ActAsync(operation, "back", window, async budget =>
             {
                 var page = window.Page;
@@ -1279,6 +1305,10 @@ internal sealed partial class ElectronSurface
                         }
                     )
                     .ConfigureAwait(false);
+                if (page.Generation != document && page.LoadFailure() is { } failure)
+                {
+                    throw failure;
+                }
             })
             .ConfigureAwait(false);
     }
@@ -1417,10 +1447,7 @@ internal sealed partial class ElectronSurface
             var copies = Path.Combine(Scratch(), "downloads");
             Directory.CreateDirectory(copies);
             _downloads++;
-            copy = Path.Combine(
-                copies,
-                _downloads.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(download.Filename)
-            );
+            copy = Path.Combine(copies, _downloads.ToString(CultureInfo.InvariantCulture));
             File.Copy(download.Path, copy, true);
         }
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
@@ -1688,7 +1715,7 @@ internal sealed partial class ElectronSurface
     /// The window an operation's input goes to: the one it names, else the shown one. <c>INVALID_STATE</c> while the app is not running or has no
     /// open window, and <c>ACTION_FAILED</c> for a window the operation names that has closed. Upstream's <c>requireWindow</c>.
     /// </summary>
-    private AppWindow RequireWindow(OperationContext operation)
+    private AppWindow RequireWindow(OperationContext operation, bool crashedOk = false)
     {
         if (!_app.Running)
         {
@@ -1697,9 +1724,9 @@ internal sealed partial class ElectronSurface
 
         return _windows.Resolve(operation.Screen) switch
         {
-            CallWindow.Found found => found.Window.Page.TouchEmulationError is null
-                ? found.Window
-                : throw found.Window.Page.TouchEmulationError!,
+            CallWindow.Found found => found.Window.Page.TouchEmulationError is { } failure ? throw failure
+            : !crashedOk && _windows.IsCrashed(found.Window) ? throw Crashed()
+            : found.Window,
             CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
             _ => throw ElectronErrors.InvalidState("the app has no open window"),
         };
@@ -1747,6 +1774,12 @@ internal sealed partial class ElectronSurface
                                         release = page.KeepDrawing();
                                     }
                                 }
+                            }
+
+                            if (KeyboardInput.Contains(label))
+                            {
+                                await page.TakeKeyboardAsync(() => budget.Check()).ConfigureAwait(false);
+                                budget.Check();
                             }
 
                             await input(budget).ConfigureAwait(false);

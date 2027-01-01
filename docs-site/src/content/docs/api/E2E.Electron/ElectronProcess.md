@@ -64,7 +64,7 @@ public Connection Browser { get; }
 
 The DevTools protocol of the app's browser process, over the pipe.
 
-**Value:** [Connection](/api/E2E.Electron.Cdp/Connection/)
+**Value:** [Connection](/api/E2E.Engine.Cdp/Connection/)
 
 <a id="E2E_Electron_ElectronProcess_Ended_"></a>
 <a id="E2E_Electron_ElectronProcess_Ended"></a>
@@ -223,7 +223,7 @@ public List<string> StderrTail(int count)
 ```
 
 
-The last lines the app wrote to stderr, each once, in order. Upstream's `stderrTail`.
+The last lines the app wrote to stderr, in order, without back-to-back repeats. Upstream's `stderrTail`.
 
 **Parameters**
 

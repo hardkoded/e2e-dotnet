@@ -18,6 +18,10 @@ public sealed record Readiness
     /// <summary>Why it cannot, when <see cref="Ok"/> is false.</summary>
     [JsonPropertyName("reason")]
     public string? Reason { get; init; }
+
+    /// <summary>Whether no wait can change the answer, when <see cref="Ok"/> is false: the action fails at once.</summary>
+    [JsonPropertyName("final")]
+    public bool Final { get; init; }
 }
 
 /// <summary>The option <c>selectOption</c> names: by label (the default), value, or position. Upstream's <c>WantedOption</c>.</summary>
@@ -39,7 +43,7 @@ public sealed record WantedOption
     public int? Index { get; init; }
 }
 
-/// <summary>The viewport point <c>labelPoint</c> answers.</summary>
+/// <summary>A viewport point, as <c>scrollTarget</c> answers one.</summary>
 public sealed record LabelPointResult
 {
     /// <summary>X in the viewport.</summary>
@@ -49,6 +53,54 @@ public sealed record LabelPointResult
     /// <summary>Y in the viewport.</summary>
     [JsonPropertyName("y")]
     public double Y { get; init; }
+}
+
+/// <summary>A node's box in viewport CSS pixels, as <c>stableBox</c> answers it.</summary>
+public sealed record NodeBox
+{
+    /// <summary>X in the viewport.</summary>
+    [JsonPropertyName("x")]
+    public double X { get; init; }
+
+    /// <summary>Y in the viewport.</summary>
+    [JsonPropertyName("y")]
+    public double Y { get; init; }
+
+    /// <summary>The box's width.</summary>
+    [JsonPropertyName("width")]
+    public double Width { get; init; }
+
+    /// <summary>The box's height.</summary>
+    [JsonPropertyName("height")]
+    public double Height { get; init; }
+}
+
+/// <summary>What <c>stableBox</c> answers.</summary>
+public sealed record StableBoxResult
+{
+    /// <summary>The box a pointer reaches the node through; null when it has none.</summary>
+    [JsonPropertyName("box")]
+    public NodeBox? Box { get; init; }
+}
+
+/// <summary>What <c>fileInputState</c> answers. Upstream's <c>FileInputState</c>.</summary>
+public sealed record FileInputState
+{
+    /// <summary><c>ready</c>, <c>invalid</c>, or <c>chooser</c> for a node that is not a file input.</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+
+    /// <summary>Why the input does not take the files, for <c>invalid</c>.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
+/// <summary>What <c>fileInputKind</c> answers.</summary>
+public sealed record FileInputKind
+{
+    /// <summary>Whether the input takes a directory.</summary>
+    [JsonPropertyName("directory")]
+    public bool Directory { get; init; }
 }
 
 /// <summary>What <c>scrollTarget</c> answers. Upstream's return shape of <c>scrollTarget</c>.</summary>
@@ -131,11 +183,14 @@ public static class NodeOps
     public const string ScrollIntoView = "scrollIntoView";
 
     /// <summary>
-    /// For a checkbox or radio with no box that a label of its own draws: the viewport point at that label's centre, scrolled into view when
-    /// <c>scroll</c> asks, which a click reaches the control through. Null for any other node. Takes <c>scroll: bool</c>; answers
-    /// <see cref="LabelPointResult"/> or null.
+    /// The box a pointer reaches the node through: its own, or for a checkbox or radio hidden behind a label of its own, one pixel at a point
+    /// of that label a click reaches the control through, off any link in it. Takes <c>wait: bool</c>, which this engine passes false;
+    /// answers <see cref="StableBoxResult"/>.
     /// </summary>
-    public const string LabelPoint = "labelPoint";
+    public const string StableBox = "stableBox";
+
+    /// <summary>Scrolls the node into view, or with <c>label: bool</c> the label that draws it.</summary>
+    public const string ScrollIntoViewIfNeeded = "scrollIntoViewIfNeeded";
 
     /// <summary>
     /// Focuses the element: <c>held</c> when it holds focus after, <c>moved</c> when the app sent focus elsewhere, <c>none</c> when it cannot
@@ -192,11 +247,11 @@ public static class NodeOps
     /// <summary>An enabled file input. Answers <see cref="Readiness"/>.</summary>
     public const string CheckFileInput = "checkFileInput";
 
-    /// <summary>Whether the file input takes <c>count</c> files: more than one needs <c>multiple</c>. Answers <see cref="Readiness"/>.</summary>
-    public const string TakesFiles = "takesFiles";
+    /// <summary>Whether the node is a file input that takes <c>count</c> files. Takes <c>count: int</c>; answers <see cref="Engine.InPage.FileInputState"/>.</summary>
+    public const string FileInputState = "fileInputState";
 
-    /// <summary>Whether the file input takes a directory, whether or not it is still in the document.</summary>
-    public const string TakesDirectory = "takesDirectory";
+    /// <summary>What the file input takes, whether or not it is still in the document. Answers <see cref="Engine.InPage.FileInputKind"/>.</summary>
+    public const string FileInputKind = "fileInputKind";
 
     /// <summary>Empties a file input, with its input and change events; <c>inDocument</c> fails it as detached once the document dropped it.</summary>
     public const string ClearFiles = "clearFiles";
@@ -207,10 +262,10 @@ public static class NodeOps
     /// <summary>A native radio: one a click never clears.</summary>
     public const string IsNativeRadio = "isNativeRadio";
 
-    /// <summary>Whether the node is a file input, which takes files itself.</summary>
-    public const string IsFileInput = "isFileInput";
-
-    /// <summary>Whether the node, the focused element, takes typed text, typed keys as a widget's typeahead, or keys the app handles itself.</summary>
+    /// <summary>
+    /// Whether the node, the focused element, takes typed text. Takes <c>replacing: bool</c>: typing that replaces the field's content needs
+    /// something that takes text, a widget's typeahead, or keys the app handles itself; typing that does not takes any focused element.
+    /// </summary>
     public const string TakesText = "takesText";
 
     /// <summary>How much of the element's box is inside the window, past what its scrolling ancestors clip. Answers <see cref="NodeIntersection"/>.</summary>
@@ -223,7 +278,7 @@ public static class NodeOps
           const TEXT_INPUT_TYPES = new Set(['', 'text', 'password', 'email', 'search', 'tel', 'url', 'number']);
           const SET_VALUE_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range']);
           const CHECKED_ROLES = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'switch', 'treeitem']);
-          const TYPEAHEAD_ROLES = new Set(['listbox', 'option', 'tree', 'treeitem', 'menu', 'menubar', 'menuitem', 'combobox', 'grid', 'gridcell', 'radiogroup', 'tablist', 'tab']);
+          const TYPEAHEAD_ROLES = new Set(['listbox', 'option', 'tree', 'treeitem', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'combobox', 'grid', 'gridcell', 'radiogroup', 'tablist', 'tab']);
           const TYPED_PICKER_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week']);
           const INTERACTIVE = 'a,button,input,select,textarea,summary,[contenteditable],[role="button"],[role="link"]';
           const FOLLOW_LABEL_STOPS = 'a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=radio]';
@@ -265,6 +320,94 @@ public static class NodeOps
               if (parent === null || !isContentEditable(parent)) return host;
               host = parent;
             }
+          };
+          const shadowOf = (element) => element.shadowRoot ?? globalThis[Symbol.for('e2e.closedShadowRoots')]?.get(element) ?? null;
+          // Whether the element shows: laid out with a box and not hidden, or for `display: contents`, something in it is.
+          const visible = (element) => {
+            const style = getComputedStyle(element);
+            if (style.display === 'contents') {
+              const doc = Reflect.get(Node.prototype, 'ownerDocument', element);
+              const hasVisibleIn = (container, inherited) => {
+                const assigned = container instanceof HTMLSlotElement ? container.assignedNodes() : [];
+                const nodes = assigned.length > 0 ? assigned : Array.from(Reflect.get(Node.prototype, 'childNodes', container));
+                for (const child of nodes) {
+                  if (child instanceof Element && visible(child)) return true;
+                  if (child.nodeType !== 3 || inherited !== 'visible') continue;
+                  const range = doc.createRange();
+                  range.selectNode(child);
+                  const box = range.getBoundingClientRect();
+                  if (box.width > 0 && box.height > 0) return true;
+                }
+                return false;
+              };
+              return hasVisibleIn(shadowOf(element) ?? element, style.visibility);
+            }
+            if (!Element.prototype.checkVisibility.call(element, { visibilityProperty: true })) return false;
+            const box = Element.prototype.getBoundingClientRect.call(element);
+            return box.width > 0 && box.height > 0;
+          };
+          // A checkbox or radio the page hides, drawing it with a label instead: no box, or one clipped away.
+          const isClippedHiddenCheckbox = (element) => {
+            if (!(element instanceof HTMLInputElement) || (element.type !== 'checkbox' && element.type !== 'radio')) return false;
+            const own = Element.prototype.getBoundingClientRect.call(element);
+            if (own.width <= 0 || own.height <= 0) return true;
+            const style = getComputedStyle(element);
+            return (
+              style.clip === 'rect(0px, 0px, 0px, 0px)' ||
+              style.clip === 'rect(0px 0px 0px 0px)' ||
+              /^inset\(\s*(?:50%|100%)\s*\)$/.test(style.clipPath ?? '') ||
+              (own.width <= 1 && own.height <= 1 && (style.overflow === 'hidden' || style.overflow === 'clip' || style.overflowX === 'hidden' || style.overflowX === 'clip'))
+            );
+          };
+          const ownBox = (element) => {
+            const rect = drawnBox(element);
+            return rect.width > 0 && rect.height > 0 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+          };
+          const viewWidth = () => document.documentElement.clientWidth || innerWidth;
+          const viewHeight = () => document.documentElement.clientHeight || innerHeight;
+          // The whole pixel nearest the middle of a span, kept inside it.
+          const pixel = (low, high) => {
+            const middle = low + (high - low) / 2;
+            const rounded = Math.round(middle);
+            if (rounded >= low && rounded < high) return rounded;
+            const floored = Math.floor(middle);
+            return floored >= low ? floored : rounded;
+          };
+          const ownPointReachable = (box) => {
+            const left = Math.max(0, box.x);
+            const top = Math.max(0, box.y);
+            const right = Math.min(viewWidth(), box.x + box.width);
+            const bottom = Math.min(viewHeight(), box.y + box.height);
+            if (right <= left || bottom <= top) return false;
+            return ops.hitTest(pixel(left, right), pixel(top, bottom)).ok;
+          };
+          const visibleLabels = (element) =>
+            [...(element.labels ?? [])].filter((label) => {
+              if (!label.checkVisibility({ visibilityProperty: true })) return false;
+              const box = label.getBoundingClientRect();
+              return box.width > 0 && box.height > 0;
+            });
+          // A point of the label a click reaches the control through: not one on a link or button in it, or under something else.
+          const verifiedLabelPoint = (label) => {
+            const { left, top, right, bottom, width, height } = label.getBoundingClientRect();
+            const clampX = (value) => Math.min(Math.floor(right - 0.001), Math.max(Math.ceil(left), Math.round(value)));
+            const clampY = (value) => Math.min(Math.floor(bottom - 0.001), Math.max(Math.ceil(top), Math.round(value)));
+            const cx = clampX(left + width / 2);
+            const cy = clampY(top + height / 2);
+            const candidates = [[cx, cy], [clampX(left + width * 0.25), cy], [clampX(left + width * 0.75), cy], [clampX(left + 2), cy], [clampX(right - 2), cy], [cx, clampY(top + 2)], [cx, clampY(bottom - 2)]];
+            for (const [x, y] of candidates) {
+              if (ops.hitTest(x, y).ok) return { x, y };
+            }
+            return null;
+          };
+          const labelFallback = (element) => {
+            const labels = visibleLabels(element);
+            if (labels.length === 0) return null;
+            for (const label of labels) {
+              const point = verifiedLabelPoint(label);
+              if (point !== null) return { label, point };
+            }
+            return { label: labels[0], point: null };
           };
           const stillThere = (element) => {
             if (!Reflect.get(Node.prototype, 'isConnected', element)) throw new Error('Node is detached: it is no longer in the document');
@@ -310,8 +453,6 @@ public static class NodeOps
             if (wanted.value !== undefined) return options.findIndex((option) => option.value === wanted.value);
             const { label } = wanted;
             if (label === undefined) return -1;
-            const byLabel = options.findIndex((option) => option.label === label);
-            if (byLabel >= 0) return byLabel;
             const normalize = (text) => text.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
             const needle = normalize(label);
             return options.findIndex((option) => normalize(option.label) === needle);
@@ -324,8 +465,19 @@ public static class NodeOps
               const byValue = wanted.label !== undefined && options.some((each) => each.value === wanted.label) ? `; an option has the value ${JSON.stringify(wanted.label)}: pass { value: ${JSON.stringify(wanted.label)} }` : '';
               return { ok: false, reason: `no option matches ${JSON.stringify(wanted)}; the options are ${options.map((each) => JSON.stringify(each.label)).join(', ')}${byValue}` };
             }
-            if (option.matches(':disabled')) return { ok: false, reason: `option ${JSON.stringify(option.label)} is disabled` };
-            return { index };
+            const aria = above(option, '[aria-disabled]');
+            if (option.matches(':disabled') || (aria !== null && Element.prototype.getAttribute.call(aria, 'aria-disabled')?.toLowerCase() === 'true')) {
+              return { ok: false, reason: `option being selected is not enabled: ${JSON.stringify(option.label)} is disabled` };
+            }
+            return { option };
+          };
+          const selectReadiness = (element, wanted, shown) => {
+            if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
+            if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
+            if (!shown) return { ok: false, reason: 'it is not visible' };
+            if (!(element instanceof HTMLSelectElement)) return { ok: false, reason: 'Element is not a <select> element', final: true };
+            const found = findOption(element, wanted);
+            return 'option' in found ? { ok: true } : found;
           };
           const fire = (target) => {
             target.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -383,12 +535,26 @@ public static class NodeOps
               if ((await frame()) !== before) return { ok: false, reason: 'it is not stable (it is still moving)' };
               return starting() ? { ok: false, reason: 'it is not stable (an animation on it has yet to start)' } : { ok: true };
             },
-            labelPoint(scroll) {
-              const label = drawingLabel(live());
-              if (label === null) return null;
-              if (scroll) label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-              const box = label.getBoundingClientRect();
-              return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+            async stableBox() {
+              const element = live();
+              const own = ownBox(element);
+              const asBox = (point) => ({ x: point.x - 0.5, y: point.y - 0.5, width: 1, height: 1 });
+              if (!isClippedHiddenCheckbox(element) || (own !== null && ownPointReachable(own))) return { box: own, moving: false };
+              const fallback = labelFallback(element);
+              if (fallback === null) return { box: own, moving: false };
+              const rect = fallback.label.getBoundingClientRect();
+              const point = fallback.point ?? { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+              return { box: asBox(point), moving: false };
+            },
+            scrollIntoViewIfNeeded(label = false) {
+              const element = live();
+              const own = ownBox(element);
+              const drawing = label && isClippedHiddenCheckbox(element) && !(own !== null && ownPointReachable(own)) ? (labelFallback(element)?.label ?? null) : null;
+              const target = drawing ?? element;
+              if (target.getClientRects().length === 0) return false;
+              if (typeof Element.prototype.scrollIntoViewIfNeeded === 'function') Element.prototype.scrollIntoViewIfNeeded.call(target, true);
+              else target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              return true;
             },
             scrollIntoView() {
               Element.prototype.scrollIntoView.call(live(), { block: 'center', inline: 'center', behavior: 'instant' });
@@ -542,22 +708,17 @@ public static class NodeOps
               return true;
             },
             checkSelect(wanted) {
-              const element = live();
-              if (!(element instanceof HTMLSelectElement)) return { ok: false, reason: 'it is not a <select>' };
-              if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
-              if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
-              if (!element.checkVisibility({ visibilityProperty: true })) return { ok: false, reason: 'it is not visible' };
-              const found = findOption(element, wanted);
-              return 'index' in found ? { ok: true } : found;
+              const matched = live();
+              return selectReadiness(labelled(), wanted, visible(matched));
             },
             selectOption(wanted) {
-              const element = live();
-              if (!(element instanceof HTMLSelectElement)) return { ok: false, reason: 'it is not a <select>' };
-              element.focus();
-              live();
+              const element = labelled();
+              const ready = selectReadiness(element, wanted, true);
+              if (!ready.ok) return ready;
               const found = findOption(element, wanted);
-              if (!('index' in found)) return found;
-              element.selectedIndex = found.index;
+              if (!('option' in found)) return found;
+              element.selectedIndex = -1;
+              found.option.selected = true;
               fire(element);
               return { ok: true };
             },
@@ -568,22 +729,24 @@ public static class NodeOps
               if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
               return { ok: true };
             },
-            takesFiles(count) {
-              const input = live();
-              if (count > 1 && input instanceof HTMLInputElement && !input.multiple) return { ok: false, reason: `the file input takes one file, not ${count}: it has no multiple attribute` };
-              return { ok: true };
+            fileInputState(count) {
+              const element = live();
+              if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { kind: 'chooser' };
+              if (count > 1 && !element.multiple && !element.webkitdirectory) return { kind: 'invalid', reason: `the file input takes one file, not ${count}: it has no multiple attribute` };
+              return { kind: 'ready' };
             },
-            takesDirectory() {
-              return owner instanceof HTMLInputElement && owner.webkitdirectory;
+            fileInputKind() {
+              const input = owner instanceof HTMLInputElement ? owner : null;
+              return { directory: input?.webkitdirectory === true, multiple: input?.multiple === true };
             },
             clearFiles(inDocument) {
               const input = fileInput(inDocument);
-              if (input.files === null || input.files.length === 0) return;
-              input.value = '';
+              input.files = new DataTransfer().files;
               fire(input);
             },
             setFiles(files, inDocument) {
               const input = fileInput(inDocument);
+              if (files.length > 1 && !input.multiple && !input.webkitdirectory) throw new Error('Non-multiple file input can only accept single file');
               const transfer = new DataTransfer();
               for (const file of files) transfer.items.add(new File([Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0))], file.name, { type: file.mimeType }));
               input.files = transfer.files;
@@ -593,21 +756,19 @@ public static class NodeOps
               const target = live();
               return target instanceof HTMLInputElement && target.type === 'radio';
             },
-            isFileInput() {
-              const target = live();
-              return target instanceof HTMLInputElement && target.type === 'file';
-            },
-            takesText() {
+            takesText(replacing) {
               const active = live();
               const tag = Reflect.get(Element.prototype, 'tagName', active);
               if (tag === 'IFRAME' || tag === 'WEBVIEW') return true;
               if (isContentEditable(active)) return true;
               if (active instanceof HTMLTextAreaElement) return !active.readOnly && !active.disabled;
-              if (TYPEAHEAD_ROLES.has(Element.prototype.getAttribute.call(active, 'role') ?? '')) return true;
-              if (active instanceof HTMLInputElement) return (TEXT_INPUT_TYPES.has(typeOf(active)) || TYPED_PICKER_TYPES.has(typeOf(active))) && !active.readOnly && !active.disabled;
+              if (active instanceof HTMLInputElement && (active.readOnly || active.disabled)) return false;
               const doc = Reflect.get(Element.prototype, 'ownerDocument', active);
               if (active === doc.body || active === doc.documentElement) return false;
-              return !(active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof SVGAElement);
+              if (!replacing) return true;
+              if (TYPEAHEAD_ROLES.has(Element.prototype.getAttribute.call(active, 'role')?.trim().split(/\s+/)[0]?.toLowerCase() ?? '')) return true;
+              if (active instanceof HTMLInputElement) return TEXT_INPUT_TYPES.has(typeOf(active)) || TYPED_PICKER_TYPES.has(typeOf(active));
+              return !(active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof SVGAElement);
             },
           };
           const run = ops[name];

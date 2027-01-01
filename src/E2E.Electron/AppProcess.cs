@@ -104,10 +104,13 @@ internal sealed partial class AppProcess
     private static readonly TimeSpan InspectorGraceTime = TimeSpan.FromMilliseconds(500);
 
     /// <summary>How many of the app's last stderr lines a failed launch quotes.</summary>
-    private const int QuotedStderrLines = 10;
+    private const int QuotedStderrLines = 20;
 
     /// <summary>The longest stderr line a launch failure quotes, in characters.</summary>
     private const int QuotedLineChars = 500;
+
+    private const string WebviewUnfocused =
+        "keyboard input to this screen goes through its <webview> element, and that element did not take focus in the window that holds it, so the keys would reach another element";
 
     private const string NoInspector =
         "the app's main process opened no inspector, so app.evaluate and context.waitForDownload cannot run in it and windows are known by their document titles only: a packaged app built with the EnableNodeCliInspectArguments fuse off ignores --inspect";
@@ -133,6 +136,9 @@ internal sealed partial class AppProcess
         _windows = windows;
         _dialogs = dialogs;
     }
+
+    /// <summary>.NET-only: what a test reloads a guest with instead of the main process. Upstream's unit test spies on <c>reloadGuest</c>.</summary>
+    internal Func<PageTarget, Action, Task>? ReloadGuestOverride { get; set; }
 
     /// <summary>.NET-only: what a test quits the app with instead of the real quit. Upstream's tests assign <c>app.quit</c> a mock.</summary>
     internal Func<TimeSpan, TimeSpan, Task>? QuitOverride { get; set; }
@@ -162,6 +168,12 @@ internal sealed partial class AppProcess
         }
 
         var main = await app.Main.ConfigureAwait(false);
+        if (main is not null)
+        {
+            await Task.WhenAll(_windows.Open().Select(window => ClosingAsync(app, window.Page, budget)))
+                .ConfigureAwait(false);
+        }
+
         await WaitForPendingExitAsync(
                 app.Quit,
                 main is null ? null : () => main.EvaluateAsync(QuittingScript, null),
@@ -265,7 +277,74 @@ internal sealed partial class AppProcess
         }
     }
 
-    private const string QuittingScript = "() => Reflect.get(globalThis, Symbol.for('e2e.quitting')) === true";
+    // Answered once the main process finished the task it is in: one that closed a window may call app.quit() later in it.
+    private const string QuittingScript =
+        "() => new Promise((resolve) => setImmediate(() => resolve(Reflect.get(globalThis, Symbol.for('e2e.quitting')) === true)))";
+
+    /// <summary>
+    /// Waits for a window whose page already closed itself to be gone, or for the app to exit: the tap that closed it returns before the
+    /// app hears of it. A <c>&lt;webview&gt;</c> guest its host keeps is not waited for. Upstream's <c>closing</c>.
+    /// </summary>
+    private static async Task ClosingAsync(RunningApp app, PageTarget page, Budget budget)
+    {
+        TimeSpan Left() => budget.Deadline.Remaining(budget.Clock.GetUtcNow());
+        // Armed first: the window may be gone between the questions and the wait.
+        var gone = page.NextAsync(PageEvent.Close);
+
+        async Task<bool?> ClosedAsync()
+        {
+            try
+            {
+                var response = await page
+                    .Session.SendAsync("Runtime.evaluate", new { expression = "window.closed", returnByValue = true })
+                    .ConfigureAwait(false);
+                return response.GetProperty("result").TryGetProperty("value", out var value)
+                    && value.ValueKind == JsonValueKind.True;
+            }
+            catch (Exception cause) when (ElectronErrors.ClosedWindow(cause))
+            {
+                return true;
+            }
+        }
+
+        async Task<bool?> GuestAsync()
+        {
+            try
+            {
+                var response = await app
+                    .Process.Browser.Root.SendAsync("Target.getTargetInfo", new { targetId = page.TargetId })
+                    .ConfigureAwait(false);
+                return response.GetProperty("targetInfo").GetProperty("type").GetString() == "webview";
+            }
+#pragma warning disable CA1031 // Upstream's rejection handler takes any failure: a target that is gone is no guest.
+            catch (Exception cause) when (cause is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                System.Diagnostics.Debug.WriteLine(cause.Message);
+                return false;
+            }
+        }
+
+        var closed = await Budgets
+            .AnswerWithinAsync(ClosedAsync(), Min(AnswerTime, Left()), budget.Clock)
+            .ConfigureAwait(false);
+        if (closed != true || page.IsClosed())
+        {
+            return;
+        }
+
+        var guest = await Budgets
+            .AnswerWithinAsync(GuestAsync(), Min(AnswerTime, Left()), budget.Clock)
+            .ConfigureAwait(false);
+        if (guest != false || page.IsClosed())
+        {
+            return;
+        }
+
+        await Budgets
+            .AnswerWithinAsync(Task.WhenAny(gone, app.Process.Exited), Left(), budget.Clock)
+            .ConfigureAwait(false);
+    }
 
     /// <summary>Whether the main process says a quit is under way; a window that closed under the question says so too.</summary>
     private static async Task<bool> ProbeQuittingAsync(Func<Task<object?>> evaluate)
@@ -740,6 +819,87 @@ internal sealed partial class AppProcess
         return rest[..colon];
     }
 
+    /// <summary>Reloads a <c>&lt;webview&gt;</c> guest alone: <c>Page.reload</c> on its session would reload the page that holds it. Upstream's <c>reloadGuest</c>.</summary>
+    public async Task ReloadGuestAsync(PageTarget page, Action check)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(check);
+        if (ReloadGuestOverride is { } reload)
+        {
+            await reload(page, check).ConfigureAwait(false);
+            return;
+        }
+
+        var app = App ?? throw NotRunning();
+        var main = await Budgets.AnswerWithinAsync(app.Main, AnswerTime).ConfigureAwait(false);
+        check();
+        if (main is null)
+        {
+            await page
+                .Session.SendAsync("Runtime.evaluate", new { expression = "location.reload()" })
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await main.EvaluateAsync(ReloadContents, page.TargetId).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gives a <c>&lt;webview&gt;</c> guest the keyboard: keys sent to its session go to whatever the window that holds it has focused, so its
+    /// element there is focused first. Upstream's <c>webviewFocus</c>.
+    /// </summary>
+    private static Func<Action, Task> WebviewFocus(RunningApp app, PageTarget guest, string? embedderId)
+    {
+        Task<int?>? contentsId = null;
+        async Task<int?> ContentsIdAsync()
+        {
+            try
+            {
+                var main = await app.Main.ConfigureAwait(false);
+                if (main is null)
+                {
+                    return null;
+                }
+
+                var id = await main.EvaluateAsync(ContentsIdOf, guest.TargetId).ConfigureAwait(false);
+                return id is JsonElement { ValueKind: JsonValueKind.Number } number ? number.GetInt32() : null;
+            }
+#pragma warning disable CA1031 // Upstream's .catch(() => undefined): the guest is then found by its address.
+            catch (Exception cause) when (cause is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                System.Diagnostics.Debug.WriteLine(cause.Message);
+                return null;
+            }
+        }
+
+        return async check =>
+        {
+            if (embedderId is null || !app.Pages.TryGetValue(embedderId, out var embedder) || embedder.IsClosed())
+            {
+                throw ElectronErrors.NotActionable(WebviewUnfocused);
+            }
+
+            await embedder.TakeKeyboardAsync(check).ConfigureAwait(false);
+            var id = await (contentsId ??= ContentsIdAsync()).ConfigureAwait(false);
+            check();
+            var argument = JsonSerializer.Serialize(new { contentsId = id, url = guest.Url() });
+            var response = await embedder
+                .Session.SendAsync(
+                    "Runtime.evaluate",
+                    new { expression = $"({FocusWebview})({argument})", returnByValue = true }
+                )
+                .ConfigureAwait(false);
+            if (
+                !response.GetProperty("result").TryGetProperty("value", out var focused)
+                || focused.ValueKind != JsonValueKind.True
+            )
+            {
+                throw ElectronErrors.NotActionable(WebviewUnfocused);
+            }
+        };
+    }
+
     /// <summary>Closes one window, past any <c>beforeunload</c> guard, and resolves once it is gone. Upstream's <c>closeWindow</c>.</summary>
     public async Task CloseWindowAsync(PageTarget page)
     {
@@ -1114,9 +1274,8 @@ internal sealed partial class AppProcess
     /// </summary>
     private static async Task PlaceDownloadsAsync(MainProcess main, string directory, TimeSpan within)
     {
-        var saved = Directory.Exists(directory)
-            ? Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToList()
-            : [];
+        Directory.CreateDirectory(directory);
+        var saved = Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToList();
         await Budgets
             .AnswerWithinAsync(
                 main.EvaluateAsync(
@@ -1451,7 +1610,7 @@ internal sealed partial class AppProcess
 
         void Log(PageTarget? page, AppLogEntry entry)
         {
-            if (Replaced())
+            if (Replaced() || page?.Url().StartsWith("devtools://", StringComparison.Ordinal) == true)
             {
                 return;
             }
@@ -1562,6 +1721,10 @@ internal sealed partial class AppProcess
             if (app.Pages.TryGetValue(info.GetProperty("targetId").GetString()!, out var page))
             {
                 page.Navigated(url);
+                var type = info.GetProperty("type").GetString() ?? "";
+                page.Typed(type);
+                var embedder = info.TryGetProperty("parentId", out var parent) ? parent.GetString() : null;
+                page.FocusKeyboardWith(type == "webview" ? WebviewFocus(app, page, embedder) : null);
             }
 
             // A window confirmed against this address may be loaded now.
@@ -1753,7 +1916,9 @@ internal sealed partial class AppProcess
             mainFrame = frame.GetProperty("id").GetString();
             var fragment = frame.TryGetProperty("urlFragment", out var f) ? f.GetString() : null;
             page.DocumentChanged();
-            page.NavigatedToDocument();
+            page.NavigatedToDocument(
+                frame.TryGetProperty("unreachableUrl", out var unreachable) ? unreachable.GetString() : null
+            );
             // The address next: a read that sees the new generation sees the new address too, so a tree is never checked against the
             // address of the document before it.
             NavigatedTo((frame.GetProperty("url").GetString() ?? "") + fragment);

@@ -339,7 +339,11 @@ of either cancels the other, is a run error, and no test runs.
   A text download (such as `.txt`, `.md`, `.yaml`, `.xml`, `.svg`, `.js`,
   `.log`, or `.jsonl`) is scanned for secrets; a binary one is kept as served.
   `ElectronContext.WaitForDownloadAsync` does the same: `Path` and `AbsolutePath` are
-  the app's own file, and the report keeps its own copy.
+  the app's own file, and the report keeps its own copy. A name longer than
+  255 bytes is shortened on disk, and `SuggestedFilename` keeps it whole.
+- **Electron reload and back** fail with `ACTION_FAILED` when the page does not
+  load. Input to a window whose renderer crashed fails with `APP_NOT_OPEN`;
+  recover it with `ReloadAsync()` or `BackAsync()`.
   A browser provider that serves `Downloads` gets each file back through
   `ReadAsync(lease, file, context, ct)`; the `BrowserDownloadContext` carries
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.

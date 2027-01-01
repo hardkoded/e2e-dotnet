@@ -106,6 +106,29 @@ What `app.open()` was given, checked: the arguments, variables, and directory on
 
 **Returns:** [CheckedLaunchOptions](/api/E2E.Electron/CheckedLaunchOptions/)
 
+<a id="E2E_Electron_ElectronOptionsResolver_CwdProblem_"></a>
+<a id="E2E_Electron_ElectronOptionsResolver_CwdProblem_System_String_System_String_System_String_"></a>
+
+### CwdProblem(string, string, string?)
+
+
+```csharp
+public static string? CwdProblem(string label, string projectRoot, string? cwd)
+```
+
+
+Why `cwd` names no directory a process can start in, or null when it does. Upstream's `cwdProblem`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `projectRoot` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `cwd` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Electron_ElectronOptionsResolver_OwnedArgument_"></a>
 <a id="E2E_Electron_ElectronOptionsResolver_OwnedArgument_System_String_System_Nullable_System_Boolean__"></a>
 

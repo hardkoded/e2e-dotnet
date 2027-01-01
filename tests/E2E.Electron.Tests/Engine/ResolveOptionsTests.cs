@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E.Electron.Tests.Engine;
 
 /// <summary>Ported from <c>describe('resolveOptions')</c> in upstream's <c>packages/electron/tests/unit/engine.test.ts</c>.</summary>
@@ -111,13 +113,33 @@ public sealed class ResolveOptionsTests
     }
 
     [Fact]
-    public void Refuses_a_cwd_that_names_no_directory_from_the_project_root()
+    public async Task Refuses_a_cwd_that_names_no_directory_from_the_project_root_in_doctor_as_at_launch()
     {
         // Upstream's root is the test file's own directory, which holds `engine.test.ts`.
         var root = Directory.CreateTempSubdirectory("e2e-electron-cwd-").FullName;
         try
         {
             File.WriteAllText(Path.Combine(root, "engine.test.ts"), "");
+            Task<IReadOnlyList<EngineDoctorCheck>> Doctor(string cwd) =>
+                new ElectronSurface(
+                    ElectronOptionsResolver.Resolve(
+                        new ElectronOptions { ExecutablePath = Environment.ProcessPath, Cwd = cwd }
+                    )
+                ).DoctorAsync(
+                    new EngineDoctorInfo
+                    {
+                        ProjectRoot = root,
+                        App = new EngineAppInfo(),
+                        Env = new Dictionary<string, string?>(),
+                        TargetName = "electron",
+                        Headed = false,
+                        OnEvent = _ => { },
+                    }
+                );
+            var failed = Assert.Single(await Doctor("no-such-directory"), check => check.Id == "electron-cwd");
+            Assert.Equal(EngineDoctorStatus.Fail, failed.Status);
+            Assert.Matches("no-such-directory, which is not a directory", failed.Message);
+            Assert.DoesNotContain(await Doctor("."), check => check.Id == "electron-cwd");
             ElectronOptionsResolver.CheckCwd("electron({ cwd })", root, ".", false);
             ElectronOptionsResolver.CheckCwd("electron({ cwd })", root, null, false);
             var missing = Refused(() =>

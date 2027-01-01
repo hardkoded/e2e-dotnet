@@ -157,7 +157,7 @@ The app is the target's `app`, documented under [the app under test](/reference/
 - `app.launchArguments` holds the switches every launch gets: your app's own, and Electron's or Chromium's, such as `--lang=en-US`.
 - `App.OpenAsync()` launches the app and waits for a window to load. On an app that already runs it keeps that app and does not wait for a window again. Any window counts, so a splash screen may close first. `Screen` then reads the window that loaded.
 - Every test starts on an empty user-data directory of its own and ends with the app quit. `App.OpenAsync()` keeps an app that runs, `App.OpenAsync(new AppOpenOptions { Restart = true })` and `App.RestartAsync()` relaunch on the same data, and `Context.Storage.ClearAsync()` quits the app and empties its data, leaving it closed until the next `App.OpenAsync()`.
-- `Screen.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
+- `Screen.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, with `ACTION_FAILED` when the page does not load, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
 
 | Throws | When |
 | --- | --- |
@@ -359,7 +359,7 @@ Assert.That(file.SuggestedFilename, Is.EqualTo("report.csv"));
 ```
 
 - It returns the file where the app saved it as `AbsolutePath`, the same value as `Path`, and `SuggestedFilename`. The report keeps a copy as a `download` artifact, saved as `downloads/<NNN>.<ext>`, so a test that deletes or moves the file leaves the report's copy readable.
-- The engine saves a download in the `Downloads` folder of the test's [user-data directory](#userdatadir), not your own Downloads folder. A name already taken there gets a number, as `note (1).txt`: by a file there at launch, one the app wrote or saved there itself, or another download. An Electron older than 32 knows only the files there at launch and the downloads. A path the app sets in its own `will-download` handler stays as the app set it, with no number. A download that starts before the app's first window loads goes where the app would save it, and `WaitForDownloadAsync` does not see it.
+- The engine saves a download in the `Downloads` folder of the test's [user-data directory](#userdatadir), not your own Downloads folder. A name already taken there gets a number, as `note (1).txt`: by a file there at launch, one the app wrote or saved there itself, or another download. An Electron older than 32 knows only the files there at launch and the downloads. A name longer than 255 bytes is shortened to fit, with its extension kept, and `SuggestedFilename` keeps the full name. A path the app sets in its own `will-download` handler stays as the app set it, with no number. A download that starts before the app's first window loads goes where the app would save it, and `WaitForDownloadAsync` does not see it.
 - The wait includes the trigger's own time. A trigger that throws fails with its own error.
 
 | Throws | When |
@@ -593,7 +593,7 @@ await window.ReloadAsync();
 
 - `TitleAsync()` returns the document's title, or the OS window's when the document has none or does not answer.
 - `EvaluateAsync()` runs the function in the window's page, where the app's own globals are. It follows the rules of [`ElectronApp.EvaluateAsync`](#evaluateasync): the function is sent as text, and the argument and the result are plain JSON.
-- `ReloadAsync()` resolves once the document has loaded again. A `beforeunload` guard that cancels the unload is not bypassed, and `ReloadAsync()` times out with `ACTION_FAILED`.
+- `ReloadAsync()` resolves once the document has loaded again, and fails with `ACTION_FAILED` if the page does not load, for example when the server drops the connection. A `beforeunload` guard that cancels the unload is not bypassed, and `ReloadAsync()` times out with `ACTION_FAILED`. On a `webview` guest it reloads the guest alone.
 - `CloseAsync()` closes the window past any `beforeunload` guard, the app's last window too. Closing a window that already closed does nothing.
 - When the active window closes, the window that opened it is active again, else the one active before it that is still open, else the newest.
 - `ClickAsync()`, `DblClickAsync()`, `Screen.TapAtAsync()`, locator `PressAsync()`, and `Keyboard.PressAsync()` succeed when the action closes its own window and the app stays open.
@@ -605,7 +605,7 @@ await window.ReloadAsync();
 
 | Throws | When |
 | --- | --- |
-| `ACTION_FAILED` | `ActivateAsync`, `EvaluateAsync`, or `ReloadAsync` on a window that has closed. |
+| `ACTION_FAILED` | `ActivateAsync`, `EvaluateAsync`, or `ReloadAsync` on a window that has closed, or a `ReloadAsync` whose page does not load. |
 | `POLICY_DENIED` | `EvaluateAsync` with an argument that is or holds a secret. |
 | `INVALID_ARGUMENT` | `EvaluateAsync` with an argument that is not JSON, or a function that is not a function expression. |
 | `EVALUATE_FAILED` | The function `EvaluateAsync` ran threw. |
@@ -624,13 +624,13 @@ These hold on an Electron target and differ from a web target.
 | Long press | Holds for 800 ms by default, compared to 500 ms on the web. |
 | Upload | `SetInputFilesAsync` attaches files by path, resolved from the project root, or from memory, where a file keeps the `Name` and `MimeType` you give it. A file from memory has no path on disk, so `webUtils.getPathForFile()` returns an empty string for it: use a file path when the Electron app needs a disk-backed file. It works on a file `<input>` and on a button that opens a file chooser, and no files clears an input. An input with `webkitdirectory` takes one directory, alone, and gets the files under it. A path that names no file, a directory for any other input or beside other paths, files for an input with `webkitdirectory`, or a path that the file system cannot look up (a name too long, a link loop) is `INVALID_ARGUMENT`, and so are several files for a chooser that takes one. |
 | Read-only editors | `FillAsync()` on an element inside a `contenteditable` editor marked `aria-readonly="true"` fails with `it is read-only`. |
-| Crashed renderers | A crashed window fails reads with `APP_NOT_OPEN` until you reload it with `ElectronApp.EvaluateAsync()` or restart the app. A crash also adds an error to `App.Errors` and that window's `Errors`. See [Console logs and errors](#console-logs-and-errors). |
+| Crashed renderers | A crashed window fails reads and input with `APP_NOT_OPEN` until you reload it with `ReloadAsync()` or restart the app. A crash also adds an error to `App.Errors` and that window's `Errors`. See [Console logs and errors](#console-logs-and-errors). |
 | Video | The recording follows the active window, through `App.RestartAsync()` too, and is saved as one `.webm`. Encoding needs ffmpeg with VP9: the one `E2E_FFMPEG_PATH` names, else the one the engine downloaded before and keeps in the e2e cache, else the one on your `PATH`, else one the engine downloads on the first recording. A download that fails, or takes longer than 5 minutes, fails the recording with `ELECTRON_INSTALL_FAILED`, and the next recording tries again. On a platform with no build to download, recording fails with `UNSUPPORTED_CAPABILITY` until you set `E2E_FFMPEG_PATH`. |
 | Headless mode | Electron always opens windows unless your app hides them, and `--headed` has no effect. On Linux CI, run under `xvfb-run`. |
 
 ### Not supported yet
 
-- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it.
+- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it. Keyboard input to that screen first focuses its `<webview>` element in the host window, and fails with `ACTION_FAILED` when the element cannot take focus. In a packaged app built with the `EnableNodeCliInspectArguments` fuse off, the engine finds the element by the guest's URL, so input also fails when two `<webview>` elements in one window show the same URL.
 - Routes and cookies. Use `session.defaultSession` in [`ElectronApp.EvaluateAsync()`](#evaluateasync) instead.
 - Session save and restore.
 
@@ -640,7 +640,7 @@ Your tests can read console messages and uncaught errors from every window throu
 
 - `console.error()` and `console.assert()` map to `Error`, `console.warn()` maps to `Warning`, `console.debug()` and `console.trace()` map to `Debug`, and all other console methods map to `Info`. The engine skips calls with blank text.
 - Main-process console output appears in `App.Logs` only, with each line prefixed with `[main] `. Apps that disable the main-process inspector do not report main-process logs. Uncaught errors in the main process do not appear in `App.Errors`, which holds errors from windows and renderer crashes.
-- Same-site frames report logs and errors under their parent window. Workers and frames from another site do not appear in `Logs` or `Errors`.
+- Same-site frames report logs and errors under their parent window. Workers, frames from another site, and DevTools windows the app opens do not appear in `Logs` or `Errors`.
 - When a window's renderer crashes, `App.Errors` and that window's `Errors` add an entry with `Name` set to `Crash`, `Message` set to `a window's renderer crashed`, and an empty `Stack`.
 - Chromium's own messages, such as failed loads, and app dialogs appear in the test trace only.
 - A logged plain object or array prints from a short preview, such as `{a: 1, b: Object}`. A getter property prints as `undefined`, and an array-like value lists only its indexed items. A long list is cut with no mark.

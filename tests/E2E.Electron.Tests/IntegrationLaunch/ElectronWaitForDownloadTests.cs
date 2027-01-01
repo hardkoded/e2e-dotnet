@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 
@@ -101,5 +102,39 @@ public sealed class ElectronWaitForDownloadTests : IAsyncDisposable
         Assert.Equal("CANCELLED", Assert.IsAssignableFrom<E2EException>(failure).Code);
         Assert.Equal("context.waitForDownload cancelled", failure!.Message);
         Assert.False(triggered);
+    }
+
+    [Fact]
+    public async Task Fails_a_download_wait_at_once_when_the_app_cancels_the_download_inside_its_will_download_listener()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            """
+            app.whenReady().then(() => {
+              require('electron').session.defaultSession.on('will-download', (_event, item) => item.cancel());
+              const server = require('node:http').createServer((request, response) => {
+                if (request.url === '/') return response.end('<title>Loaded</title>');
+                response.setHeader('Content-Disposition', 'attachment; filename="report.txt"');
+                response.end('report');
+              });
+              server.listen(0, '127.0.0.1', () => new BrowserWindow({ show: false }).loadURL('http://127.0.0.1:' + server.address().port + '/'));
+            });
+            """
+        );
+        await app.App.OpenAsync();
+        var url = new Uri(new Uri(await app.Screen.Members<ElectronScreenMembers>().UrlAsync()), "/report.txt");
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            app.Electron.WaitForDownloadAsync(
+                () =>
+                    app.ElectronApp.EvaluateAsync(
+                        "({ BrowserWindow }, address) => BrowserWindow.getAllWindows()[0]?.webContents.downloadURL(address)",
+                        url.AbsoluteUri
+                    ),
+                TimeSpan.FromSeconds(20)
+            )
+        );
+
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Equal("the download of report.txt was cancelled", failure.Message);
     }
 }

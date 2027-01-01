@@ -144,7 +144,7 @@ Public types in the `E2E.Engine` namespace.
 | [NodeStates](/api/E2E.Engine/NodeStates/) | Boolean states a platform can report for one node. |
 | [Observation](/api/E2E.Engine/Observation/) | A redacted semantic snapshot of the current screen. |
 | [ObservationLimits](/api/E2E.Engine/ObservationLimits/) | Limits from the engine contract. Engines cut names and text before they reach the model. |
-| [ObservationPixels](/api/E2E.Engine/ObservationPixels/) | Upstream's ObservationPixels: an encoded image of the screen with every secure field covered, and its geometry. Named apart from the port's EngineScreenshot, which carries no geometry. |
+| [ObservationPixels](/api/E2E.Engine/ObservationPixels/) | Upstream's ObservationPixels: an encoded image of the screen and its geometry. Named apart from the port's EngineScreenshot, which carries no geometry. |
 | [ObserveOptions](/api/E2E.Engine/ObserveOptions/) | What an observation takes besides the tree. Upstream's EngineObserveOptions. |
 | [OperationContext](/api/E2E.Engine/OperationContext/) | What an engine call carries about the call itself. Upstream's OperationContext. origin, runId and attemptId are members here: upstream's signal is the CancellationToken every engine call takes, and timeoutMs is Timeout (or the per-call timeout of a read, such as ObserveAsync). |
 | [PageMembers](/api/E2E.Engine/PageMembers/) | What context shares with every screen of a web target: goto, url, and evaluate, on the tab the owner names. The context's name no screen, so they go to the tab shown; a screen's name that screen's tab. Read as context.Members&lt;PageMembers&gt;(). Upstream's PageMembers (web/src/page-members.ts), whose pageMembers builds them. |

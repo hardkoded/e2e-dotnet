@@ -29,7 +29,7 @@ Pointer input to one window of an Electron app, in viewport CSS pixels. Each cal
 ## Methods
 
 <a id="E2E_Electron_ElectronMouse_DownAsync_"></a>
-<a id="E2E_Electron_ElectronMouse_DownAsync_E2E_Electron_Cdp_MouseButton_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronMouse_DownAsync_E2E_Engine_Cdp_MouseButton_System_Threading_CancellationToken_"></a>
 
 ### DownAsync(MouseButton, CancellationToken)
 
@@ -45,7 +45,7 @@ Presses a button where the pointer is; the left one by default. Upstream's `down
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `button` | [MouseButton](/api/E2E.Electron.Cdp/MouseButton/) |  |
+| `button` | [MouseButton](/api/E2E.Engine.Cdp/MouseButton/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -74,7 +74,7 @@ Moves the pointer to a point of the viewport. Upstream's `move`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronMouse_UpAsync_"></a>
-<a id="E2E_Electron_ElectronMouse_UpAsync_E2E_Electron_Cdp_MouseButton_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronMouse_UpAsync_E2E_Engine_Cdp_MouseButton_System_Threading_CancellationToken_"></a>
 
 ### UpAsync(MouseButton, CancellationToken)
 
@@ -90,7 +90,7 @@ Releases a button where the pointer is; the left one by default. Upstream's `up`
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `button` | [MouseButton](/api/E2E.Electron.Cdp/MouseButton/) |  |
+| `button` | [MouseButton](/api/E2E.Engine.Cdp/MouseButton/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

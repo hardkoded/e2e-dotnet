@@ -96,8 +96,13 @@ internal static class Actionability
                                 args
                             )
                             .ConfigureAwait(false);
+                        if (!state!.Ok && state.Final)
+                        {
+                            throw ElectronErrors.NotActionable($"the element cannot take the action: {state.Reason}");
+                        }
+
                         if (
-                            state!.Ok
+                            state.Ok
                             && (check == NodeOps.CheckConnected || !await BlockedAsync(target).ConfigureAwait(false))
                         )
                         {
@@ -168,12 +173,7 @@ internal static class Actionability
             // A checkbox or radio a label draws has no box of its own: the click goes to the label, as on the web. The label is
             // scrolled into view before the waits below, so they read it where the touch finds it.
             var own = await ContentBoxAsync(target).ConfigureAwait(false);
-            var label =
-                scroll && own is null
-                    ? await devtools
-                        .CallOnAsync<LabelPointResult?>(window.Page, backendNodeId, NodeOps.LabelPoint, true)
-                        .ConfigureAwait(false)
-                    : null;
+            var fallback = scroll && own is null ? await FallbackBoxAsync(target, true).ConfigureAwait(false) : null;
             if (stable)
             {
                 var still = await CheckStableAsync(target, reason).ConfigureAwait(false);
@@ -203,16 +203,10 @@ internal static class Actionability
                 }
 
                 own = await ContentBoxAsync(target).ConfigureAwait(false);
-                label = null;
+                fallback = null;
             }
 
-            var box = own
-                ?? PointBox(
-                    label
-                        ?? await devtools
-                            .CallOnAsync<LabelPointResult?>(window.Page, backendNodeId, NodeOps.LabelPoint, false)
-                            .ConfigureAwait(false)
-                );
+            var box = own ?? fallback ?? await FallbackBoxAsync(target, false).ConfigureAwait(false);
             if (box is null)
             {
                 return (null, "it has no box on screen (hidden, or empty)");
@@ -351,9 +345,22 @@ internal static class Actionability
                 .Any(reason => InertReasons.Contains(reason.GetProperty("name").GetString() ?? ""));
     }
 
-    /// <summary>A point as the one-pixel box around it, so it clips and centres as any box does. Upstream's <c>pointBox</c>.</summary>
-    private static Box? PointBox(LabelPointResult? point) =>
-        point is null ? null : new Box(point.X - 0.5, point.Y - 0.5, 1, 1);
+    /// <summary>The box a node with no content box is reached through, as the page reads it. Upstream's <c>fallbackBox</c>.</summary>
+    private static async Task<Box?> FallbackBoxAsync(WaitTarget target, bool scroll)
+    {
+        var (devtools, window, backendNodeId) = (target.DevTools, target.Window, target.BackendNodeId);
+        if (scroll)
+        {
+            await devtools
+                .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoViewIfNeeded, true)
+                .ConfigureAwait(false);
+        }
+
+        var found = await devtools
+            .CallOnAsync<StableBoxResult>(window.Page, backendNodeId, NodeOps.StableBox, false)
+            .ConfigureAwait(false);
+        return found?.Box is { } box ? new Box(box.X, box.Y, box.Width, box.Height) : null;
+    }
 
     private static Box BoxOf(IReadOnlyList<double> quad)
     {
