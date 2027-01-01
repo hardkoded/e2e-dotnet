@@ -53,6 +53,9 @@ internal static class Emulator
     /// <summary>How long to wait for word from the ADB server before looking whether the emulator itself still runs.</summary>
     private static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long the lock screen of an emulator that just booted may take to leave.</summary>
+    private static readonly TimeSpan LockLeaves = TimeSpan.FromSeconds(10);
+
     // .NET-only: a process group of its own and output into the log, which `Process` cannot ask for. The shell takes the log as
     // `$0` and the emulator with its arguments as `$@`, and becomes the emulator, so its pid stays the child's.
     private const string Detached =
@@ -277,6 +280,7 @@ internal static class Emulator
         try
         {
             var booted = WaitUntilBooted(server, serial, (child, log), call);
+            UnlockBoot(server, serial, call);
             Reap(child);
             reaped = true;
             return booted;
@@ -293,6 +297,92 @@ internal static class Emulator
             Delete(log);
         }
     }
+
+    /// <summary>
+    /// The boot worked, and an app that is opened on a lock screen fails with a reason of its own.
+    /// </summary>
+    private static void UnlockBoot(Server server, string serial, Call call)
+    {
+        var unlocking = call.Capped(LockLeaves);
+        try
+        {
+            var device = server.Device(serial, unlocking);
+            LeaveLockScreen(device, unlocking);
+        }
+        catch (DriverFailureException)
+        {
+            // Upstream leaves the unlock's outcome out.
+        }
+    }
+
+    /// <summary>
+    /// Android starts on its lock screen, which no app opens over. A new virtual device has one that only takes a
+    /// swipe, and one with a credential is left to its owner.
+    /// </summary>
+    private static void LeaveLockScreen(Device device, Call call)
+    {
+        var started = Call.Now;
+        while (true)
+        {
+            string policy;
+            try
+            {
+                policy = device.Shell("dumpsys window policy", call).Text();
+            }
+            catch (DriverFailureException)
+            {
+                return;
+            }
+
+            var settings = KeyguardSettings(policy);
+            if (!PolicySays(settings, "showing"))
+            {
+                return;
+            }
+
+            if (PolicySays(settings, "secure"))
+            {
+                return;
+            }
+
+            device.Cmd(["window", "dismiss-keyguard"], call);
+            if (Call.Now - started >= LockLeaves)
+            {
+                return;
+            }
+
+            call.Wait(Poll);
+        }
+    }
+
+    // The keyguard settings Android prints under the `KeyguardServiceDelegate` heading.
+    private static List<string> KeyguardSettings(string policy)
+    {
+        var lines = policy.Split('\n');
+        var heading = Array.FindIndex(lines, line => line.Trim() == "KeyguardServiceDelegate");
+        if (heading < 0)
+        {
+            return [];
+        }
+
+        var indent = Indent(lines[heading]);
+        var settings = new List<string>();
+        for (var at = heading + 1; at < lines.Length; at++)
+        {
+            if (Indent(lines[at]) <= indent)
+            {
+                break;
+            }
+
+            settings.Add(lines[at].Trim());
+        }
+
+        return settings;
+    }
+
+    private static int Indent(string line) => line.Length - line.TrimStart().Length;
+
+    private static bool PolicySays(IReadOnlyList<string> settings, string flag) => settings.Contains($"{flag}=true");
 
     // Removes the boot's log, as far as it can be.
     [SlopwatchSuppress("SW003", "As upstream: a log that cannot be removed stays behind")]
