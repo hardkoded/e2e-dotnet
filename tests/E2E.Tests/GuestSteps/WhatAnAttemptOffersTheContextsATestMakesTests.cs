@@ -396,13 +396,13 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
                     [
                         (
                             E2E.Reports.ArtifactKind.Screenshot,
-                            "screenshots/guest-fake.png",
+                            "contexts/guest/screenshots/fake.png",
                             (string?)"guest",
                             (string?)"test-attempt:0"
                         ),
                         (
                             E2E.Reports.ArtifactKind.Screenshot,
-                            "screenshots/guest-fake-2.png",
+                            "contexts/guest/screenshots/fake-2.png",
                             "guest",
                             "test-attempt:1"
                         ),
@@ -418,11 +418,11 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
                 );
                 Assert.Equal(
                     "png-one",
-                    await File.ReadAllTextAsync(Path.Combine(sink.Dir, "screenshots/guest-fake.png"))
+                    await File.ReadAllTextAsync(Path.Combine(sink.Dir, "contexts/guest/screenshots/fake.png"))
                 );
                 Assert.Equal(
                     "png-two",
-                    await File.ReadAllTextAsync(Path.Combine(sink.Dir, "screenshots/guest-fake-2.png"))
+                    await File.ReadAllTextAsync(Path.Combine(sink.Dir, "contexts/guest/screenshots/fake-2.png"))
                 );
             }
             finally

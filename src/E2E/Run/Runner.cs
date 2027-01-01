@@ -295,6 +295,9 @@ internal sealed record RunOptions
     /// <summary>The environment the run's services resolve against: <see cref="ServicesEnv"/> for a multi-target run, else <see cref="Env"/>.</summary>
     internal IReadOnlyDictionary<string, string?>? ServiceEnv => ServicesEnv ?? Env;
 
+    /// <summary>The artifact store given in code, in place of the config's (upstream's <c>artifacts.store</c>): a JSON config cannot name one.</summary>
+    public IArtifactStore? ArtifactStore { get; init; }
+
     /// <summary>Runs with the trace cache off (<c>--no-cache</c>), overriding the config.</summary>
     public bool NoCache { get; init; }
 
@@ -2443,6 +2446,8 @@ internal static partial class Runner
             : base.Trace;
 
         protected override E2EConfig Config => config;
+
+        protected override IArtifactStore? ArtifactStore => options.ArtifactStore ?? base.ArtifactStore;
 
         // The test's own options win over the config's, as upstream's per-test options do.
         protected override TimeSpan TestTimeout => registered.Timeout ?? config.Timeout;

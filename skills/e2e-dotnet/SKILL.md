@@ -273,7 +273,9 @@ of either cancels the other, is a run error, and no test runs.
   a service it needs that the run did not start is `UNSUPPORTED_CAPABILITY`,
   and `Session` cannot be restored there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
-  `default` or `video`. A name is used once per test: it stays
+  `default` or `video`. Its screenshots, downloads, and recordings go under
+  `contexts/<name>/` in the attempt directory, and its engine's progress lines
+  start with `context "<name>": `. A name is used once per test: it stays
   taken after `CloseAsync()` (`INVALID_ARGUMENT`), and only a context that
   failed before its session opened frees it. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that

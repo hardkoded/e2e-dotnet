@@ -37,7 +37,7 @@ public sealed class ScreenStartRecordingInAMadeContextTests
         return (outcome, project);
     }
 
-    private static string Tail(string path) => string.Join('/', path.Split('/')[^2..]);
+    private static string Tail(string path) => string.Join('/', path.Split('/')[^4..]);
 
     [Fact]
     public async Task Keeps_the_recording_among_the_tests_artifacts_after_the_context_closed_with_the_tests_video_off()
@@ -49,7 +49,7 @@ public sealed class ScreenStartRecordingInAMadeContextTests
             Assert.True(attempt.Status == AttemptStatus.Passed, attempt.Error?.Message);
             var video = Assert.Single(attempt.Artifacts, artifact => artifact.Kind == ArtifactKind.Video);
             Assert.Equal("guest", video.Actor);
-            Assert.Equal("recordings/guest-001-checkout.webm", Tail(video.Path!));
+            Assert.Equal("contexts/guest/recordings/001-checkout.webm", Tail(video.Path!));
             Assert.True(File.Exists(Path.Combine(project.Dir, ".e2e", "results", video.Path!)));
             var stopped = attempt.Steps.First(step => step.Api == "screen.stopRecording");
             Assert.Equal([video.Id], stopped.Artifacts);
@@ -74,7 +74,7 @@ public sealed class ScreenStartRecordingInAMadeContextTests
             Assert.Equal(
                 [
                     ("guest", "https://videos.example.com/guest/1.mp4"),
-                    ("guest", "recordings/guest-001-checkout-part2.webm"),
+                    ("guest", "contexts/guest/recordings/001-checkout-part2.webm"),
                 ],
                 videos.Select(video => (video.Actor, video.Url ?? Tail(video.Path!)))
             );

@@ -85,6 +85,9 @@ internal interface IGuestSeat<in TOpened, out TTaken>
     /// </summary>
     TTaken? Take(TOpened opened);
 
+    /// <summary>Whether the attempt still waits for the opening: not taken, not failed, and not given up after the cleanup budget. Upstream's <c>pending</c>.</summary>
+    bool Pending { get; }
+
     /// <summary>
     /// Gives the seat back after the opening failed and its rejection reached the caller: nothing was opened, so nothing of it is left running in
     /// the test. Upstream's <c>release</c>.

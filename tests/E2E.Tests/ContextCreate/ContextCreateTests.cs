@@ -698,4 +698,223 @@ public sealed class ContextCreateTests
             project.Cleanup();
         }
     }
+
+    [Theory]
+    [InlineData("site")]
+    [InlineData("other")]
+    public async Task Keeps_notices_and_artifacts_under_the_client_name_after_it_closes_on(string target)
+    {
+        FakeScreensEngine? engine = null;
+        engine = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Artifacts = true,
+                Video = true,
+                Navigation = true,
+                Counter = true,
+                OnOpen = index =>
+                {
+                    engine!.Emit(index, new EngineEvent.Notice("browser ready"));
+                    return Task.CompletedTask;
+                },
+                OnNavigate = index => engine!.EmitDownloadAsync(index, "report body", "report.txt"),
+            }
+        );
+        var notices = new List<string>();
+        using var listening = E2E.RunEvents.Subscribe(new RunEventSubscriber("notices", runEvent =>
+            {
+                if (runEvent.Fact is R.NoticeEvent { Message: var message })
+                {
+                    lock (notices)
+                    {
+                        notices.Add(message);
+                    }
+                }
+            }));
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("receipt", async session =>
+                        {
+                            var buyer = await session.LaunchAsync(
+                                new TestLaunchOptions { Name = "buyer", Target = target }
+                            );
+                            await buyer.Screen.NavigateAsync("/");
+                            await buyer.Screen.ScreenshotAsync("receipt");
+                            await buyer.CloseAsync();
+                        }) { Targets = ["site"] }],
+                    TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                    {
+                        ["site"] = new(Definition: engine.Engine),
+                        ["other"] = new(Definition: engine.Engine),
+                    },
+                    Config = """
+                    {
+                      "video": "on",
+                      "targets": [
+                        { "name": "site", "app": { "url": "https://counter.test" } },
+                        { "name": "other", "app": { "url": "https://counter.test" } }
+                      ]
+                    }
+                    """,
+                }
+            );
+
+            var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "receipt").Attempts[0];
+            Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+            lock (notices)
+            {
+                Assert.Contains(notices, notice =>
+                    notice.EndsWith("context \"buyer\": browser ready", StringComparison.Ordinal)
+                );
+            }
+
+            var files = attempt
+                .Artifacts.Where(artifact => artifact.Actor == "buyer")
+                .Select(artifact => artifact.Path!)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+            Assert.Collection(
+                files,
+                file => Assert.Matches(@"/contexts/buyer/downloads/001\.txt\z", file),
+                file => Assert.Matches(@"/contexts/buyer/screenshots/001-receipt\.png\z", file),
+                file => Assert.Matches(@"/video/buyer\.webm\z", file)
+            );
+            var results = Path.Combine(project.Dir, ".e2e", "results");
+            foreach (var file in files)
+            {
+                Assert.True(File.Exists(Path.Combine(results, file)));
+            }
+
+            Assert.Equal(
+                "report body",
+                await File.ReadAllTextAsync(
+                    Path.Combine(results, files.Single(file => file.EndsWith(".txt", StringComparison.Ordinal)))
+                )
+            );
+            ReportSchema.AssertValidReport(outcome.Document!);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Reports_a_failed_release_even_if_the_test_catches_a_startup_failure_on_another_target()
+    {
+        var phone = new CoreFakeEngine
+        {
+            OnPrepareResult = _ => new EnginePrepareResult<object> { Workers = [new object()] },
+            OnEngineStart = () => throw new InvalidOperationException("startup failed"),
+            OnPrepareDispose = () => throw new InvalidOperationException("could not release device"),
+        };
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("caught startup", async session =>
+                        {
+                            var failed = await Assert.ThrowsAnyAsync<Exception>(() =>
+                                session.LaunchAsync(new TestLaunchOptions { Name = "buyer", Target = "phone" })
+                            );
+                            Assert.Contains("startup failed", failed.Message, StringComparison.Ordinal);
+                        }) { Targets = ["site"] }],
+                    TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                    {
+                        ["site"] = new(Definition: new CoreFakeEngine().Engine),
+                        ["phone"] = new(Definition: phone.Engine),
+                    },
+                    Config = """
+                    {
+                      "targets": [
+                        { "name": "site", "app": { "url": "https://counter.test" } },
+                        { "name": "phone", "app": { "url": "https://counter.test" } }
+                      ]
+                    }
+                    """,
+                }
+            );
+
+            var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "caught startup").Attempts[0];
+            Assert.Null(attempt.Error);
+            Assert.Equal(R.AttemptCleanup.Failed, attempt.Cleanup);
+            Assert.Contains(attempt.SecondaryErrors, error =>
+                error.Message.Contains("could not release device", StringComparison.Ordinal)
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Closing_another_context_leaves_unfinished_uploads_with_the_attempt()
+    {
+        var primaryClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Artifacts = true,
+                Navigation = true,
+                OnClose = index =>
+                {
+                    if (index == 0)
+                    {
+                        primaryClosed.TrySetResult();
+                    }
+                },
+            }
+        );
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("upload", async session =>
+                        {
+                            await session.App.OpenAsync();
+                            await session.Screen.ScreenshotAsync("primary");
+                            var other = await session.LaunchAsync(new TestLaunchOptions { Name = "other" });
+                            await other.CloseAsync();
+                        })],
+                    EngineDefinition = engine.Engine,
+                    ArtifactStore = new GatedStore(primaryClosed.Task),
+                    Config = """{ "timeout": 2000, "cleanupTimeout": 1000 }""",
+                }
+            );
+
+            var attempt = RunProject.ResultByTitle(outcome, "upload").Attempts[0];
+            Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+            Assert.Equal(R.AttemptCleanup.Complete, attempt.Cleanup);
+            Assert.Equal(
+                "store://primary",
+                attempt.Artifacts.First(artifact => artifact.Kind == R.ArtifactKind.Screenshot).Ref
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    // Upstream's `store`, whose `put` answers once the test's own context closed.
+    private sealed class GatedStore(Task primaryClosed) : IArtifactStore
+    {
+        public async Task<string> PutAsync(StoredArtifact artifact, CancellationToken cancellationToken)
+        {
+            await primaryClosed.WaitAsync(cancellationToken);
+            return "store://primary";
+        }
+    }
 }
