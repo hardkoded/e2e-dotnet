@@ -281,6 +281,7 @@ internal static class Emulator
         {
             var booted = WaitUntilBooted(server, serial, (child, log), call);
             UnlockBoot(server, serial, call);
+            call.Check();
             Reap(child);
             reaped = true;
             return booted;
