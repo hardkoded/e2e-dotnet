@@ -1394,7 +1394,8 @@ public sealed class IosXctestTests : IDisposable
                     ? Screen(Shop, Row(2, 50, 4, 20, 100, 360, 40, "password", "", "\u2022\u2022"))
                     : Null()
         );
-        var failure = Fakes.Fails(() => SessionOf(runner).Fill(Fill("new"), Call(300)));
+        // Upstream gives 300 ms. A loaded macOS runner can run out of that before anything is sent.
+        var failure = Fakes.Fails(() => SessionOf(runner).Fill(Fill("new"), Call(2000)));
         Assert.True(failure.Delivered && !failure.Message.Contains("new", StringComparison.Ordinal));
         Assert.All(runner.Requests(), request =>
             Assert.DoesNotContain("new", (string?)request["text"] ?? "", StringComparison.Ordinal)

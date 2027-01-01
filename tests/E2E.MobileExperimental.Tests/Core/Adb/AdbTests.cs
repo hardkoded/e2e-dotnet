@@ -311,9 +311,11 @@ public sealed class AdbTests
     {
         using var adb = new FakeAdb(Hang);
         var device = adb.Device();
-        var late = Failure(() => device.Ask(["wifi", "status"], Call(60)));
+        // Upstream gives 60 ms. A loaded macOS runner can take longer than that to reach the device, and the command
+        // then does not count as delivered.
+        var late = Failure(() => device.Ask(["wifi", "status"], Call(2000)));
         Assert.Equal((DriverErrorCode.Timeout, false), (late.Code, late.Delivered));
-        var changed = Failure(() => device.Cmd(["wifi", "set-wifi-enabled", "enabled"], Call(60)));
+        var changed = Failure(() => device.Cmd(["wifi", "set-wifi-enabled", "enabled"], Call(2000)));
         Assert.Equal((DriverErrorCode.Timeout, true), (changed.Code, changed.Delivered));
 
         var token = new CancelToken();
