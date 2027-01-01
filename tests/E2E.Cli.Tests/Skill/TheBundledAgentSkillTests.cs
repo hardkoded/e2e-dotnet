@@ -146,9 +146,35 @@ public sealed class TheBundledAgentSkillTests
     {
         foreach (var file in BundledSkill.ReadFiles())
         {
-            Assert.False(file.Content.Contains("--no-install", StringComparison.Ordinal), file.Relative);
-            Assert.False(Regex.IsMatch(file.Content, @"npx @e2edev/e2e (run|guide)\b"), file.Relative);
+            AssertUsesOnlyTheInstalledCli(file.Relative, file.Content);
         }
+
+        foreach (var skillDirectory in Directory.EnumerateDirectories(Path.Combine(RepoRoot(), "skills")))
+        {
+            var path = Path.Combine(skillDirectory, "SKILL.md");
+            Assert.True(File.Exists(path), path);
+            AssertUsesOnlyTheInstalledCli(path, File.ReadAllText(path));
+        }
+    }
+
+    /// <summary>Each skill file must use only the installed CLI: no <c>--no-install</c>, no bare <c>npx</c>/<c>bunx</c> e2e, and no scoped package name.</summary>
+    private static void AssertUsesOnlyTheInstalledCli(string relative, string content)
+    {
+        Assert.False(content.Contains("--no-install", StringComparison.Ordinal), relative);
+        Assert.False(Regex.IsMatch(content, @"\b(?:npx|bunx)\s+(?:-(?!-no-install\b)\S*\s+)*e2e\b"), relative);
+        Assert.False(content.Contains("@e2edev/e2e", StringComparison.Ordinal), relative);
+    }
+
+    /// <summary>The repo root, found above the test output by the <c>E2E.slnx</c> file.</summary>
+    private static string RepoRoot()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "E2E.slnx")))
+        {
+            root = root.Parent ?? throw new InvalidOperationException("no E2E.slnx above " + AppContext.BaseDirectory);
+        }
+
+        return root.FullName;
     }
 
     /// <summary>The <c>## </c> headings of a markdown file, in order, skipping fenced code blocks.</summary>

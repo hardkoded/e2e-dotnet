@@ -129,8 +129,8 @@ Pick the model in `agents.<name>.provider` and `model`:
 - A Claude Pro or Max plan cannot serve the agent. Use Copilot or an API key.
 - A model request that fails on the network or with a 408, 409, 429, or 5xx
   answer is sent again up to 5 times.
-- Logins live in `~/.config/e2e/oauth.json`, the file upstream's `npx e2e
-  login` writes, so a login made with either tool serves both.
+- Logins live in `~/.config/e2e/oauth.json`, the file upstream's
+  `e2e login` writes, so a login made with either tool serves both.
 - Subscriptions are for local runs. Use API keys in CI.
 
 Full reference: docs/features/signing-in.md, docs/reference/environment.mdx.
