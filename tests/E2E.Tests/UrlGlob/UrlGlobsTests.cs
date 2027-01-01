@@ -179,9 +179,15 @@ public sealed class UrlGlobsTests
     }
 
     [Fact]
-    public void Matches_a_raw_path_caret_against_the_percent_encoded_URL_Chromium_reports()
+    public void Matches_a_raw_path_caret_or_pipe_against_the_percent_encoded_URL_Chromium_reports()
     {
         Assert.True(Matches("/a^*", $"{Base}a%5E1"));
+        Assert.True(Matches("**/a|b", $"{Base}a%7Cb"));
+        Assert.True(Matches("**/a|b", $"{Base}a|b"));
+        Assert.True(Matches("/a|b", $"{Base}a%7Cb"));
+        Assert.True(Matches("/a|b", $"{Base}a|b"));
+        Assert.False(Matches("/a?x=|", $"{Base}a?x=%7C"));
+        Assert.False(Matches("/a%7Cb", $"{Base}a|b"));
     }
 
     [Fact]
