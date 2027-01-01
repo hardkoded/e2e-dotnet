@@ -192,10 +192,14 @@ public sealed class ToAPageTheTabHasTests
                         }
                     );
                 });
-                // The image that keeps each iframe document loading after it commits.
+                // The image that keeps each iframe document loading after it commits, until the gate opens.
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                gate.SetResult();
                 await browser.RouteAsync("**/late-font*", async route =>
                 {
-                    await Task.Delay(300);
+                    requested.TrySetResult();
+                    await gate.Task;
                     await route.FulfillAsync(new RouteFulfillResponse { ContentType = "image/png", Body = "" });
                 });
                 await browser.GotoAsync("/");
@@ -221,9 +225,21 @@ public sealed class ToAPageTheTabHasTests
                     browser.EvaluateAsync<string?>(
                         "() => { const frame = document.getElementById('moving').contentWindow; return frame === null ? null : `${frame.location.pathname} ${frame.document.readyState}`; }"
                     );
-                await browser.BackAsync();
+                async Task MoveAsync(Func<Task> move)
+                {
+                    gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var moving = move();
+                    await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Task.Delay(500);
+                    Assert.False(moving.IsCompleted, "the move ended while the iframe was still loading");
+                    gate.SetResult();
+                    await moving;
+                }
+
+                await MoveAsync(() => browser.BackAsync());
                 Assert.Equal("/form complete", await FrameStateAsync());
-                await browser.ForwardAsync();
+                await MoveAsync(() => browser.ForwardAsync());
                 Assert.Equal("/login complete", await FrameStateAsync());
                 Assert.Equal(app.Url.TrimEnd('/') + "/", await browser.UrlAsync());
             }

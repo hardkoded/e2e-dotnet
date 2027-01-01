@@ -6135,6 +6135,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     page.Download += onDownload;
                 }
 
+                subframes?.Arm();
                 Task<IResponse?> navigation =
                     delta < 0
                         ? NavigationError.RaiseAsync(

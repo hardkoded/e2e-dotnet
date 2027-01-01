@@ -25,8 +25,23 @@ public sealed partial class WebEngineAdapter
         // The move loads a new main document, whose load Playwright waits for: an iframe's history move does not end it.
         private bool _mainNavigating;
 
+        // Set once the move is about to be requested: what the frames did while the watch attached is not the move's.
+        private bool _armed;
+
         /// <summary>Completes once an iframe the move navigated has loaded its entry.</summary>
         public Task Moved => _moved.Task;
+
+        /// <summary>Forgets the frames' moves so far, right before the history move is requested (upstream's <c>subframeTraversals.clear()</c>).</summary>
+        public void Arm()
+        {
+            lock (_gate)
+            {
+                _subframeTraversals.Clear();
+                _movedSubframe = null;
+                _mainNavigating = false;
+                _armed = true;
+            }
+        }
 
         /// <summary>Watches <paramref name="page"/> and each of its cross-site iframes, which report on sessions of their own.</summary>
         [SlopwatchSuppress(
@@ -184,7 +199,7 @@ public sealed partial class WebEngineAdapter
         // Called under _gate.
         private void Complete()
         {
-            if (!_mainNavigating)
+            if (_armed && !_mainNavigating)
             {
                 _moved.TrySetResult();
             }
