@@ -1857,8 +1857,14 @@ internal sealed partial class AppProcess
             var type = @event.GetProperty("type").GetString();
             var message = @event.GetProperty("message").GetString() ?? "";
 
+            // A first script can open the dialog before Chromium marks the new page active in the browser process.
             async Task AnswerAsync(bool accept) =>
-                await session.SendAsync("Page.handleJavaScriptDialog", new { accept }).ConfigureAwait(false);
+                await PageTarget
+                    .RetryWhileCommittingAsync(
+                        () => session.SendAsync("Page.handleJavaScriptDialog", new { accept }),
+                        new Deadline(AnswerTime, TimeProvider.System)
+                    )
+                    .ConfigureAwait(false);
 
             if (type is not ("alert" or "confirm") || !report.Current())
             {
@@ -1977,8 +1983,7 @@ internal sealed partial class AppProcess
                 )
             : null;
         // The window was held for the scripts (`Watch`).
-        DevTools.StartWithReaderScripts(session);
-        var enabled = session.SendAsync("Page.enable");
+        var enabled = DevTools.StartWindow(session);
         Ignore(
             session
                 .SendAsync("Page.getFrameTree")
@@ -1996,8 +2001,6 @@ internal sealed partial class AppProcess
                     TaskScheduler.Default
                 )
         );
-        Ignore(session.SendAsync("Runtime.enable"));
-        Ignore(session.SendAsync("Log.enable"));
         // A hidden or background window still takes focus, as the window a user works in does.
         Ignore(session.SendAsync("Emulation.setFocusEmulationEnabled", new { enabled = true }));
         if (touch is not null)
