@@ -716,7 +716,7 @@ internal class DevTools
 
     /// <summary>
     /// Attaches to every window the app opens from here on, each held before its first document runs a script until
-    /// <see cref="StartWithReaderScripts"/> lets it go, and then lets an app that <see cref="HoldFirstWindows"/> held become ready. A window
+    /// <see cref="StartWindow"/> lets it go, and then lets an app that <see cref="HoldFirstWindows"/> held become ready. A window
     /// already running when this is sent is attached and not held. Upstream's <c>holdNewWindows</c>.
     /// </summary>
     /// <param name="root">The browser's root session.</param>
@@ -758,20 +758,25 @@ internal class DevTools
     }
 
     /// <summary>
-    /// Registers the scripts the reader depends on, before the app's own scripts in every document the window loads from here on and at once
-    /// in the one it already shows, then lets a held window run. A held window answers nothing until it runs, so the release goes out behind
-    /// the scripts without waiting for their answers: the session takes its commands in order. A window that was not held is not waiting, and
-    /// the release does nothing. Upstream's <c>startWithReaderScripts</c>.
+    /// Enables the window's page, runtime, and log domains and registers the scripts the reader depends on, before the app's own scripts in
+    /// every document the window loads from here on and at once in the one it already shows, then lets a held window run. A held window
+    /// answers nothing until it runs, so the release goes out behind the other commands without waiting for their answers: the session takes
+    /// its commands in order. The log domain is on first, so Chromium's messages about the first document are kept. A window that was not held
+    /// is not waiting, and the release does nothing. The task is <c>Page.enable</c>'s answer. Upstream's <c>startWindow</c>.
     /// </summary>
-    public static void StartWithReaderScripts(CdpSession session)
+    public static Task StartWindow(CdpSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
+        var enabled = session.SendAsync("Page.enable");
+        Ignore(session.SendAsync("Runtime.enable"));
+        Ignore(session.SendAsync("Log.enable"));
         foreach (var source in DocumentScripts.ReaderInitScripts)
         {
             Ignore(session.SendAsync("Page.addScriptToEvaluateOnNewDocument", new { source, runImmediately = true }));
         }
 
         Ignore(session.SendAsync("Runtime.runIfWaitingForDebugger"));
+        return enabled;
     }
 
     /// <summary>
