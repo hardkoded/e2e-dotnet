@@ -659,7 +659,7 @@ public sealed class PageTarget : IInputTarget
         try
         {
             return await Evaluate
-                .CallForPlainDataAsync(Session, objectId, source, arg, userGesture: true)
+                .CallForPlainDataAsync(Session, "screen.evaluate", objectId, source, arg, userGesture: true)
                 .ConfigureAwait(false);
         }
         finally

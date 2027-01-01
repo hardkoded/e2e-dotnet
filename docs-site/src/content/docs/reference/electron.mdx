@@ -337,12 +337,12 @@ await ElectronApp.EvaluateAsync(
 - It is sent as source text: it cannot close over the test's variables, so pass them as the argument.
 - `require` is not in scope inside it. Use the `electron` argument or `process.getBuiltinModule('node:fs')`.
 - The argument must be plain JSON: strings, finite numbers, booleans, `null`, and arrays and plain objects of them. A non-finite number or any other object is refused rather than changed on the way, as in the web engine's `EvaluateAsync`.
-- A promise is awaited. The result comes back as plain data: a function or a symbol is left out, as is a reference back to an object that holds it and anything nested more than 32 levels deep. A `bigint` comes back as a string and a `Date` as its JSON string.
+- A promise is awaited. The result comes back as plain data: a function or a symbol is left out, as is a reference back to an object that holds it and anything nested more than 32 levels deep. A `bigint` comes back as a string. A value with a `toJSON()` method, such as a `Date`, a `URL`, or a `DOMRect`, comes back as what `toJSON()` returns. A `Map`, a `Set`, an `Error`, or another class instance that would come back with no fields, such as a DOM element or a `NodeList`, is refused: copy the fields you need into a plain object, or return nothing. Any other class instance comes back as its own enumerable fields, leaving out the values among them that would be refused.
 
 | Throws | When |
 | --- | --- |
 | `POLICY_DENIED` | The argument is or holds a secret. |
-| `INVALID_ARGUMENT` | The argument is not JSON, or the function is not a function expression. |
+| `INVALID_ARGUMENT` | The argument is not JSON, the result holds a `Map`, `Set`, `Error`, or class instance with no fields and no `toJSON()`, or the function is not a function expression. |
 | `EVALUATE_FAILED` | The function threw. The error carries its message. |
 | `UNSUPPORTED_CAPABILITY` | The main process opened no inspector, as a packaged app built with the `EnableNodeCliInspectArguments` fuse off does. |
 | `APP_NOT_OPEN` | The app is not running, or quit while the function ran. |
@@ -608,7 +608,7 @@ await window.ReloadAsync();
 | --- | --- |
 | `ACTION_FAILED` | `ActivateAsync`, `EvaluateAsync`, or `ReloadAsync` on a window that has closed, or a `ReloadAsync` whose page does not load. |
 | `POLICY_DENIED` | `EvaluateAsync` with an argument that is or holds a secret. |
-| `INVALID_ARGUMENT` | `EvaluateAsync` with an argument that is not JSON, or a function that is not a function expression. |
+| `INVALID_ARGUMENT` | `EvaluateAsync` with an argument that is not JSON, a result that holds a `Map`, `Set`, `Error`, or class instance with no fields and no `toJSON()`, or a function that is not a function expression. |
 | `EVALUATE_FAILED` | The function `EvaluateAsync` ran threw. |
 
 ## Behavior on Electron

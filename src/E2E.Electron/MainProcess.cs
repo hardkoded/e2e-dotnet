@@ -114,7 +114,7 @@ public sealed class MainProcess
         Evaluate.CheckJsonArgument(arg, "app.evaluate");
         var objectId = await ElectronModuleAsync().ConfigureAwait(false);
         return await Evaluate
-            .CallForPlainDataAsync(_connection.Root, objectId, function, arg, [new { objectId }])
+            .CallForPlainDataAsync(_connection.Root, "app.evaluate", objectId, function, arg, [new { objectId }])
             .ConfigureAwait(false);
     }
 

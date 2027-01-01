@@ -49,6 +49,9 @@ public sealed class PlainDataTests
         const string Timer =
             "(() => { const timer = { delay: 50 }; timer.self = timer; timer.list = { head: timer, size: 1 }; return timer; })()";
         AssertEqual("""{"delay":50,"list":{"size":1}}""", PlainData(Timer));
+        const string Parented =
+            "(() => { class Node { constructor(name) { this.name = name; } toJSON() { return { name: this.name, parent: this.parent, child: this.child }; } } const parent = new Node('parent'); parent.child = new Node('child'); parent.child.parent = parent; return parent; })()";
+        AssertEqual("""{"name":"parent","child":{"name":"child"}}""", PlainData(Parented));
         AssertEqual(
             """{"a":{"x":1},"b":{"x":1}}""",
             PlainData("(() => { const shared = { x: 1 }; return { a: shared, b: shared }; })()")
@@ -56,10 +59,47 @@ public sealed class PlainDataTests
     }
 
     [Fact]
-    public void Sends_a_date_as_its_ISO_text_a_bigint_as_its_digits_and_skips_a_getter_that_throws()
+    public void Sends_a_value_with_toJSON_as_what_toJSON_returns_a_bigint_as_its_digits_and_skips_a_getter_that_throws()
     {
         const string Value =
-            "({ at: new Date('2026-01-02T03:04:05.000Z'), big: 12345678901234567890n, get broken() { throw new Error('no'); } })";
-        AssertEqual("""{"at":"2026-01-02T03:04:05.000Z","big":"12345678901234567890"}""", PlainData(Value));
+            "({ at: new Date('2026-01-02T03:04:05.000Z'), link: [new URL('https://example.com/a')], big: 12345678901234567890n, get broken() { throw new Error('no'); } })";
+        AssertEqual(
+            """{"at":"2026-01-02T03:04:05.000Z","link":["https://example.com/a"],"big":"12345678901234567890"}""",
+            PlainData(Value)
+        );
+        AssertEqual(
+            """{"model":{"x":1}}""",
+            PlainData("({ model: new (class Model { x = 1; toJSON() { return this; } })() })")
+        );
+    }
+
+    private static void Refuses(string value, string message) =>
+        Assert.Contains(
+            message,
+            Assert.Throws<InvalidOperationException>(() => PlainData(value)).Message,
+            StringComparison.Ordinal
+        );
+
+    [Fact]
+    public void Refuses_a_class_instance_with_no_toJSON_that_would_lose_its_data_names_where_it_is_and_keeps_the_fields_of_any_other_without_what_they_would_lose()
+    {
+        Refuses("new Map([['a', 1]])", "is a Map, which is not plain JSON");
+        Refuses("({ items: [1, new Set([2])] })", "holds a Set at .items[1]");
+        Refuses("({ get failure() { return new Error('boom'); } })", "holds an Error at .failure");
+        Refuses("({ cause: Object.assign(new Error('locked'), { code: 'E_LOCKED' }) })", "holds an Error at .cause");
+        Refuses(
+            "({ cause: require('node:vm').runInNewContext('Object.assign(new Error(\"locked\"), { code: \"E_LOCKED\" })') })",
+            "holds an Error at .cause"
+        );
+        Refuses("new (class Greeter { greet() { return 'hi'; } })()", "is a Greeter");
+        AssertEqual(
+            """{"delay":50,"list":[null]}""",
+            PlainData("new (class Emitter { delay = 50; handlers = new Map([['x', 1]]); list = [new Set([1])]; })()")
+        );
+        Refuses("({ form: new (class Form { field = new Map([['a', 1]]); })() })", "holds a Form at .form");
+        AssertEqual(
+            """[{},{"nested":{"x":1}}]""",
+            PlainData("[Object.create(null), { nested: Object.assign(Object.create(null), { x: 1 }) }]")
+        );
     }
 }
