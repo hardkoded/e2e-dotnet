@@ -1150,6 +1150,151 @@ public sealed class ContextAppsAndSettingsTests
         Assert.True(opened["relaunch"]!.GetValue<bool>());
     }
 
+    private const string CrashingApp = "dev.e2e.examples.maui";
+
+    private static JsonObject Buttons(params string[] ids) =>
+        FakeDeviceClient.NodesOnly(
+            ids.Select(
+                (id, position) =>
+                    N($"@e{position + 1}", type: "android.widget.Button", label: id, identifier: $"android:id/{id}")
+            )
+        );
+
+    private static async Task<string> Opened(MobileSurface session)
+    {
+        try
+        {
+            await session.OpenRequestedAppAsync(null, OperationContext.Test, CancellationToken.None);
+            return "opened";
+        }
+        catch (EngineException cause)
+        {
+            return cause.Message;
+        }
+    }
+
+    // Upstream's /^opened$/ for a success, and /crashed as it started/ for a failure.
+    private static bool Matches(string said, string outcome) =>
+        outcome == "opened" ? said == outcome : said.Contains(outcome, StringComparison.Ordinal);
+
+    private static Harness CrashHarness(IReadOnlyDictionary<string, LaunchArgumentValue?>? launchArguments = null)
+    {
+        var h = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android },
+            app: app => app with { BundleId = CrashingApp, LaunchArgumentValues = launchArguments }
+        );
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["session"] = "s",
+            ["appName"] = CrashingApp,
+            ["appBundleId"] = CrashingApp,
+        });
+        return h;
+    }
+
+    private static JsonObject AppState(string? package) =>
+        new()
+        {
+            ["platform"] = "android",
+            ["package"] = package,
+            ["activity"] = ".Main",
+        };
+
+    [Theory]
+    [InlineData(
+        "restarts an Android app that stays behind its crash dialog",
+        "com.android.launcher",
+        CrashingApp,
+        new[] { "aerr_app_info", "aerr_close" },
+        new[] { false, true },
+        "opened"
+    )]
+    [InlineData(
+        "fails when an Android app crashes again on that restart",
+        "com.android.launcher",
+        "com.android.launcher",
+        new[] { "aerr_app_info", "aerr_close" },
+        new[] { false, true },
+        "crashed as it started"
+    )]
+    [InlineData(
+        "fails when the crash dialog is still up after that restart and the app in front cannot be read",
+        "com.android.launcher",
+        null,
+        new[] { "aerr_app_info", "aerr_close" },
+        new[] { false, true },
+        "crashed as it started"
+    )]
+    [InlineData(
+        "leaves an Android app that may still answer as it is",
+        "com.android.launcher",
+        CrashingApp,
+        new[] { "aerr_close", "aerr_wait" },
+        new[] { false },
+        "opened"
+    )]
+    [InlineData(
+        "leaves an Android app in front as it is behind the crash dialog of another app",
+        CrashingApp,
+        CrashingApp,
+        new[] { "aerr_app_info", "aerr_close" },
+        new[] { false },
+        "opened"
+    )]
+    public async Task Handles_an_Android_app_behind_its_crash_dialog(
+        string name,
+        string front,
+        string? frontAfterRestart,
+        string[] buttons,
+        bool[] relaunches,
+        string outcome
+    )
+    {
+        var h = CrashHarness(new Dictionary<string, LaunchArgumentValue?> { ["deviceId"] = "default" });
+        var session = await h.Boot();
+        await session.OpenRequestedAppAsync(null, OperationContext.Test, CancellationToken.None);
+        var before = h.Fake.Calls.Count;
+        bool Restarted() =>
+            h
+                .Fake.Calls.Skip(before)
+                .Any(call => call.Method == DeviceMethods.AppsOpen && (bool?)call.Args?["relaunch"] == true);
+        h.Fake.Respond(DeviceMethods.CommandAppState, _ => AppState(Restarted() ? frontAfterRestart : front));
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            Restarted() && frontAfterRestart is not null ? FakeDeviceClient.SettingsSnapshot() : Buttons(buttons)
+        );
+
+        var said = await Opened(session);
+
+        Assert.True(Matches(said, outcome), $"{name}: {said}");
+        var launches = h
+            .Fake.Calls.Skip(before)
+            .Where(call => call.Method == DeviceMethods.AppsOpen)
+            .Select(call => call.Args!)
+            .ToList();
+        Assert.Equal(relaunches, launches.Select(open => (bool?)open["relaunch"] == true));
+        Assert.Equal(relaunches, launches.Select(open => open["launchArgs"] is not null));
+    }
+
+    [Theory]
+    [InlineData("fails when the app crashes as it starts", "com.android.launcher", "crashed as it started")]
+    [InlineData("opens an app that starts behind the crash dialog of another app", CrashingApp, "opened")]
+    public async Task Handles_an_Android_app_that_starts_behind_a_crash_dialog(
+        string name,
+        string inFront,
+        string outcome
+    )
+    {
+        var h = CrashHarness();
+        h.Fake.Respond(DeviceMethods.CommandAppState, _ => AppState(inFront));
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Buttons("aerr_close"));
+        var session = await h.Boot();
+
+        var said = await Opened(session);
+
+        Assert.True(Matches(said, outcome), $"{name}: {said}");
+        Assert.Single(h.Fake.Methods(), method => method == DeviceMethods.AppsOpen);
+    }
+
     [Fact]
     public async Task Leaves_the_first_Android_launch_after_a_storage_clear_to_the_test_with_its_own_extras()
     {
