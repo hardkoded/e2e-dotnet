@@ -66,7 +66,7 @@ internal sealed class AttemptGuestSessions
     private readonly Dictionary<CancellationTokenSource, string> _opening = [];
 
     // The openings not settled yet, each with the call it is: a cancelled one is still closing what it had opened.
-    private readonly Dictionary<Task, string> _unsettled = [];
+    private readonly Dictionary<Task, (string Call, CancellationTokenSource Opening)> _unsettled = [];
 
     // The openings that rejected, held until the body's end: a rejection nobody awaited cannot be collected and reported before then.
     private readonly List<Task> _faultedOpenings = [];
@@ -270,7 +270,7 @@ internal sealed class AttemptGuestSessions
         }
 
         CancelOpenings();
-        List<KeyValuePair<Task, string>> unsettled;
+        List<KeyValuePair<Task, (string Call, CancellationTokenSource Opening)>> unsettled;
         lock (_gate)
         {
             unsettled = [.. _unsettled];
@@ -281,7 +281,6 @@ internal sealed class AttemptGuestSessions
                 unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
             )
             .ConfigureAwait(false);
-        DropAbandonedOpenings();
 
         // An opening that took its seat before admission closed may have registered its session after the first snapshot.
         List<IGuestSession> late;
@@ -326,7 +325,7 @@ internal sealed class AttemptGuestSessions
         CancelOpenings();
 
         // A cancelled opening closes what it had opened by itself: the attempt only waits for that, so none of it runs into the next test.
-        List<KeyValuePair<Task, string>> unsettled;
+        List<KeyValuePair<Task, (string Call, CancellationTokenSource Opening)>> unsettled;
         lock (_gate)
         {
             unsettled = [.. _unsettled];
@@ -340,7 +339,6 @@ internal sealed class AttemptGuestSessions
                     )
             )
             .ConfigureAwait(false);
-        DropAbandonedOpenings();
 
         lock (_gate)
         {
@@ -479,21 +477,10 @@ internal sealed class AttemptGuestSessions
         }
     }
 
-    // The cancelled openings left after their wait outlasted the cleanup budget: the attempt gave them up, so what they find later is not its own.
-    private void DropAbandonedOpenings()
-    {
-        lock (_gate)
-        {
-            foreach (var opening in _opening.Keys.Where(opening => opening.IsCancellationRequested).ToList())
-            {
-                _opening.Remove(opening);
-            }
-        }
-    }
-
     // Waits for an opening the attempt cancelled within the cleanup budget; one still closing past it is the attempt's cleanup failure.
-    private async Task WaitOutAsync(Task opening, string call, long order)
+    private async Task WaitOutAsync(Task opening, (string Call, CancellationTokenSource Opening) waited, long order)
     {
+        var call = waited.Call;
         try
         {
             await Time.WithTimeout(
@@ -513,6 +500,7 @@ internal sealed class AttemptGuestSessions
         {
             lock (_gate)
             {
+                _opening.Remove(waited.Opening);
                 _failures.Add((order, cause));
             }
         }
@@ -541,8 +529,12 @@ internal sealed class AttemptGuestSessions
                 bool taking;
                 lock (_gate)
                 {
-                    _opening.Remove(opening);
+                    // A refused opening stays pending, so what closing it finds is still the attempt's (upstream's `take`).
                     taking = _taking && !opening.IsCancellationRequested;
+                    if (taking)
+                    {
+                        _opening.Remove(opening);
+                    }
                 }
 
                 return taking ? take(opened) : default;
@@ -586,7 +578,7 @@ internal sealed class AttemptGuestSessions
                 );
                 lock (_gate)
                 {
-                    _unsettled[settled] = call;
+                    _unsettled[settled] = (call, opening);
                 }
 
                 _ = settled.ContinueWith(
@@ -595,6 +587,7 @@ internal sealed class AttemptGuestSessions
                         lock (_gate)
                         {
                             _unsettled.Remove(finished);
+                            _opening.Remove(opening);
                         }
                     },
                     CancellationToken.None,

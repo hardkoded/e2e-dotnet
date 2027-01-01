@@ -401,10 +401,24 @@ internal sealed partial class TestLaunch
         // Upstream's onCleanup: what closing a failed opening found is the attempt's only while it still waits for that opening.
         void OnCleanup(Exception error)
         {
-            if (guest.Pending)
+            if (!guest.Pending)
             {
-                _hosting.OnLaunchCleanup?.Invoke(error);
+                return;
             }
+
+            // Redacted now, while the context's secrets are still shared: the report is written after they are withdrawn.
+            var redacted = Secrecy.Redact(error.Message);
+            _hosting.OnLaunchCleanup?.Invoke(
+                string.Equals(redacted, error.Message, StringComparison.Ordinal)
+                    ? error
+                    : new EngineException(
+                        error is E2EException coded ? coded.Code : EngineErrorCodes.EngineFailure,
+                        redacted
+                    )
+                    {
+                        Mapped = true,
+                    }
+            );
         }
 
         var notice = _hosting.Notice is { } hosted
