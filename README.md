@@ -148,6 +148,7 @@ The sample's agent test uses `claude-sonnet-5.5` on a GitHub Copilot plan and is
 | `E2E.GitHub` | Posts the run as a pull request comment |
 | `E2E.Acp` | Runs agent steps and `e2e explore` on Claude Code, Codex, or another coding agent over the Agent Client Protocol |
 | `E2E.Decision` | Decision-model executors and the decision test filter |
+| `E2E.VideoReview` | Experimental `ToPassVideoReviewAsync`: a model that reads video judges a recorded action against a reference recording |
 
 The mapping from upstream JavaScript packages to these .NET packages, and every deliberate difference, is in [COMPATIBILITY.md](https://www.hardkoded.com/e2e-dotnet/compatibility/).
 

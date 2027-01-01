@@ -16,6 +16,7 @@ internal sealed class PollScope(string owner)
 {
     private readonly Lock _gate = new();
     private readonly List<RunningPoll> _running = [];
+    private readonly List<Task> _cleanups = [];
     private bool _closed;
 
     /// <summary>Whether the phase has ended: what its work still does then is no test's, whichever one runs now. Upstream's <c>over</c>.</summary>
@@ -62,6 +63,38 @@ internal sealed class PollScope(string owner)
     }
 
     /// <summary>
+    /// Keeps the phase open until <paramref name="work"/> ends: what a matcher must finish even when it is abandoned. False, holding nothing,
+    /// once the phase has ended: a phase ends on another thread here, so a matcher holds before it starts and does not start then (.NET-only:
+    /// upstream's start and hold run in one turn). Upstream's <c>holdForCleanup</c>.
+    /// </summary>
+    public bool HoldForCleanup(Task work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        lock (_gate)
+        {
+            if (_closed)
+            {
+                return false;
+            }
+
+            _cleanups.Add(work);
+            return true;
+        }
+    }
+
+    /// <summary>Waits for the work held for cleanup, however it ends. Upstream's <c>settle</c>.</summary>
+    public async Task SettleAsync()
+    {
+        Task[] cleanups;
+        lock (_gate)
+        {
+            cleanups = [.. _cleanups];
+        }
+
+        await ((Task)Task.WhenAll(cleanups)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>
     /// Ends the scope when its phase has returned: every poll still running is cancelled and its later rejection observed. Returns the error naming
     /// them, at the line of the first, or null when every poll had settled. A caller whose phase was cut short (a timeout, a throw) may drop the
     /// error: the phase may have been awaiting the poll. Closing twice returns null the second time. Upstream's <c>close</c>.
@@ -99,7 +132,7 @@ internal sealed class PollScope(string owner)
             "STEP_NOT_AWAITED",
             TextRules.WithHint(
                 $"{owner} returned before {first.Label}{more} finished",
-                "put `await` in front of every expect.poll, resolves, rejects, and toPass matcher"
+                "put `await` in front of every expect.poll, resolves, rejects, toPass, and toPassVideoReview matcher"
             )
         );
         AbandonedWork.RelocateStack(error, first.Stack);
@@ -234,6 +267,30 @@ internal static class PollScopes
 
     /// <summary>The token of the <c>expect.poll</c> read this async flow is inside, or null outside one: it ends when the poll gives up on the read (upstream's <c>pollReadSignal</c>).</summary>
     public static CancellationToken? PollReadSignal() => ReadSignal.Value;
+
+    private const string ForbiddenRead = "e2e.forbiddenRead.v1";
+
+    /// <summary>
+    /// Fails with <c>INVALID_ARGUMENT</c> inside <c>toPass</c> or <c>expect.poll</c>, for work that must run once: the retry does not try
+    /// again on it. Upstream's <c>requireOutsideRead</c>.
+    /// </summary>
+    public static void RequireOutsideRead(string operation)
+    {
+        if (PollReadSignal() is null)
+        {
+            return;
+        }
+
+        var error = new TestException(
+            "INVALID_ARGUMENT",
+            operation + " cannot run inside toPass or expect.poll. Run it once after the retry."
+        );
+        error.Data[ForbiddenRead] = true;
+        throw error;
+    }
+
+    /// <summary>Whether <paramref name="error"/> is a refusal of <see cref="RequireOutsideRead"/> (upstream's <c>isForbiddenRead</c>).</summary>
+    public static bool IsForbiddenRead(Exception error) => error.Data[ForbiddenRead] is true;
 
     /// <summary>Whether this async flow is inside an <c>expect.poll</c> read (upstream's <c>insidePollRead</c>).</summary>
     public static bool InsidePollRead() => Reading.Value;

@@ -141,10 +141,13 @@ internal sealed class DeferredTeardownCommand(TestCommand inner) : DelegatingTes
                         catch
                         {
                             _ = polls.Close();
+                            polls.SettleAsync().GetAwaiter().GetResult();
                             throw;
                         }
 
-                        if (polls.Close() is { } notAwaited)
+                        var notAwaited = polls.Close();
+                        polls.SettleAsync().GetAwaiter().GetResult();
+                        if (notAwaited is not null)
                         {
                             throw notAwaited;
                         }

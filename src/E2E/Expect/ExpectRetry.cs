@@ -263,7 +263,7 @@ internal static class ExpectRetry
                             {
                                 throw;
                             }
-                            catch (SkipException)
+                            catch (Exception ex) when (ex is SkipException || PollScopes.IsForbiddenRead(ex))
                             {
                                 // The try ended: what it left running is cancelled, as for any other try that threw.
                                 await attempt.CancelAsync().ConfigureAwait(false);
@@ -398,9 +398,9 @@ internal static class ExpectRetry
         {
             throw;
         }
-        catch (SkipException)
+        catch (Exception ex) when (ex is SkipException || PollScopes.IsForbiddenRead(ex))
         {
-            // A skip ends the retry and propagates unchanged.
+            // A skip, or a refusal to run inside a retry, ends the retry and propagates unchanged.
             throw;
         }
         catch (Exception ex)

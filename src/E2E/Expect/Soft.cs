@@ -554,6 +554,22 @@ public sealed class SoftValueExpectation<T>
         return output;
     }
 
+    /// <summary>Runs a matcher another package adds to <see cref="ValueExpectation{T}"/>, keeping its failure.</summary>
+    internal async Task KeepAsync(Func<ValueExpectation<T>, Task> matcher)
+    {
+        try
+        {
+            await matcher(_expect).ConfigureAwait(false);
+        }
+        catch (TestException ex)
+        {
+            if (!_failures.Keep(ex))
+            {
+                throw;
+            }
+        }
+    }
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
     public async Task ToPassAsync(PassOptions? options = null, CancellationToken cancellationToken = default)
     {

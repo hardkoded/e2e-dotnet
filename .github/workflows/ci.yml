@@ -83,6 +83,7 @@ jobs:
           dotnet pack src/E2E.Acp/E2E.Acp.csproj -c Release --no-build -o artifacts --nologo
           unzip -l artifacts/E2E.Acp.*[0-9].nupkg | grep -q "build/relay/E2E.Acp.McpStdioRelay.dll"
           dotnet pack src/E2E.Decision/E2E.Decision.csproj -c Release --no-build -o artifacts --nologo
+          dotnet pack src/E2E.VideoReview/E2E.VideoReview.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Limrun/E2E.Limrun.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.BrowserStack/E2E.BrowserStack.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Argent.Mobile/E2E.Argent.Mobile.csproj -c Release --no-build -o artifacts --nologo
@@ -162,6 +163,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-dejavu-core
 
+      # The video review tests encode with it (upstream's spec.yml), and E2E_REQUIRE_VIDEO_TOOLS fails them without it.
+      - name: Install FFmpeg
+        run: sudo apt-get install -y -qq ffmpeg
+
       - name: Build
         run: dotnet build E2E.slnx --no-restore -c Release
 
@@ -176,6 +181,7 @@ jobs:
       - name: Test
         env:
           SHARD: ${{ matrix.shard }}
+          E2E_REQUIRE_VIDEO_TOOLS: "1"
         run: ./.github/scripts/test-shard.sh "$SHARD"
 
       - name: Test (TUnit)

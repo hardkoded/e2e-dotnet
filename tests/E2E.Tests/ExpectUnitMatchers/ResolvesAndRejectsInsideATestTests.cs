@@ -23,7 +23,7 @@ public sealed class ResolvesAndRejectsInsideATestTests
         var error = scope.Close();
         Assert.Equal("STEP_NOT_AWAITED", error?.Code);
         Assert.Equal(
-            "the test body returned before expect(...).resolves.toBe(...) finished; put `await` in front of every expect.poll, resolves, rejects, and toPass matcher",
+            "the test body returned before expect(...).resolves.toBe(...) finished; put `await` in front of every expect.poll, resolves, rejects, toPass, and toPassVideoReview matcher",
             error?.Message
         );
         Assert.Contains(

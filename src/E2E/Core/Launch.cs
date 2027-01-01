@@ -296,6 +296,12 @@ public static class Launch
         }
 
         CheckEngine(definition, "prepare");
+        // What the runtime is prepared with is shared only once a context opens, and a recording made before then may show it.
+        if (options?.Secrets is { Count: > 0 } || options?.SecretProviders is { Count: > 0 })
+        {
+            Secrecy.NoteAppSecret();
+        }
+
         return new PreparedEngine(engine, handle, definition, options ?? new PrepareOptions(), fixtures);
     }
 

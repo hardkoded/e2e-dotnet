@@ -552,7 +552,7 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
     private const string SourceFile = "ExpectPollScope/ExpectPollNotAwaitedInARunTests.cs";
 
     private const string NotAwaited =
-        @"returned before expect\.poll\(\.\.\.\)\.toBe\(\.\.\.\) finished; put `await` in front of every expect\.poll, resolves, rejects, and toPass matcher\z";
+        @"returned before expect\.poll\(\.\.\.\)\.toBe\(\.\.\.\) finished; put `await` in front of every expect\.poll, resolves, rejects, toPass, and toPassVideoReview matcher\z";
 
     [GeneratedRegex(NotAwaited, RegexOptions.None, matchTimeoutMilliseconds: 5000)]
     private static partial Regex NotAwaitedPattern();

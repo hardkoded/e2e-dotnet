@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Tests.Video;
+using E2E.Tests.VideoEncoding;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.Lifecycle;
@@ -897,7 +899,7 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
-    public async Task Records_a_video_started_mid_attempt_at_the_viewport_size_each_time_it_starts()
+    public async Task Records_a_video_started_mid_attempt_at_the_viewport_size_with_a_frame_every_40_ms_each_time_it_starts()
     {
         using var site = await FixtureApp.StartAsync();
         using var dir = new TempDirectory();
@@ -918,6 +920,14 @@ public sealed class WebEngineLifecycleTests
         Assert.Equal(["video/video.webm", "video/video-part2.webm"], segments.Select(segment => segment.Relative()));
         foreach (var segment in segments)
         {
+            // toPassVideoReview reads one frame in every 40 ms of a recording. Passes unread on a machine with no ffprobe.
+            if (VideoTools.Supported)
+            {
+                var times = FrameTimes(segment.Absolute());
+                Assert.True(times.Count > 1, segment.Relative());
+                Assert.Equal(Enumerable.Range(0, times.Count).Select(frame => frame * 40L), times);
+            }
+
             var frame = await LastFrameAsync(viewer, await File.ReadAllBytesAsync(segment.Absolute()));
             Assert.True(frame.Width == viewport.Width && frame.Height == viewport.Height, segment.Relative());
             Assert.True(frame.Padded < 0.01, segment.Relative() + " padded");
@@ -1084,6 +1094,19 @@ public sealed class WebEngineLifecycleTests
             },
             CancellationToken.None
         );
+
+    private static List<long> FrameTimes(string file) =>
+        [
+            .. Encoding
+                .UTF8.GetString(
+                    VideoTools.Run(
+                        VideoTools.Ffprobe,
+                        ["-v", "error", "-show_entries", "packet=pts_time", "-of", "csv=p=0", file]
+                    )
+                )
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => (long)Math.Round(double.Parse(line.TrimEnd(','), CultureInfo.InvariantCulture) * 1000)),
+        ];
 
     private sealed class TempDirectory : IDisposable
     {

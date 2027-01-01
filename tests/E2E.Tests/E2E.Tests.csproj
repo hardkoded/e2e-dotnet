@@ -29,6 +29,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/E2E/E2E.csproj" />
+    <ProjectReference Include="../../src/E2E.VideoReview/E2E.VideoReview.csproj" />
     <!-- e2e cache ls: the listing the trace cache tests read. -->
     <ProjectReference Include="../../src/E2E.Cli/E2E.Cli.csproj" />
     <!-- The Electron intake of the DOM conformance goldens: the engine's DevTools, and the test window and binary of the Electron tests. -->
