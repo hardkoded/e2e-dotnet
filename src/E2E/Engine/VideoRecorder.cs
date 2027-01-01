@@ -216,23 +216,32 @@ internal sealed class VideoRecorder(string artifactsDir, WebScreencastOptions? o
     }
 
     /// <summary>
-    /// The page's size in CSS pixels: the emulated viewport, else the window's, measured in the page, since a null
-    /// viewport follows the window and Playwright then reports no size of its own. Upstream's <c>currentViewport</c>.
+    /// The viewport a segment without an explicit size records at: the page's own viewport (innerWidth/innerHeight,
+    /// which include a classic scrollbar), else the emulated viewport. Upstream's <c>viewportOf</c> and its fallback;
+    /// the port's fallback is the emulated viewport, since a null viewport follows the window and Playwright then
+    /// reports no size of its own.
     /// </summary>
     internal static async Task<WebViewport> CurrentViewportAsync(IPage page)
     {
-        if (page.ViewportSize is { } emulated)
+        try
         {
-            return new WebViewport(emulated.Width, emulated.Height);
+            var measured = await PageWorld
+                .PageEvaluateAsync<System.Text.Json.JsonElement>(
+                    page,
+                    "() => ({ width: window.innerWidth, height: window.innerHeight })"
+                )
+                .ConfigureAwait(false);
+            return new WebViewport(measured.GetProperty("width").GetInt32(), measured.GetProperty("height").GetInt32());
         }
+        catch
+        {
+            if (page.ViewportSize is { } emulated)
+            {
+                return new WebViewport(emulated.Width, emulated.Height);
+            }
 
-        var measured = await PageWorld
-            .PageEvaluateAsync<System.Text.Json.JsonElement>(
-                page,
-                "() => ({ width: window.innerWidth, height: window.innerHeight })"
-            )
-            .ConfigureAwait(false);
-        return new WebViewport(measured.GetProperty("width").GetInt32(), measured.GetProperty("height").GetInt32());
+            throw;
+        }
     }
 
     /// <summary>Waits up to <paramref name="timeout"/> for the segment's first frame.</summary>
