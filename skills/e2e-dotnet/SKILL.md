@@ -316,6 +316,9 @@ of either cancels the other, is a run error, and no test runs.
   forward. They give it a new page with the tab's history and, on Chromium,
   its session storage, but no `history.state`. A crashed
   cross-site iframe counts as a crashed tab: reload the page, not the frame.
+  While a tab is crashed, the `WebContext` route, media, init script, clock,
+  and network calls and `Context.Storage.GetAsync()` fail the same way.
+  `SetViewportAsync` refuses a negative size with `INVALID_ARGUMENT`.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes

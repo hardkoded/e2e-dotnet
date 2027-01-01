@@ -281,6 +281,30 @@ public sealed class SurfaceLifecycleTests
     }
 
     [Fact]
+    public async Task Opens_the_app_on_its_own_budget_when_it_joins_a_page_that_an_earlier_call_gave_up_on()
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync();
+        var (entered, release) = world.PauseNextNewPage();
+        var opening = world.Session.OpenAsync(
+            BaseUrl,
+            OperationContext.Test with
+            {
+                Timeout = TimeSpan.FromMilliseconds(30),
+            },
+            CancellationToken.None
+        );
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var rejected = Assert.ThrowsAsync<EngineException>(() => opening);
+        world.Clock.Advance(TimeSpan.FromMilliseconds(40));
+        Assert.Equal(EngineErrorCodes.OperationTimeout, (await rejected).Code);
+        // Not through app.open, which waits its turn: this call joins the page still being opened.
+        var reopened = WebEngineAdapter.EnsurePageAsync(world.Session);
+        release.SetResult();
+        await reopened;
+        Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);
+    }
+
+    [Fact]
     public async Task Collects_saved_video_segments_after_ordinary_context_replacement_fails()
     {
         await using var world = await SurfaceLifecycleWorld.StartAsync(artifacts: true);

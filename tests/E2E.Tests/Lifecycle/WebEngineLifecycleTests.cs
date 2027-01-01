@@ -169,7 +169,7 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
-    public async Task Reopens_the_app_on_a_fresh_browser_after_Chromium_is_killed()
+    public async Task Fails_with_ENGINE_FAILURE_after_Chromium_is_killed_then_reopens_the_app_on_a_fresh_browser_also_when_a_state_reset_comes_first()
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await E2ESession.StartAsync(
@@ -184,28 +184,44 @@ public sealed class WebEngineLifecycleTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync();
-            var browser = WebEngineAdapter.SurfaceOf(session.WebSession())!.Context().Browser!;
-            var cdp = await browser.NewBrowserCDPSessionAsync();
-            var info = await cdp.SendAsync("SystemInfo.getProcessInfo");
-            var pid = info!
-                .Value.GetProperty("processInfo")
-                .EnumerateArray()
-                .First(process => process.GetProperty("type").GetString() == "browser")
-                .GetProperty("id")
-                .GetInt32();
-            var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            browser.Disconnected += (_, _) => disconnected.TrySetResult();
-            using (var process = System.Diagnostics.Process.GetProcessById(pid))
+            async Task KillAsync()
             {
-                process.Kill();
+                var browser = WebEngineAdapter.SurfaceOf(session.WebSession())!.Context().Browser!;
+                var cdp = await browser.NewBrowserCDPSessionAsync();
+                var info = await cdp.SendAsync("SystemInfo.getProcessInfo");
+                var pid = info!
+                    .Value.GetProperty("processInfo")
+                    .EnumerateArray()
+                    .First(process => process.GetProperty("type").GetString() == "browser")
+                    .GetProperty("id")
+                    .GetInt32();
+                var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                browser.Disconnected += (_, _) => disconnected.TrySetResult();
+                using (var process = System.Diagnostics.Process.GetProcessById(pid))
+                {
+                    process.Kill();
+                }
+
+                await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(30));
             }
 
-            await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await session.App.OpenAsync();
+            await KillAsync();
+
+            var lost = await Assert.ThrowsAsync<EngineException>(() =>
+                session.Screen.GetByRole("heading").CountAsync()
+            );
+            Assert.Equal(EngineErrorCodes.EngineFailure, lost.Code);
+            Assert.Contains("CDP transport disconnected", lost.Message, StringComparison.Ordinal);
 
             await session.App.OpenAsync();
-            Assert.Equal(1, await session.Screen.GetByRole("heading").CountAsync());
+            await Expect.That(session.Screen.GetByRole("heading")).ToHaveTextAsync("Home");
             Assert.Single(WebEngineAdapter.SurfaceOf(session.WebSession())!.Context().Pages);
+
+            await KillAsync();
+            await session.Context.Storage.ClearAsync();
+            await session.App.OpenAsync();
+            await Expect.That(session.Screen.GetByRole("heading")).ToHaveTextAsync("Home");
         });
     }
 

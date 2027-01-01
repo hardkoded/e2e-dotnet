@@ -19,7 +19,8 @@ internal static class WebSupport
     /// </summary>
     public static async Task<ViewportSize> CurrentViewportAsync(IPage page, OperationBudget budget)
     {
-        if (page.ViewportSize is { } emulated)
+        // A zero side leaves that axis to the browser, so the window is asked.
+        if (page.ViewportSize is { Width: > 0, Height: > 0 } emulated)
         {
             return new ViewportSize { Width = emulated.Width, Height = emulated.Height };
         }

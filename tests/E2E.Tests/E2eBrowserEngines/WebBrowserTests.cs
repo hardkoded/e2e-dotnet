@@ -20,7 +20,8 @@ namespace E2E.Tests.E2eBrowserEngines;
 /// <c>e2e-browser</c>; without Playwright's build a test returns at once, as upstream's <c>it.skipIf(!ready)</c> skips it.
 /// <c>has its pinned build installed where the run requires it</c> is about the <c>e2e-browser</c> builds and has no counterpart.
 /// </summary>
-[Collection(BrowserCollection.Name)]
+// Runs alone: one test sets TMPDIR for the whole process.
+[Collection(Store.ProcessEnvironment.Name)]
 public sealed class WebBrowserTests
 {
     private const string Page = """
@@ -298,6 +299,72 @@ public sealed class WebBrowserTests
                 $"{site.Url.TrimEnd('/')}/echo?{round}"
             );
             await web.WaitForURLAsync($"**/echo?{round}");
+        }
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Reads_the_tree_of_the_document_a_navigation_commits_while_the_old_one_unloads(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var site = await TinySite.StartAsync(context =>
+        {
+            switch (context.Request.Url!.AbsolutePath)
+            {
+                case "/hiding":
+                    return TinySite.RespondAsync(
+                        context,
+                        "<!doctype html><h1>Leaving</h1><script>addEventListener('pagehide', () => { navigator.sendBeacon('/hidden'); const end = Date.now() + 2000; while (Date.now() < end); });</script>"
+                    );
+                case "/hidden":
+                    hidden.TrySetResult();
+                    context.Response.Close();
+                    return Task.CompletedTask;
+                case "/moved":
+                    return TinySite.RespondAsync(context, "<!doctype html><h1>Moved</h1>");
+                default:
+                    return TinySite.RespondAsync(context, Page);
+            }
+        });
+        await using var client = await LaunchAsync(browser, site.Url);
+        var web = Assert.IsType<WebContext>(client);
+        await client.Screen.NavigateAsync("/hiding");
+        await web.EvaluateAsync<object>("() => { window.location.href = \"/moved\"; }");
+        await hidden.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains("Moved", await client.Screen.TreeAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Opens_the_page_when_TMPDIR_is_a_relative_path(BrowserName browser)
+    {
+        if (OperatingSystem.IsWindows() || !await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        var directory = Directory.CreateTempSubdirectory("e2e-relative-tmp-").FullName;
+        try
+        {
+            using var relative = Store.ProcessEnvironment.Set(
+                "TMPDIR",
+                Path.GetRelativePath(Directory.GetCurrentDirectory(), directory)
+            );
+            using var site = await StartSiteAsync();
+            await using var client = await LaunchAsync(browser, site.Url);
+            await client.Screen.NavigateAsync("/");
+            Assert.Contains("Load total", await client.Screen.TreeAsync(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 
