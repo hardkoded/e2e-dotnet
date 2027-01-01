@@ -8123,9 +8123,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 // A later call sizes the shown tab itself: this one's size must not land after it.
-                if (request == Volatile.Read(ref _viewportRequests) && _page is { } current && current != shown)
+                if (_page is { } current && current != shown)
                 {
-                    await budget.WithinAsync(SetViewportAsync(current, width, height, budget)).ConfigureAwait(false);
+                    await budget
+                        .WithinAsync(
+                            SetViewportAsync(current, width, height, budget, superseded: () =>
+                                request != Volatile.Read(ref _viewportRequests)
+                            )
+                        )
+                        .ConfigureAwait(false);
                 }
 
                 // The size is the attempt's: a tab in the background is sized now when a call names it, and the others when shown or named.
@@ -8275,7 +8281,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
-        private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
+        private async Task SetViewportAsync(
+            IPage page,
+            int width,
+            int height,
+            OperationBudget? budget = null,
+            Func<bool>? superseded = null
+        )
         {
             var bound = ViewportBound(budget);
             var token = budget?.CancellationToken ?? CancellationToken.None;
@@ -8288,6 +8300,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 budget?.ThrowIfExpired();
+                // Asked under the gate, so a later write either ran already or runs after this one.
+                if (superseded?.Invoke() == true)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
                 var revision = NextViewportRevision(page);
                 var write = page.SetViewportSizeAsync(width, height);
                 using var writeLimit = CancellationTokenSource.CreateLinkedTokenSource(token);
