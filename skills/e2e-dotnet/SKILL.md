@@ -22,7 +22,9 @@ answered to fade.
 
 Read the one reference that matches the request before doing anything else.
 Each stands on its own; a reference names another topic only for a side
-trip. The installed tool prints the same text with `e2e guide <topic>`
+trip. Commands in this skill use the installed `e2e` tool, which stops
+instead of downloading a missing e2e.
+The installed tool prints the same text with `e2e guide <topic>`
 (`e2e guide` alone prints this page), and `e2e mcp` serves it as
 `e2e://guide/<topic>`, and `e2e session` drives the same live
 session from a shell without an MCP client. Differences from the TypeScript
@@ -381,6 +383,11 @@ of either cancels the other, is a run error, and no test runs.
   The agent reads `<secret:name>` for a value in a tool's description and its schema's `description`, `title` and `$comment`; keep secrets out of the rest of a tool definition.
 - With a decision model and a text model, the executor offers `upload` on file inputs and on buttons and links
   that open a file chooser.
+- **Safe targets and data:** test local or preview apps with synthetic
+  data. Ask before a test or exploration touches production, uses a real
+  account, spends money or messages people. Agent steps can send page
+  text and screenshots to the configured model provider. Check reports,
+  traces and videos for private data before sharing them.
 - **Reuse existing code:** extend the existing tests, helpers, and page
   objects instead of duplicating setup or locators.
 - **Agent instructions:** one goal per test, the wording on screen, real
