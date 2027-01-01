@@ -196,17 +196,22 @@ internal static unsafe partial class Actions
     {
         const uint cbGetCurSel = 0x0147;
         const uint cbSetCurSel = 0x014E;
-        try
+        // The list is only a diagnostic: a control that cannot be walked has its items probed below.
+        List<string> Listed()
         {
-            var (_, listed) = FindOption(element, option);
-            if (listed.Count > 0)
+            try
             {
-                return listed;
+                return FindOption(element, option).Available;
+            }
+            catch (Failure)
+            {
+                return [];
             }
         }
-        catch (Failure)
+
+        if (Listed() is { Count: > 0 } listed)
         {
-            // The list is only a diagnostic: a control that cannot be walked has its items probed below.
+            return listed;
         }
 
         if (count == 0 || !Win32DropdownList(combo))
