@@ -182,7 +182,7 @@ public sealed class ScreensTests
     }
 
     [Fact]
-    public async Task Reads_a_background_windows_URL_runs_code_in_its_page_and_fills_a_field_there_by_CSS_selector()
+    public async Task Reads_a_background_windows_URL_runs_code_in_its_page_fills_a_field_there_by_CSS_selector_and_fails_an_evaluate_the_window_closes_under()
     {
         await using var app = await PublicApp.LaunchAsync(ThreeWindows());
         await app.App.OpenAsync();
@@ -193,6 +193,11 @@ public sealed class ScreensTests
 
         Assert.Equal("Second!", await EvaluateAsync<string>(second, "(suffix) => document.title + suffix", "!"));
         await FailsAsync(() => EvaluateAsync(second, "() => { throw new Error('boom'); }"), "boom");
+        var third = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
+        var thrown = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            EvaluateAsync(third, "() => { setTimeout(() => window.close(), 0); throw new Error('Target closed'); }")
+        );
+        Assert.Equal("EVALUATE_FAILED", thrown.Code);
 
         await Locator(second, ".note").FillAsync("kept");
         await Expect.That(Locator(second, ".note")).ToHaveValueAsync("kept");
@@ -202,7 +207,10 @@ public sealed class ScreensTests
             Assert.ThrowsAny<E2EException>(() => Locator(second, " ")).Message
         );
 
-        await second.CloseAsync();
+        var closed = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            EvaluateAsync(second, "() => new Promise(() => setTimeout(() => window.close(), 0))")
+        );
+        Assert.Equal("ACTION_FAILED", closed.Code);
 
         await FailsAsync(() => UrlAsync(second), "has closed");
         await FailsAsync(() => EvaluateAsync(second, "() => 1"), "has closed");

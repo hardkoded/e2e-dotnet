@@ -30,4 +30,15 @@ internal static class SurfaceWindowsSupport
     public static AppWindow OpenWindow(WindowRegistry windows, string id, Func<string, JsonNode?>? answer = null) =>
         windows.Add(new PageTarget(id, AnsweringSession.Create(answer), $"file:///{id}.html"))
         ?? throw new InvalidOperationException($"window {id} was not registered");
+
+    /// <summary>The answer of one page read, as the reader's script gives it: a JSON string of upstream's <c>PageRead</c>.</summary>
+    public static JsonNode ReadAnswer(string title, string nodes = """[{"parent":-1}]""", string ids = """["n1"]""") =>
+        new JsonObject
+        {
+            ["result"] = new JsonObject
+            {
+                ["value"] =
+                    $$$"""{"nodes":{{{nodes}}},"ids":{{{ids}}},"truncated":false,"title":"{{{title}}}","viewport":{"width":800,"height":600},"selected":{},"invalid":{}}""",
+            },
+        };
 }

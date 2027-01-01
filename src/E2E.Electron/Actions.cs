@@ -1596,7 +1596,7 @@ internal static class Actions
     /// operation's end. A window whose main frame went to another document since it had <paramref name="navigations"/> of them navigated rather
     /// than closed, and one the caller stopped waiting for is not taken as closed. Upstream's <c>closedAlone</c>.
     /// </summary>
-    private static async Task<bool> ClosedAloneAsync(PageTarget page, Budget budget, int navigations)
+    internal static async Task<bool> ClosedAloneAsync(PageTarget page, Budget budget, int navigations)
     {
         var signal = budget.Call.Signal;
         if (signal.IsCancellationRequested)

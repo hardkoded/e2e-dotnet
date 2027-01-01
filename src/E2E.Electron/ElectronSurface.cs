@@ -39,6 +39,9 @@ internal sealed partial class ElectronSurface
     private static readonly TimeSpan s_crashReloadWait = TimeSpan.FromSeconds(2);
 
     /// <summary>How long the read that hands the trace an action's screen may take.</summary>
+    /// <summary>How often a read with no open window looks for one. Upstream's <c>WINDOW_POLL_MS</c>.</summary>
+    private static readonly TimeSpan s_windowPoll = TimeSpan.FromMilliseconds(50);
+
     private static readonly TimeSpan s_traceRead = TimeSpan.FromSeconds(1);
 
     /// <summary>How long a window gets to say its document's title.</summary>
@@ -512,7 +515,8 @@ internal sealed partial class ElectronSurface
         string? screen,
         Deadline deadline,
         Func<AppWindow, Task<T>> readWindow,
-        StrongBox<AppWindow?>? named = null
+        StrongBox<AppWindow?>? named = null,
+        CancellationToken signal = default
     )
         where T : class
     {
@@ -522,7 +526,21 @@ internal sealed partial class ElectronSurface
             var where = _windows.Resolve(screen);
             if (where is CallWindow.None)
             {
-                return null;
+                var now = DateTimeOffset.UtcNow;
+                if (deadline.Expired(now))
+                {
+                    return null;
+                }
+
+                if (!_app.Running)
+                {
+                    throw _app.NotRunning();
+                }
+
+                // The app is between windows, as when it swaps its only one: the next one is waited for.
+                named.Value = null;
+                await Task.Delay(Min(s_windowPoll, deadline.Remaining(now)), signal).ConfigureAwait(false);
+                continue;
             }
 
             if (where is CallWindow.Closed closed)
@@ -587,6 +605,32 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>
+    /// Reads the window the operation goes to, again after a navigation replaced the document being read, while the call has time
+    /// to. Upstream's <c>readThroughNavigation</c>.
+    /// </summary>
+    private async Task<WindowRead?> ReadThroughNavigationAsync(string? screen, Budget budget)
+    {
+        while (true)
+        {
+            try
+            {
+                return await ReadTargetAsync(screen, Never()).ConfigureAwait(false);
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                var navigated =
+                    cause is E2EException
+                        ? cause is EngineException { Code: EngineErrorCodes.NodeStale }
+                        : ElectronErrors.TornDown(cause);
+                if (!navigated || !budget.Live() || budget.Waits.Expired(budget.Clock.GetUtcNow()))
+                {
+                    throw;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether work on a window failed because the window closed, which can happen before its close event arrives. It is forgotten here,
     /// so the caller goes on with the window shown in its place. Upstream's <c>closedUnder</c>.
     /// </summary>
@@ -606,10 +650,10 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(operation);
         return await Budgets
-            .WithBudgetAsync(operation, "observe", async _ =>
+            .WithBudgetAsync(operation, "observe", async budget =>
             {
                 // An observation (the agent's, failure evidence) never waits on a crashed window.
-                var raw = await ReadTargetAsync(operation.Screen, Never()).ConfigureAwait(false);
+                var raw = await ReadThroughNavigationAsync(operation.Screen, budget).ConfigureAwait(false);
                 if (raw is null)
                 {
                     return new EngineSnapshot(
@@ -646,14 +690,14 @@ internal sealed partial class ElectronSurface
                 // would make each step of a test whose app crashed take it.
                 var sink = _attempt?.Screen;
                 var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
-                var located = await InTargetAsync(operation.Screen, In(wait), window =>
-                        Locate.LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null)
+                var located = await InTargetAsync(
+                        operation.Screen,
+                        In(wait),
+                        window => Locate.LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null),
+                        signal: operation.Signal
                     )
-                    .ConfigureAwait(false);
-                if (located is null)
-                {
-                    return [];
-                }
+                    .ConfigureAwait(false)
+                    ?? throw ElectronErrors.InvalidState("the app has no open window");
 
                 if (sink is not null && located.Screen is { } screen)
                 {
@@ -1057,6 +1101,7 @@ internal sealed partial class ElectronSurface
         }
 
         Evaluate.CheckJsonArgument(arg, api);
+        var navigations = window.Page.DocumentNavigations;
         // Its message is the test's, never read for a pattern.
         var run = RunTranslatingAsync(
             () => window.Page.EvaluateInPageAsync(function, arg),
@@ -1065,7 +1110,27 @@ internal sealed partial class ElectronSurface
         // A cancelled step never awaits it.
         Absorb(run);
         // Not input: a timeout is the function's, and nothing the engine sent may have committed.
-        return await Budgets.WithBudgetAsync(operation, api, _ => run).ConfigureAwait(false);
+        return await Budgets
+            .WithBudgetAsync(operation, api, async budget =>
+            {
+                try
+                {
+                    return await run.ConfigureAwait(false);
+                }
+                catch (Exception cause) when (cause is not (E2EException or OperationCanceledException))
+                {
+                    if (
+                        ElectronErrors.ClosedWindow(cause)
+                        && await Actions.ClosedAloneAsync(window.Page, budget, navigations).ConfigureAwait(false)
+                    )
+                    {
+                        throw new TestException("ACTION_FAILED", $"{api}: the window has closed", cause);
+                    }
+
+                    throw;
+                }
+            })
+            .ConfigureAwait(false);
     }
 
     /// <summary><c>screen.reload()</c> as <paramref name="api"/>: the window's document loaded again. Upstream's <c>reloadWindow</c>.</summary>
@@ -1430,6 +1495,14 @@ internal sealed partial class ElectronSurface
         }
 
         var download = finished ?? throw ElectronErrors.InvalidState("the download was lost");
+        if (download.State == "interrupted")
+        {
+            throw new TestException(
+                "ACTION_FAILED",
+                $"download failed: Electron interrupted the download of {download.Filename} before it finished"
+            );
+        }
+
         if (download.State != "completed")
         {
             throw new EngineException(

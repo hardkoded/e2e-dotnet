@@ -137,4 +137,63 @@ public sealed class ElectronWaitForDownloadTests : IAsyncDisposable
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.Equal("the download of report.txt was cancelled", failure.Message);
     }
+
+    [Fact]
+    public async Task Fails_a_download_wait_at_once_when_the_app_cancels_the_download_from_its_own_updated_listener()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            """
+            app.whenReady().then(() => {
+              require('electron').session.defaultSession.on('will-download', (_event, item) => item.once('updated', () => item.cancel()));
+              const server = require('node:http').createServer((request, response) => {
+                if (request.url === '/') return response.end('<title>Loaded</title><a href="/export" download="report.csv">Export</a>');
+                response.write(' '.repeat(2048));
+              });
+              server.listen(0, '127.0.0.1', () => new BrowserWindow({ show: false }).loadURL('http://127.0.0.1:' + server.address().port + '/'));
+            });
+            """
+        );
+        await app.App.OpenAsync();
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            app.Electron.WaitForDownloadAsync(
+                () => app.Screen.GetByRole("link", "Export").TapAsync(),
+                TimeSpan.FromSeconds(20)
+            )
+        );
+
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Equal("the download of report.csv was cancelled", failure.Message);
+    }
+
+    [Fact]
+    public async Task Fails_a_download_wait_at_once_when_the_server_answers_the_download_with_an_error_status()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            """
+            app.whenReady().then(() => {
+              const server = require('node:http').createServer((request, response) => {
+                if (request.url === '/') return response.end('<title>Loaded</title><a href="/export" download="report.csv">Export</a>');
+                response.statusCode = 500;
+                response.end('boom');
+              });
+              server.listen(0, '127.0.0.1', () => new BrowserWindow({ show: false }).loadURL('http://127.0.0.1:' + server.address().port + '/'));
+            });
+            """
+        );
+        await app.App.OpenAsync();
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            app.Electron.WaitForDownloadAsync(
+                () => app.Screen.GetByRole("link", "Export").TapAsync(),
+                TimeSpan.FromSeconds(20)
+            )
+        );
+
+        Assert.Equal("ACTION_FAILED", failure.Code);
+        Assert.Equal(
+            "download failed: Electron interrupted the download of report.csv before it finished",
+            failure.Message
+        );
+    }
 }
