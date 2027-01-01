@@ -232,9 +232,8 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Equal(2, fake.Opens);
     }
 
-    // Partial: upstream's direct failure holds the two failures as entries of `errors`; the port joins them in one message (#4966).
     [Fact]
-    public async Task Partial_ReportsFailedStartupCleanupToTheRuntimeOwnerOrTheDirectCaller()
+    public async Task ReportsFailedStartupCleanupToTheRuntimeOwnerOrTheDirectCaller()
     {
         var fake = new CoreFakeEngine
         {
@@ -257,7 +256,12 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
                 }.Engine
             )
         );
-        Assert.Equal("ENGINE_FAILURE", ErrorSerializer.Classify(direct).Code);
+        Assert.Equal("ENGINE_FAILURE", direct.Data["code"]);
+        Assert.Collection(
+            Assert.IsType<AggregateException>(direct).InnerExceptions,
+            error => Assert.Contains("startup failed", error.Message, StringComparison.Ordinal),
+            error => Assert.Contains("release failed", error.Message, StringComparison.Ordinal)
+        );
         var message = ErrorSerializer.Classify(direct).Message;
         Assert.Equal(1, message.Split("startup failed").Length - 1);
         Assert.Contains("release failed", message, StringComparison.Ordinal);
