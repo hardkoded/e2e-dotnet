@@ -36,16 +36,16 @@
     "slug": "api/E2E.Electron"
   },
   {
-    "label": "E2E.Electron.Cdp",
-    "slug": "api/E2E.Electron.Cdp"
-  },
-  {
-    "label": "E2E.Electron.InPage",
-    "slug": "api/E2E.Electron.InPage"
-  },
-  {
     "label": "E2E.Engine",
     "slug": "api/E2E.Engine"
+  },
+  {
+    "label": "E2E.Engine.Cdp",
+    "slug": "api/E2E.Engine.Cdp"
+  },
+  {
+    "label": "E2E.Engine.InPage",
+    "slug": "api/E2E.Engine.InPage"
   },
   {
     "label": "E2E.Internal",

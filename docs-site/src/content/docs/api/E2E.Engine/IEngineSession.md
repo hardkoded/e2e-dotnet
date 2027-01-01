@@ -1118,8 +1118,8 @@ Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken)
 ```
 
 
-Captures the viewport as a PNG for `toHaveScreenshot`, with animations stopped, the text caret hidden,
-and every secure field covered before the image leaves the engine. Engines that declare
+Captures the viewport as a PNG for `toHaveScreenshot`, with animations stopped and the text caret hidden.
+Engines that declare
 [Screenshot](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Screenshot) implement it.
 
 **Parameters**

@@ -765,7 +765,8 @@ public Task SetViewportAsync(int width, int height, CancellationToken cancellati
 ```
 
 
-Sets the viewport size for the rest of the attempt. A negative side fails with `INVALID_ARGUMENT`, and a size the browser rejects leaves the one before.
+Sets the viewport size for the rest of the attempt. A negative side fails with `INVALID_ARGUMENT`, and a size the
+browser rejects leaves the one before.
 
 **Parameters**
 

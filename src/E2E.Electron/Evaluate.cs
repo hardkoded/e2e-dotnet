@@ -83,7 +83,7 @@ public static class Evaluate
         {
             ["objectId"] = objectId,
             ["functionDeclaration"] =
-                $"async function (...args) {{ return ({PlainData})(await ({source})(...args)); }}",
+                $"async function (...args) {{ return ({PlainData})(await ({Settle})(() => ({source})(...args))); }}",
             ["arguments"] = callArguments,
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
@@ -116,13 +116,39 @@ public static class Evaluate
         return result.TryGetProperty("value", out var value) ? value.Clone() : null;
     }
 
-    /// <summary>What a thrown value says of itself, on one line. Upstream's <c>describeException</c>.</summary>
+    /// <summary>
+    /// Runs the function and throws what it threw again as its message: the protocol reports a thrown string by value, so
+    /// <see cref="DescribeException"/> reads every line of it, and of a plain object's <c>message</c>. Upstream's <c>settle</c>.
+    /// </summary>
+    private const string Settle = """
+        async function settle(run) {
+          try {
+            return await run();
+          } catch (cause) {
+            let message = 'the function threw a value that cannot be printed';
+            try {
+              const own = cause?.message;
+              message = cause instanceof Error || typeof own !== 'string' ? String(cause) : own;
+            } catch {
+              // The default message stands.
+            }
+            throw message;
+          }
+        }
+        """;
+
+    /// <summary>What a thrown value says of itself: a thrown string whole, else the first line. Upstream's <c>describeException</c>.</summary>
     public static string DescribeException(JsonElement details)
     {
         var text = details.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
         if (!details.TryGetProperty("exception", out var exception))
         {
             return text;
+        }
+
+        if (exception.TryGetProperty("value", out var message) && message.ValueKind == JsonValueKind.String)
+        {
+            return message.GetString() ?? "";
         }
 
         if (

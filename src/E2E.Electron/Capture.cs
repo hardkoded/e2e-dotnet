@@ -169,15 +169,19 @@ internal static partial class Capture
             );
             var ratio = await pixelRatio.ConfigureAwait(false);
             // A clip is in the document's coordinates, so the window's is where the document is scrolled to. It is the window's
-            // whole inner size, scrollbars included, as a capture with no clip is.
+            // whole inner size, scrollbars included, as a capture with no clip is. The clip is read in the page's zoomed pixels.
+            var zoom =
+                scrolled.TryGetProperty("zoom", out var z) && z.ValueKind == System.Text.Json.JsonValueKind.Number
+                    ? z.GetDouble()
+                    : 1;
             if (ratio != 1)
             {
                 clip = new
                 {
-                    x = scrolled.GetProperty("pageX").GetDouble(),
-                    y = scrolled.GetProperty("pageY").GetDouble(),
-                    width,
-                    height,
+                    x = scrolled.GetProperty("pageX").GetDouble() * zoom,
+                    y = scrolled.GetProperty("pageY").GetDouble() * zoom,
+                    width = width * zoom,
+                    height = height * zoom,
                     scale = 1 / ratio,
                 };
             }

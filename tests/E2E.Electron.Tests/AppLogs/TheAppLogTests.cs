@@ -53,4 +53,32 @@ public sealed class TheAppLogTests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task Leaves_what_the_DevTools_of_an_app_window_logs_out_of_app_logs()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            $$"""app.whenReady().then(() => new BrowserWindow({ show: false }).loadURL({{PublicApp.Literal(PublicApp.DataUrl("<title>Loaded</title>"))}}));"""
+        );
+        await app.App.OpenAsync();
+
+        await app.ElectronApp.EvaluateAsync(
+            """
+            async ({ BrowserWindow }) => {
+              const contents = BrowserWindow.getAllWindows()[0]?.webContents;
+              if (contents === undefined) throw new Error('the app has no window');
+              const opened = new Promise((resolve) => contents.once('devtools-opened', () => resolve()));
+              contents.openDevTools({ mode: 'detach', activate: false });
+              await opened;
+              await contents.devToolsWebContents?.executeJavaScript("console.error('from devtools')");
+              await contents.executeJavaScript("console.log('from the window')");
+            }
+            """
+        );
+
+        async Task<List<string>> TextsAsync() =>
+            (await app.App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList();
+        await DomReads.PollUntilAsync(TextsAsync, texts => texts.Contains("from the window"));
+        Assert.Equal(["from the window"], await TextsAsync());
+    }
 }

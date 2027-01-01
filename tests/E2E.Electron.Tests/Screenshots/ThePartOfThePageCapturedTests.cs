@@ -4,8 +4,10 @@
 
 using System.Text.Json;
 using E2E.Electron.Tests.IntegrationLaunch;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using static E2E.Electron.Tests.Screenshots.ScreenshotsHelpers;
+using Core = E2E;
 using ElectronReading = E2E.Electron.Tests.IntegrationLaunch.Reading;
 
 namespace E2E.Electron.Tests.Screenshots;
@@ -40,6 +42,64 @@ public sealed class ThePartOfThePageCapturedTests : IAsyncLifetime
         Assert.Equal((width, height, 1.0), (pixels!.Width, pixels.Height, pixels.Scale));
         // Scrolled into the green half: the document's top, which a clip that ignored the scroll would show, is red.
         Assert.Equal([0, 128, 0], new ElectronReading.Image(pixels.Data).At(width / 2, height / 2));
+    }
+
+    [Fact]
+    public async Task Shows_the_agent_the_part_of_the_page_a_scrolled_zoomed_window_shows_one_image_pixel_per_CSS_pixel_on_a_dense_display()
+    {
+        var images = new List<ModelImage>();
+        var calls = 0;
+        var model = new ScriptedModel(request =>
+        {
+            if (calls++ == 0)
+            {
+                return ModelResponses.Call("screenshot", new { });
+            }
+
+            // The image a tool result answered with, which the port sends in the user turn after it; not one the step opened with.
+            images.AddRange(
+                request
+                    .Messages.Where(message =>
+                        message.Content?.Contains("attached to the result of screenshot", StringComparison.Ordinal)
+                        == true
+                    )
+                    .SelectMany(message => message.Images ?? [])
+            );
+            return ModelResponses.Done("passed", "Looked at the window.");
+        });
+        var page =
+            "<body style=\"margin:0;overflow-x:hidden\"><div style=\"height:2000px;background:rgb(255,0,0)\"></div><div style=\"height:2000px;background:rgb(0,128,0)\"></div></body>";
+        await using var app = await PublicApp.LaunchAsync(
+            $$"""
+            require('electron').Menu.setApplicationMenu(null);
+            app.whenReady().then(() => new BrowserWindow({ show: {{s_shown}}, width: 400, height: 300 }).loadURL({{PublicApp.Literal(
+                PublicApp.DataUrl(page)
+            )}}));
+            """,
+            new Core.LaunchOptions
+            {
+                App = new Core.LaunchApp { LaunchArguments = ["--force-device-scale-factor=2"] },
+                Agents = new Dictionary<string, AgentOptions> { ["default"] = new() { Model = model } },
+            }
+        );
+        await app.App.OpenAsync();
+
+        await app.ElectronApp.EvaluateAsync(
+            "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(2)"
+        );
+        await DomReads.PollUntilAsync(
+            () => app.ScreenEvaluateAsync<double>("() => devicePixelRatio"),
+            ratio => ratio == 4
+        );
+        await app.ScreenEvaluateAsync<object>("() => scrollTo(0, 2500)");
+        var width = await app.ScreenEvaluateAsync<int>("() => innerWidth");
+        var height = await app.ScreenEvaluateAsync<int>("() => innerHeight");
+        await app.Context.Agent.ActAsync("Look at the window");
+
+        var image = Assert.Single(images);
+        var decoded = new ElectronReading.Image(image.Data);
+        Assert.Equal((width, height), (image.Width, image.Height));
+        Assert.Equal([0, 128, 0], decoded.At(width / 2, height / 2));
     }
 
     [Fact]

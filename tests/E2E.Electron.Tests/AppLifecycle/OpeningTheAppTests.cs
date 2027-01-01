@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.Versioning;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Electron.Tests.IntegrationLaunch;
 using E2E.Electron.Tests.Support;
@@ -66,7 +67,7 @@ public sealed class OpeningTheAppTests
     }
 
     [Fact]
-    public async Task Lists_a_webview_guest_as_a_separate_screen()
+    public async Task Lists_a_webview_guest_as_a_separate_screen_that_reloads_without_its_host()
     {
         const string page = "<title>Host</title><webview src=\"data:text/html,<title>Guest</title>\"></webview>";
         await using var app = await PublicApp.LaunchAsync(
@@ -78,6 +79,22 @@ public sealed class OpeningTheAppTests
 
         Assert.Equal("Host", await app.Screen.TitleAsync());
         Assert.False(await guest.IsActiveAsync());
+
+        var host = app.Screen.Members<ElectronScreenMembers>();
+        var inGuest = guest.Members<ElectronScreenMembers>();
+        await host.EvaluateAsync("() => { Reflect.set(window, 'kept', true); }", null);
+        await inGuest.EvaluateAsync("() => { Reflect.set(window, 'kept', true); }", null);
+        await inGuest.ReloadAsync();
+
+        Assert.False(await guest.IsClosedAsync());
+        var kept = await inGuest.EvaluateAsync("() => Reflect.get(window, 'kept') ?? null", null);
+        Assert.True(kept is null or JsonElement { ValueKind: JsonValueKind.Null });
+        Assert.Equal(
+            JsonValueKind.True,
+            Assert
+                .IsType<JsonElement>(await host.EvaluateAsync("() => Reflect.get(window, 'kept') ?? null", null))
+                .ValueKind
+        );
     }
 
     [Fact]
@@ -338,5 +355,25 @@ public sealed class OpeningTheAppTests
 
         Assert.Equal("de", await app.ScreenEvaluateAsync<string>("() => navigator.language"));
         Assert.Equal("de", await app.EvaluateAsync<string>("({ app }) => app.commandLine.getSwitchValue('lang')"));
+    }
+
+    [FactSkipOnWindows]
+    public async Task Opens_the_app_when_TMPDIR_is_a_relative_path()
+    {
+        // The engine reads TMPDIR as it makes the attempt's data directory. This suite runs one test at a time, so no other test sees it.
+        var previous = Environment.GetEnvironmentVariable("TMPDIR");
+        var relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), Path.GetTempPath());
+        Environment.SetEnvironmentVariable("TMPDIR", relative);
+        try
+        {
+            await using var app = await PublicApp.OneWindowAsync("<title>Loaded</title>");
+
+            Assert.Equal("Loaded", await app.Screen.TitleAsync());
+            Assert.True(Path.IsPathRooted(app.UserDataDir));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TMPDIR", previous);
+        }
     }
 }

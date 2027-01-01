@@ -24,14 +24,14 @@ runs in, and its keyboard, mouse, and touchscreen. Port of upstream's `page.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IInputTarget](/api/E2E.Electron.Cdp/IInputTarget/)
+**Implements:** [IInputTarget](/api/E2E.Engine.Cdp/IInputTarget/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Page.cs)
 
 ## Constructors
 
 <a id="E2E_Electron_PageTarget__ctor_"></a>
-<a id="E2E_Electron_PageTarget__ctor_System_String_E2E_Electron_Cdp_Session_System_String_E2E_Electron_PageTarget_E2E_Electron_Cdp_HeldInput_System_Boolean_"></a>
+<a id="E2E_Electron_PageTarget__ctor_System_String_E2E_Engine_Cdp_Session_System_String_E2E_Electron_PageTarget_E2E_Engine_Cdp_HeldInput_System_Boolean_"></a>
 
 ### PageTarget(string, Session, string, PageTarget?, HeldInput?, bool)
 
@@ -48,10 +48,10 @@ Creates the page of `targetId`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `targetId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The DevTools target id. |
-| `session` | [Session](/api/E2E.Electron.Cdp/Session/) | The target's session. |
+| `session` | [Session](/api/E2E.Engine.Cdp/Session/) | The target's session. |
 | `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The page's address. |
 | `opener` | [PageTarget](./) | The window whose page opened this one with `window.open` or a link, when one did. |
-| `held` | [HeldInput](/api/E2E.Electron.Cdp/HeldInput/) | What is held down, shared across the app's pages. Default: the opener's, else a new one. |
+| `held` | [HeldInput](/api/E2E.Engine.Cdp/HeldInput/) | What is held down, shared across the app's pages. Default: the opener's, else a new one. |
 | `emulatesTouch` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether this target emulates a touchscreen (`electron({ touchscreen: true })`). |
 
 ## Fields
@@ -175,7 +175,7 @@ public HeldInput Held { get; }
 
 What is held down, shared across the app's pages.
 
-**Value:** [HeldInput](/api/E2E.Electron.Cdp/HeldInput/)
+**Value:** [HeldInput](/api/E2E.Engine.Cdp/HeldInput/)
 
 <a id="E2E_Electron_PageTarget_Keyboard_"></a>
 <a id="E2E_Electron_PageTarget_Keyboard"></a>
@@ -190,7 +190,7 @@ public Keyboard Keyboard { get; }
 
 The page's keyboard.
 
-**Value:** [Keyboard](/api/E2E.Electron.Cdp/Keyboard/)
+**Value:** [Keyboard](/api/E2E.Engine.Cdp/Keyboard/)
 
 <a id="E2E_Electron_PageTarget_Mouse_"></a>
 <a id="E2E_Electron_PageTarget_Mouse"></a>
@@ -205,7 +205,7 @@ public Mouse Mouse { get; }
 
 The page's mouse.
 
-**Value:** [Mouse](/api/E2E.Electron.Cdp/Mouse/)
+**Value:** [Mouse](/api/E2E.Engine.Cdp/Mouse/)
 
 <a id="E2E_Electron_PageTarget_Opener_"></a>
 <a id="E2E_Electron_PageTarget_Opener"></a>
@@ -250,7 +250,7 @@ public Session Session { get; }
 
 The session of the page's target.
 
-**Value:** [Session](/api/E2E.Electron.Cdp/Session/)
+**Value:** [Session](/api/E2E.Engine.Cdp/Session/)
 
 <a id="E2E_Electron_PageTarget_TargetId_"></a>
 <a id="E2E_Electron_PageTarget_TargetId"></a>
@@ -295,7 +295,7 @@ public Touchscreen Touchscreen { get; }
 
 The page's touchscreen. Upstream's `touchscreen`.
 
-**Value:** [Touchscreen](/api/E2E.Electron.Cdp/Touchscreen/)
+**Value:** [Touchscreen](/api/E2E.Engine.Cdp/Touchscreen/)
 
 ## Methods
 
@@ -590,6 +590,26 @@ Marks this page as failed for touchscreen emulation so subsequent steps fail clo
 | `scope` | [TouchEmulationScope](/api/E2E.Electron/TouchEmulationScope/) |  |
 | `error` | [EngineException](/api/E2E/EngineException/) |  |
 
+<a id="E2E_Electron_PageTarget_FocusKeyboardWith_"></a>
+<a id="E2E_Electron_PageTarget_FocusKeyboardWith_System_Func_System_Action_System_Threading_Tasks_Task__"></a>
+
+### `FocusKeyboardWith(Func<Action, Task>?)`
+
+
+```csharp
+public void FocusKeyboardWith(Func<Action, Task>? focus)
+```
+
+
+What gives this page the keyboard, for one whose keys go through another page's element (a `<webview>` guest); null for
+one that takes them itself. It calls `focus`'s argument to check the call still runs. Upstream's `focusKeyboardWith`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `focus` | [Func&lt;Action, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+
 <a id="E2E_Electron_PageTarget_IsClosed_"></a>
 <a id="E2E_Electron_PageTarget_IsClosed"></a>
 
@@ -620,6 +640,21 @@ Whether the page's renderer crashed. Upstream's `isCrashed`.
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Electron_PageTarget_IsGuest_"></a>
+<a id="E2E_Electron_PageTarget_IsGuest"></a>
+
+### IsGuest()
+
+
+```csharp
+public bool IsGuest()
+```
+
+
+Whether the page is a `<webview>` guest of another page. Upstream's `isGuest`.
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Electron_PageTarget_KeepDrawing_"></a>
 <a id="E2E_Electron_PageTarget_KeepDrawing"></a>
 
@@ -634,6 +669,21 @@ public Action KeepDrawing()
 Keeps frames flowing until the last screenshot or gesture releases the window. Upstream's `keepDrawing`.
 
 **Returns:** [Action](https://learn.microsoft.com/dotnet/api/system.action)
+
+<a id="E2E_Electron_PageTarget_LoadFailure_"></a>
+<a id="E2E_Electron_PageTarget_LoadFailure"></a>
+
+### LoadFailure()
+
+
+```csharp
+public TestException? LoadFailure()
+```
+
+
+Why the current document is an error page, when the address it was to show did not load. Upstream's `loadFailure`.
+
+**Returns:** [TestException](/api/E2E/TestException/)
 
 <a id="E2E_Electron_PageTarget_MarkLoaded_"></a>
 <a id="E2E_Electron_PageTarget_MarkLoaded"></a>
@@ -681,17 +731,23 @@ public void NavigatedInChildFrame()
 A frame inside the page navigated. Upstream's `navigatedInChildFrame`.
 
 <a id="E2E_Electron_PageTarget_NavigatedToDocument_"></a>
-<a id="E2E_Electron_PageTarget_NavigatedToDocument"></a>
+<a id="E2E_Electron_PageTarget_NavigatedToDocument_System_String_"></a>
 
-### NavigatedToDocument()
+### NavigatedToDocument(string?)
 
 
 ```csharp
-public void NavigatedToDocument()
+public void NavigatedToDocument(string? unreachableUrl = null)
 ```
 
 
 The page's main frame went to another document. Upstream's `navigatedToDocument`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `unreachableUrl` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The address that did not load, when the document is the error page shown in its place. |
 
 <a id="E2E_Electron_PageTarget_NavigatedWithinDocument_"></a>
 <a id="E2E_Electron_PageTarget_NavigatedWithinDocument"></a>
@@ -750,19 +806,20 @@ Calls `handler` at each `pageEvent`; dispose the result to stop. Upstream's `on`
 **Returns:** [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
 
 <a id="E2E_Electron_PageTarget_ReloadAsync_"></a>
-<a id="E2E_Electron_PageTarget_ReloadAsync_E2E_Electron_Budget_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_PageTarget_ReloadAsync_E2E_Electron_Budget_System_Threading_CancellationToken_System_Func_System_Threading_Tasks_Task__"></a>
 
-### ReloadAsync(Budget, CancellationToken)
+### `ReloadAsync(Budget, CancellationToken, Func<Task>?)`
 
 
 ```csharp
-public Task ReloadAsync(Budget budget, CancellationToken signal = default)
+public Task ReloadAsync(Budget budget, CancellationToken signal = default, Func<Task>? send = null)
 ```
 
 
 Reloads the page's document and completes once the new one has loaded: a load the document before it was still finishing does not
-count. A reload refused while the page is committing a new document is sent again until `budget` runs out. Throws
-when the window closes or its renderer crashes instead. Upstream's `reload`.
+count. A reload refused while the page is committing a new document is sent again until `budget` runs out. A
+renderer that crashed just before an accepted reload took it down is reloaded once more. Throws when the window closes, its renderer
+crashes again or in the new document, or the document does not load. Upstream's `reload`.
 
 **Parameters**
 
@@ -770,6 +827,7 @@ when the window closes or its renderer crashes instead. Upstream's `reload`.
 | --- | --- | --- |
 | `budget` | [Budget](/api/E2E.Electron/Budget/) | The call's budget: it sends the command, and its mark is withdrawn when a send is refused. |
 | `signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | The call's cancellation. |
+| `send` | [Func&lt;Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) | What reloads the page. Default: the `Page.reload` command. |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -870,6 +928,27 @@ Video owns the session's one screencast while it records, even if a gesture or s
 | --- | --- | --- |
 | `active` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
+<a id="E2E_Electron_PageTarget_TakeKeyboardAsync_"></a>
+<a id="E2E_Electron_PageTarget_TakeKeyboardAsync_System_Action_"></a>
+
+### TakeKeyboardAsync(Action)
+
+
+```csharp
+public Task TakeKeyboardAsync(Action check)
+```
+
+
+Makes the page's keys reach it, before keyboard input. Upstream's `takeKeyboard`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `check` | [Action](https://learn.microsoft.com/dotnet/api/system.action) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_PageTarget_Thrown_"></a>
 <a id="E2E_Electron_PageTarget_Thrown_System_Text_Json_JsonElement_"></a>
 
@@ -905,6 +984,25 @@ public Task<string> TitleAsync()
 The document's title; empty while the page has no document to ask. Upstream's `title`.
 
 **Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_Typed_"></a>
+<a id="E2E_Electron_PageTarget_Typed_System_String_"></a>
+
+### Typed(string)
+
+
+```csharp
+public void Typed(string type)
+```
+
+
+The kind of target the browser says the page is. Upstream's `typed`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `type` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 <a id="E2E_Electron_PageTarget_Url_"></a>
 <a id="E2E_Electron_PageTarget_Url"></a>

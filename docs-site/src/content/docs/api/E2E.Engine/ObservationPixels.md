@@ -1,6 +1,6 @@
 ---
 title: "ObservationPixels"
-description: "Upstream's ObservationPixels: an encoded image of the screen with every secure field covered, and its geometry. Named apart from the port's EngineScreenshot,..."
+description: "Upstream's ObservationPixels: an encoded image of the screen and its geometry. Named apart from the port's EngineScreenshot, which carries no geometry."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record ObservationPixels : IEquatable<ObservationPixels>
 ```
 
 
-Upstream's `ObservationPixels`: an encoded image of the screen with every secure field covered, and its geometry. Named apart from
+Upstream's `ObservationPixels`: an encoded image of the screen and its geometry. Named apart from
 the port's [EngineScreenshot](/api/E2E.Engine/EngineScreenshot/), which carries no geometry.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -41,7 +41,7 @@ public ObservationPixels(byte[] Data, string MediaType, int Width, int Height, d
 ```
 
 
-Upstream's `ObservationPixels`: an encoded image of the screen with every secure field covered, and its geometry. Named apart from
+Upstream's `ObservationPixels`: an encoded image of the screen and its geometry. Named apart from
 the port's [EngineScreenshot](/api/E2E.Engine/EngineScreenshot/), which carries no geometry.
 
 **Parameters**

@@ -48,7 +48,7 @@ part of what it is rather than failing the call. Runs in the main process, sent 
 ## Methods
 
 <a id="E2E_Electron_Evaluate_CallForPlainDataAsync_"></a>
-<a id="E2E_Electron_Evaluate_CallForPlainDataAsync_E2E_Electron_Cdp_Session_System_String_System_String_System_Object_System_Collections_Generic_IReadOnlyList_System_Object__System_Boolean_"></a>
+<a id="E2E_Electron_Evaluate_CallForPlainDataAsync_E2E_Engine_Cdp_Session_System_String_System_String_System_Object_System_Collections_Generic_IReadOnlyList_System_Object__System_Boolean_"></a>
 
 ### `CallForPlainDataAsync(Session, string, string, object?, IReadOnlyList<object>?, bool)`
 
@@ -67,7 +67,7 @@ or a [double](https://learn.microsoft.com/dotnet/api/system.double) for a NaN, a
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `session` | [Session](/api/E2E.Electron.Cdp/Session/) |  |
+| `session` | [Session](/api/E2E.Engine.Cdp/Session/) |  |
 | `objectId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `source` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `arg` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
@@ -108,7 +108,7 @@ public static string DescribeException(JsonElement details)
 ```
 
 
-What a thrown value says of itself, on one line. Upstream's `describeException`.
+What a thrown value says of itself: a thrown string whole, else the first line. Upstream's `describeException`.
 
 **Parameters**
 

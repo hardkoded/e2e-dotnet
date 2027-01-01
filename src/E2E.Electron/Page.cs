@@ -72,6 +72,9 @@ public sealed class PageTarget : IInputTarget
     private int _withinDocument;
     private int _inChildFrames;
     private bool _loaded;
+    private string? _failedUrl;
+    private bool _guest;
+    private Func<Action, Task>? _keyboardFocus;
     private Task _gestures = Task.CompletedTask;
     private int _captures;
     private bool _recording;
@@ -167,6 +170,27 @@ public sealed class PageTarget : IInputTarget
 
     /// <summary>The page went to <paramref name="url"/>. Upstream's <c>navigated</c>.</summary>
     public void Navigated(string url) => Volatile.Write(ref _address, url);
+
+    /// <summary>
+    /// What gives this page the keyboard, for one whose keys go through another page's element (a <c>&lt;webview&gt;</c> guest); null for
+    /// one that takes them itself. It calls <paramref name="focus"/>'s argument to check the call still runs. Upstream's <c>focusKeyboardWith</c>.
+    /// </summary>
+    public void FocusKeyboardWith(Func<Action, Task>? focus) => Volatile.Write(ref _keyboardFocus, focus);
+
+    /// <summary>Makes the page's keys reach it, before keyboard input. Upstream's <c>takeKeyboard</c>.</summary>
+    public async Task TakeKeyboardAsync(Action check)
+    {
+        if (Volatile.Read(ref _keyboardFocus) is { } focus)
+        {
+            await focus(check).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The kind of target the browser says the page is. Upstream's <c>typed</c>.</summary>
+    public void Typed(string type) => Volatile.Write(ref _guest, type == "webview");
+
+    /// <summary>Whether the page is a <c>&lt;webview&gt;</c> guest of another page. Upstream's <c>isGuest</c>.</summary>
+    public bool IsGuest() => Volatile.Read(ref _guest);
 
     /// <summary>Whether the page closed. Upstream's <c>isClosed</c>.</summary>
     public bool IsClosed() => Volatile.Read(ref _closed);
@@ -300,9 +324,17 @@ public sealed class PageTarget : IInputTarget
     /// <summary>The page went to another entry of its document. Upstream's <c>navigatedWithinDocument</c>.</summary>
     public void NavigatedWithinDocument() => Interlocked.Increment(ref _withinDocument);
 
+    /// <summary>Why the current document is an error page, when the address it was to show did not load. Upstream's <c>loadFailure</c>.</summary>
+    public TestException? LoadFailure() =>
+        Volatile.Read(ref _failedUrl) is { } url
+            ? new TestException("ACTION_FAILED", $"navigation failed: the window could not load {url}")
+            : null;
+
     /// <summary>The page's main frame went to another document. Upstream's <c>navigatedToDocument</c>.</summary>
-    public void NavigatedToDocument()
+    /// <param name="unreachableUrl">The address that did not load, when the document is the error page shown in its place.</param>
+    public void NavigatedToDocument(string? unreachableUrl = null)
     {
+        Volatile.Write(ref _failedUrl, unreachableUrl);
         Interlocked.Increment(ref _toDocument);
         Emit(PageEvent.Navigate);
     }
@@ -680,15 +712,23 @@ public sealed class PageTarget : IInputTarget
 
     /// <summary>
     /// Reloads the page's document and completes once the new one has loaded: a load the document before it was still finishing does not
-    /// count. A reload refused while the page is committing a new document is sent again until <paramref name="budget"/> runs out. Throws
-    /// when the window closes or its renderer crashes instead. Upstream's <c>reload</c>.
+    /// count. A reload refused while the page is committing a new document is sent again until <paramref name="budget"/> runs out. A
+    /// renderer that crashed just before an accepted reload took it down is reloaded once more. Throws when the window closes, its renderer
+    /// crashes again or in the new document, or the document does not load. Upstream's <c>reload</c>.
     /// </summary>
     /// <param name="budget">The call's budget: it sends the command, and its mark is withdrawn when a send is refused.</param>
     /// <param name="signal">The call's cancellation.</param>
-    public async Task ReloadAsync(Budget budget, CancellationToken signal = default)
+    /// <param name="send">What reloads the page. Default: the <c>Page.reload</c> command.</param>
+    public async Task ReloadAsync(Budget budget, CancellationToken signal = default, Func<Task>? send = null)
     {
         ArgumentNullException.ThrowIfNull(budget);
         var before = Generation;
+        var navigations = DocumentNavigations;
+        Task? sending = null;
+        var sendGate = new object();
+        var resent = false;
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lostCause = new InvalidOperationException("the renderer's crash took the reload");
         using var stopRetry = CancellationTokenSource.CreateLinkedTokenSource(signal);
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Gone()
@@ -701,53 +741,104 @@ public sealed class PageTarget : IInputTarget
             );
         }
 
+        // A crash the engine learns of before the reload is answered predates it, and the reload recovers the window. One learned
+        // of after the answer, with no new document yet, took the reload with it.
+        void OnCrash()
+        {
+            lock (sendGate)
+            {
+                if (resent || DocumentNavigations != navigations)
+                {
+                    Gone();
+                }
+                else if (sending?.IsCompletedSuccessfully == true)
+                {
+                    lost.TrySetException(lostCause);
+                }
+            }
+        }
+
         using var closed = On(PageEvent.Close, Gone);
-        using var crashed = On(PageEvent.Crash, Gone);
-        _ = ended.Task.ContinueWith(
-            static task => _ = task.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default
-        );
+        using var crashed = On(PageEvent.Crash, OnCrash);
+        Absorb(ended.Task);
         try
         {
             Task<bool> SendReload()
             {
                 // Read again before each attempt so an earlier navigation that finished during a commit-gap retry cannot satisfy this reload.
                 before = Generation;
-                return SendAndAnswerAsync();
+                lock (sendGate)
+                {
+                    navigations = DocumentNavigations;
+                    sending = send is null ? Session.SendAsync("Page.reload") : send();
+                    return SendAndAnswerAsync(sending);
+                }
             }
 
-            async Task<bool> SendAndAnswerAsync()
+            static async Task<bool> SendAndAnswerAsync(Task sent)
             {
-                await Session.SendAsync("Page.reload").ConfigureAwait(false);
+                await sent.ConfigureAwait(false);
                 return true;
             }
 
-            var reload = RetryWhileCommittingAsync(
-                () => budget.SendAsync(SendReload),
-                budget.Waits,
-                stopRetry.Token,
-                () => budget.Withdraw(),
-                budget.Clock
-            );
-            _ = reload.ContinueWith(
-                static task => _ = task.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted,
-                TaskScheduler.Default
-            );
-            await (await Task.WhenAny(reload, ended.Task).ConfigureAwait(false)).ConfigureAwait(false);
-            // Each wait subscribes before it checks the state: an event on the DevTools reader thread between the check and the
-            // subscription would otherwise be missed, and the wait would last until the budget ends.
-            await WaitUntilAsync(PageEvent.Document, () => Generation != before, ended.Task).ConfigureAwait(false);
-            await WaitUntilAsync(PageEvent.Load, () => HasLoaded, ended.Task).ConfigureAwait(false);
+            while (true)
+            {
+                lock (sendGate)
+                {
+                    sending = null;
+                    lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                var reload = RetryWhileCommittingAsync(
+                    () => budget.SendAsync(SendReload),
+                    budget.Waits,
+                    stopRetry.Token,
+                    () =>
+                    {
+                        // A reload the page already took is never unsent, whatever the resend is told.
+                        if (!resent)
+                        {
+                            budget.Withdraw();
+                        }
+                    },
+                    budget.Clock
+                );
+                Absorb(reload);
+                await (await Task.WhenAny(reload, ended.Task).ConfigureAwait(false)).ConfigureAwait(false);
+                var stopped = Task.WhenAny(ended.Task, lost.Task).Unwrap();
+                Absorb(stopped);
+                try
+                {
+                    // Each wait subscribes before it checks the state: an event on the DevTools reader thread between the check and the
+                    // subscription would otherwise be missed, and the wait would last until the budget ends.
+                    await WaitUntilAsync(PageEvent.Document, () => Generation != before, stopped).ConfigureAwait(false);
+                    await WaitUntilAsync(PageEvent.Load, () => HasLoaded, stopped).ConfigureAwait(false);
+                    break;
+                }
+                catch (InvalidOperationException cause) when (ReferenceEquals(cause, lostCause))
+                {
+                    resent = true;
+                }
+            }
+
+            if (LoadFailure() is { } failure)
+            {
+                throw failure;
+            }
         }
         finally
         {
             await stopRetry.CancelAsync().ConfigureAwait(false);
         }
     }
+
+    private static void Absorb(Task task) =>
+        _ = task.ContinueWith(
+            static finished => _ = finished.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
 
     private async Task WaitUntilAsync(PageEvent pageEvent, Func<bool> done, Task ended)
     {

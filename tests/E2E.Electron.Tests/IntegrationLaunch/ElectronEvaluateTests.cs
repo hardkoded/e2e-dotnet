@@ -67,6 +67,21 @@ public sealed class ElectronEvaluateTests : IAsyncDisposable
         );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
         Assert.Equal("app.evaluate: Error: mine", thrown.Message);
+        var lines = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            app.EvaluateAsync(
+                "() => { throw new Error('config invalid:\\n - port is missing\\n - host is missing'); }",
+                null
+            )
+        );
+        Assert.Contains(
+            "app.evaluate: Error: config invalid:\n - port is missing\n - host is missing",
+            lines.Message,
+            StringComparison.Ordinal
+        );
+        var plain = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            app.EvaluateAsync("() => Promise.reject({ code: 'E_LOCKED', message: 'the file is locked' })", null)
+        );
+        Assert.Contains("app.evaluate: the file is locked", plain.Message, StringComparison.Ordinal);
     }
 
     private static async Task<E2EException> RefusedAsync(AppProcess app, object? argument) =>

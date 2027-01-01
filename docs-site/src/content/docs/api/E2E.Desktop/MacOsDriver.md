@@ -1,6 +1,6 @@
 ---
 title: "MacOsDriver"
-description: "The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through the Makomatic package, which is another C# port of the e2e-desktop-napi crate..."
+description: "The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through the Makomatic package, which is an..."
 editUrl: false
 prev: false
 next: false
@@ -56,7 +56,7 @@ Creates the driver. `version` is the version of the package it ships in.
 
 | Type | Condition |
 | --- | --- |
-| [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception) | This is not macOS: the driver is built for nothing else. |
+| [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception) | This is not macOS: the driver drives macOS apps only. |
 
 ## Properties
 
@@ -160,8 +160,6 @@ Closes a window as its close button does, and answers once it left the app's win
 
 **Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-Closes a window as its close button does. `inputId` names it, so [CancelInput(uint)](#E2E_Desktop_MacOsDriver_CancelInput_System_UInt32_) stops it before the button is pressed.
-
 <a id="E2E_Desktop_MacOsDriver_FocusWindowAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_FocusWindowAsync_System_Int32_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__"></a>
 
@@ -183,8 +181,6 @@ public Task<Envelope<Nothing>> FocusWindowAsync(int pid, string windowId, uint? 
 | `timeoutMs` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 **Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-Brings a window and its app forward. `inputId` names it, so [CancelInput(uint)](#E2E_Desktop_MacOsDriver_CancelInput_System_UInt32_) stops it before it changes the focus.
 
 <a id="E2E_Desktop_MacOsDriver_ForgetProcess_"></a>
 <a id="E2E_Desktop_MacOsDriver_ForgetProcess_System_Int32_"></a>
@@ -241,8 +237,6 @@ public uint InputId()
 A fresh id for one call's input, unique across every worker thread of the process.
 
 **Returns:** [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
-
-Unique across every worker of the process, which share the driver's cancel marks.
 
 <a id="E2E_Desktop_MacOsDriver_LaunchAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_LaunchAsync_E2E_Desktop_LaunchRequest_"></a>
@@ -434,9 +428,6 @@ public Task<Envelope<Nothing>> PointerAsync(double x, double y, string kind, uin
 
 **Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-Physical pointer input at a point on screen: `tap`, `doubleTap`, `secondaryTap`, or `hover`. With a target, no
-click goes once another window, a new sheet, or another app took the focus from that window.
-
 <a id="E2E_Desktop_MacOsDriver_PressAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_PressAsync_E2E_Desktop_PressRequest_"></a>
 
@@ -497,8 +488,6 @@ Every process that carries the launch `token`, in its environment or its argumen
 | `token` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [Task&lt;IReadOnlyList&lt;int&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-It reads every process, which takes tens of milliseconds, so it runs on a pool thread.
 
 <a id="E2E_Desktop_MacOsDriver_ReleaseClipboardAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_ReleaseClipboardAsync_System_UInt32_"></a>
@@ -659,8 +648,6 @@ public DriverStatus Status()
 
 
 **Returns:** [DriverStatus](/api/E2E.Desktop/DriverStatus/)
-
-The permissions this process holds.
 
 <a id="E2E_Desktop_MacOsDriver_StatusItemsAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_StatusItemsAsync_E2E_Desktop_StatusItemsRequest_"></a>

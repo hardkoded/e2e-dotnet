@@ -90,7 +90,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             directory,
             new EngineAppInfo { AppPath = ".", LaunchArguments = launchArguments ?? [] },
             env,
-            Path.Combine(directory, "data"),
+            Directory.CreateDirectory(Path.Combine(directory, "data")).FullName,
             attempt
         );
         return new Launched(app, windows, dialogs, dialogErrors, logs, entries, directory, setup);

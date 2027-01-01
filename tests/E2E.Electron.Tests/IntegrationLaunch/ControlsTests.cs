@@ -185,10 +185,11 @@ public sealed class ControlsTests
             """
             <title>Page</title>
                   <select aria-label="Replaced"><option value="a">A</option><option value="b">B</option></select>
+                  <label>Region <select aria-label="Region"><option value="a">A</option><option value="b">B</option></select></label>
                   <input type="date" aria-label="Due" value="2026-01-02">
                   <output>No change</output>
                   <script>
-                    for (const label of ['Replaced', 'Due']) {
+                    for (const label of ['Replaced', 'Region', 'Due']) {
                       const old = document.querySelector('[aria-label="' + label + '"]');
                       old.addEventListener('change', () => (document.querySelector('output').value = label + ' changed after it was replaced'));
                       old.addEventListener('focus', () => old.replaceWith(old.cloneNode(true)), { once: true });
@@ -203,13 +204,41 @@ public sealed class ControlsTests
             "selectOption: the node went away while the input was sent"
         );
         await RejectsAsync(
+            () =>
+                screen
+                    .Members<ElectronScreenMembers>()
+                    .Locator("label")
+                    .SelectOptionAsync(new SelectOption { Value = "b" }),
+            "selectOption: the node went away while the input was sent"
+        );
+        await RejectsAsync(
             () => screen.GetByLabel("Due").FillAsync("2026-03-04"),
             "fill: the node went away while the input was sent"
         );
 
         await Expect.That(screen.GetByRole("combobox", "Replaced")).ToHaveValueAsync("a");
+        await Expect.That(screen.GetByRole("combobox", "Region")).ToHaveValueAsync("a");
         await Expect.That(screen.GetByLabel("Due")).ToHaveValueAsync("2026-01-02");
         await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("No change");
+    }
+
+    [Fact]
+    public async Task Selects_through_a_visible_label_the_hidden_select_it_names()
+    {
+        await using var app = await PublicApp.OneWindowAsync(
+            """
+            <title>Page</title>
+                  <label>Size <select style="display: none"><option value="s">Small</option><option value="m">Medium</option></select></label>
+            """
+        );
+        var screen = app.Screen;
+
+        await screen
+            .Members<ElectronScreenMembers>()
+            .Locator("label")
+            .SelectOptionAsync(new SelectOption { Value = "m" }, s_refusalWait);
+
+        await Expect.That(screen.Members<ElectronScreenMembers>().Locator("select")).ToHaveValueAsync("m");
     }
 
     [Fact]

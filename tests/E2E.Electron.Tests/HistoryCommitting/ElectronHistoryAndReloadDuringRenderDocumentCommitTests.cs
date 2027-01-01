@@ -269,4 +269,180 @@ public sealed class ElectronHistoryAndReloadDuringRenderDocumentCommitTests
         Assert.Equal(2, scripted.Count("Page.getNavigationHistory"));
         Assert.Equal([1, 2], requestedEntryIds.ToArray());
     }
+
+    /// <summary>A session whose test answers <c>Page.reload</c> itself, so it can order a crash, the answer and the new document.</summary>
+    private sealed class ReloadTransport(Action<int, Action> reload) : ITransport
+    {
+        private Action<string> _receive = _ => { };
+        private int _reloads;
+
+        public int Reloads => Volatile.Read(ref _reloads);
+
+        public void Send(string message)
+        {
+            var sent = JsonNode.Parse(message)!.AsObject();
+            var id = sent["id"]!.GetValue<long>();
+            void Answer(string response) => _receive($"{{\"id\":{id},{response.TrimStart('{')}");
+            if (sent["method"]!.GetValue<string>() != "Page.reload")
+            {
+                _ = Task.Run(() => Answer(Result()));
+                return;
+            }
+
+            reload(Interlocked.Increment(ref _reloads), () => Answer(Result()));
+        }
+
+        public void OnMessage(Action<string> handler) => _receive = handler;
+
+        public void OnClose(Action handler) { }
+
+        public void Close() { }
+    }
+
+    private static void Crash(PageTarget page)
+    {
+        page.Crashed();
+        page.Emit(PageEvent.Crash);
+    }
+
+    private static void NewDocument(PageTarget page)
+    {
+        page.DocumentChanged();
+        page.NavigatedToDocument();
+        page.MarkLoaded();
+    }
+
+    [Fact]
+    public async Task Lets_reload_recover_a_crash_the_engine_learns_of_around_the_reload()
+    {
+        var surface = RunningSurface(out var windows);
+        PageTarget? page = null;
+        var transport = new ReloadTransport(
+            (count, answer) =>
+            {
+                if (count == 1)
+                {
+                    // Before the answer: the reload recovers the window.
+                    Crash(page!);
+                    _ = Task.Run(() =>
+                    {
+                        answer();
+                        NewDocument(page!);
+                    });
+                }
+                else if (count == 2)
+                {
+                    // After the answer, with no new document: the crash took the reload.
+                    _ = Task.Run(async () =>
+                    {
+                        answer();
+                        await Task.Delay(20);
+                        Crash(page!);
+                    });
+                }
+                else
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        answer();
+                        await Task.Delay(20);
+                        NewDocument(page!);
+                    });
+                }
+            }
+        );
+        page = new PageTarget("1", new E2E.Engine.Cdp.Connection(transport).Root, "http://127.0.0.1/a");
+        var window = windows.Add(page)!;
+
+        await surface.ReloadWindowAsync(window, Call(1_000));
+        await surface.ReloadWindowAsync(window, Call(1_000));
+        Assert.Equal(3, transport.Reloads);
+        Assert.False(page.IsCrashed());
+    }
+
+    [Fact]
+    public async Task Keeps_an_accepted_reload_marked_as_sent_when_its_resend_after_a_crash_is_refused()
+    {
+        var surface = RunningSurface(out var windows);
+        PageTarget? page = null;
+        var reloads = 0;
+        var scripted = new ScriptedSession(
+            (method, count, parameters) =>
+            {
+                if (method != "Page.reload")
+                {
+                    return Result();
+                }
+
+                Volatile.Write(ref reloads, count);
+                if (count > 1)
+                {
+                    return CommittingError;
+                }
+
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(50);
+                    Crash(page!);
+                });
+                return Result();
+            }
+        );
+        page = new PageTarget("1", scripted.Session, "http://127.0.0.1/a");
+        var window = windows.Add(page)!;
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => surface.ReloadWindowAsync(window, Call(300)));
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        Assert.True(reloads > 1);
+    }
+
+    [Fact]
+    public async Task Ignores_a_crash_that_arrives_in_one_turn_with_the_reload_answer_and_the_new_document()
+    {
+        var surface = RunningSurface(out var windows);
+        PageTarget? page = null;
+        var transport = new ReloadTransport(
+            (count, answer) =>
+            {
+                _ = Task.Run(() =>
+                {
+                    Crash(page!);
+                    answer();
+                    NewDocument(page!);
+                });
+            }
+        );
+        page = new PageTarget("1", new E2E.Engine.Cdp.Connection(transport).Root, "http://127.0.0.1/a");
+        var window = windows.Add(page)!;
+
+        await surface.ReloadWindowAsync(window, Call(1_000));
+        Assert.False(page.IsCrashed());
+    }
+
+    [Fact]
+    public async Task Fails_a_webview_reload_whose_new_document_crashes_before_the_main_process_answers()
+    {
+        var options = ElectronOptionsResolver.Resolve(null);
+        var windows = new WindowRegistry();
+        var dialogs = new DialogRouter(_ => { });
+        var app = new AppProcess(options, windows, dialogs)
+        {
+            RunningOverride = true,
+            ReloadGuestOverride = async (guest, _) =>
+            {
+                guest.DocumentChanged();
+                guest.NavigatedToDocument();
+                Crash(guest);
+                await Task.Yield();
+            },
+        };
+        var surface = new ElectronSurface(options, app, windows, dialogs);
+        var page = new PageTarget("1", new ScriptedSession((_, _, _) => Result()).Session, "http://127.0.0.1/a");
+        page.Typed("webview");
+        var window = windows.Add(page)!;
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => surface.ReloadWindowAsync(window, Call(1_000)));
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        Assert.Contains("window closed", failure.Message, StringComparison.Ordinal);
+    }
 }
