@@ -527,6 +527,12 @@ internal sealed class DeviceActions : IDeviceActions
             case LocatorAction.Fill or LocatorAction.Clear:
             {
                 var text = action is LocatorAction.Fill typed ? typed.Value : "";
+                if (target.OneLine && text.AsSpan().ContainsAny('\r', '\n'))
+                {
+                    throw DeviceSupport.Unsupported(
+                        $"agent-device cannot fill a line break into single-line field node {target.Id}: the device would press Return, which moves focus or submits the form. Remove the line break, and press Enter on the field to submit."
+                    );
+                }
 
                 // iOS doesn't expose the formatter. Pace raw digits in one bound replacement because a formatted read-back can't
                 // distinguish lost digits from an app edit.

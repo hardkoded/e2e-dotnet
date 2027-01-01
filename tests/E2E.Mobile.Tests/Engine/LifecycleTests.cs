@@ -633,26 +633,59 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
+    public async Task Screen_navigate_starts_an_app_that_has_launch_arguments_before_it_sends_the_first_link()
     {
-        var h = Harness.Create();
+        var h = Harness.Create(app: app => app with { LaunchArguments = ["--fresh"] });
+        var worker = await StartedWorker(h);
+        var handle = await StartAttempt(worker);
+
+        await handle.Navigate!(new EngineNavigateOptions("myapp://orders/42", null), TestWorker.Call);
+
+        var opens = h.Fake.Calls.Where(call => call.Method == "apps.open").ToList();
+        Assert.Equal(2, opens.Count);
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true,"launchArgs":["--fresh"]}""",
+            opens[0].Args
+        );
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","url":"myapp://orders/42"}""",
+            opens[1].Args
+        );
+        await EndAttempt(handle);
+    }
+
+    [Fact]
+    public async Task Screen_navigate_starts_a_closed_pinned_app_with_its_first_link_and_permissions_then_delivers_links_to_it_as_it_runs()
+    {
+        var h = Harness.Create(app: app =>
+            app with
+            {
+                Permissions = new Dictionary<DevicePermission, PermissionState>
+                {
+                    [DevicePermission.Camera] = PermissionState.Grant,
+                },
+            }
+        );
         var worker = await StartedWorker(h);
         var handle = await StartAttempt(worker);
         Task Navigate(string url, object? options = null) =>
             handle.Navigate!(new EngineNavigateOptions(url, options), TestWorker.Call);
 
         await Navigate("myapp://orders/42");
-        Assert.Equal(2, Methods(h, "apps.open").Count);
-        JsonAssert.Args(
-            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
-            h.Fake.Calls.First(call => call.Method == "apps.open").Args
-        );
-        JsonAssert.Args(
-            """{"snapshot":false,"app":"Settings","platform":"ios","url":"myapp://orders/42"}""",
-            h.Fake.LastArgs("apps.open")
-        );
+        Assert.Contains("settings.update", h.Fake.Methods());
+        Assert.Contains("apps.open", h.Fake.Methods());
+        Assert.DoesNotContain("capture.snapshot", h.Fake.Methods());
         await Navigate("https://example.com/verify");
-        Assert.Equal(3, Methods(h, "apps.open").Count);
+        var opens = h.Fake.Calls.Where(call => call.Method == "apps.open").ToList();
+        Assert.Equal(2, opens.Count);
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","url":"myapp://orders/42","relaunch":true}""",
+            opens[0].Args
+        );
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","url":"https://example.com/verify"}""",
+            opens[1].Args
+        );
         foreach (
             var refused in new[]
             {
