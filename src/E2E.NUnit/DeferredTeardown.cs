@@ -131,6 +131,7 @@ public abstract partial class E2ETest
                     )
                 {
                     _ = polls.Close();
+                    await polls.SettleAsync().ConfigureAwait(false);
                     errors.Add(
                         new TeardownFailure(new TestException("TEST_TIMEOUT", $"{method.Name} timed out"), "afterEach")
                     );
@@ -141,11 +142,14 @@ public abstract partial class E2ETest
 #pragma warning restore CA1031
                 {
                     _ = polls.Close();
+                    await polls.SettleAsync().ConfigureAwait(false);
                     errors.Add(new TeardownFailure(AsTeardownError(Unwrap(ex)), "afterEach"));
                     break;
                 }
 
-                if (polls.Close() is { } notAwaited)
+                var notAwaited = polls.Close();
+                await polls.SettleAsync().ConfigureAwait(false);
+                if (notAwaited is not null)
                 {
                     errors.Add(new TeardownFailure(notAwaited, "afterEach"));
                     break;

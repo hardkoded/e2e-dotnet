@@ -123,9 +123,14 @@ public class WindowScreen : Screen
         RunStepAsync(StepKind.Screen, "screen.close", "", async () =>
         {
             // Engines refuse an id that names no open screen, and closing is idempotent everywhere else: a closed screen is already what was asked for.
-            if (await FindAsync(cancellationToken).ConfigureAwait(false) is null)
+            if (await FindAsync(cancellationToken).ConfigureAwait(false) is not { } shown)
             {
                 return;
+            }
+
+            if (shown.Active)
+            {
+                _ = Recordings.RecordedPageEnding(Engine.Session);
             }
 
             try

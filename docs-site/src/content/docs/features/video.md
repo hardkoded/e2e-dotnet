@@ -33,3 +33,79 @@ await Expect.That(Screen).ToHaveScreenshotAsync("feed.png", new ScreenshotOption
 - **Options.** `Threshold` (0 to 1, default 0.2), `MaxDiffPixels`, `MaxDiffPixelRatio` (the smaller wins when both are set), `Mask`, `MaskRegions`, `MaskColor` (the color of both, `#rrggbb`, default `#ff00ff`), and `Timeout`. On the web and Electron, a hidden match of a `Mask` locator that keeps its box, such as one under `visibility: hidden`, is painted over too, unless it is inside a frame: there a hidden frame hides it, and nothing is painted. `.Not` passes once the screen differs from a stored screenshot.
 - **Mask regions.** `MaskRegions` lists rectangles (`ScreenshotClip`) painted over beside the `Mask` boxes, for content no locator reaches, such as part of a canvas: `MaskRegions = [new ScreenshotClip(420, 120, 300, 180)]`. They are measured the way `Clip` is: in CSS pixels, at either `Scale`, from the viewport's top-left corner, or from the page's with `FullPage`, never from the clip's corner or the locator's box, so one region masks the same spot whatever the call keeps. Each region needs finite numbers and a width and height above 0, or the call is `INVALID_ARGUMENT` before the screen is read. The part of a region outside the kept image is left out, and a region with nothing inside it paints nothing. On a locator, a region stays at its viewport coordinates after the match is scrolled into view, so where it falls inside the match depends on the viewport's size and the content above the match; a `Mask` locator stays on its node wherever it sits.
 - **Secrets.** A screenshot shows the screen as drawn: nothing is painted over on its own, a password field included (a browser draws one as dots). After a test fills a `Secret`, the matcher still compares. A secret the app renders in plain text is in the image, so cover it with `Mask` or `MaskRegions`.
+
+## Video review (experimental)
+
+A screenshot can miss a panel that disappears during a transition. `ToPassVideoReviewAsync` records the same action on two versions of your app, a reference and a candidate, and asks a model that reads video whether the candidate still does what your prompt says. It needs a model because a pixel comparison can't judge a prompt, and an upload because the model reads only files its provider holds. For a fixed picture use `ToHaveScreenshotAsync`, which compares locally. The API may change.
+
+It is in the separate `E2E.VideoReview` package, and on an expectation only in a file that imports `E2E.Experimental.VideoReview`.
+
+```bash
+dotnet add package E2E.VideoReview
+export OPENAI_API_KEY=<key>
+export E2E_FFMPEG_PATH=/usr/local/bin/ffmpeg
+```
+
+`E2E_FFMPEG_PATH` is the absolute path of a trusted `ffmpeg` with `libx264` and `libvpx-vp9`, with `ffprobe` in the same directory.
+
+```csharp
+using E2E.Experimental.VideoReview;
+using Vercel.AI.OpenAI;
+
+async Task<VideoWindow> RecordAsync(string route)
+{
+    await Screen.NavigateAsync(route);
+    var checkout = Screen.GetByRole("button", "Check out");
+    await Expect.That(checkout).ToBeVisibleAsync();
+    await Screen.StartRecordingAsync();
+    var actionAt = DateTimeOffset.UtcNow;
+    await checkout.TapAsync();
+    await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Complete");
+    var videos = await Screen.StopRecordingAsync();
+    var startedAt = DateTimeOffset.Parse(videos[0].StartedAt, CultureInfo.InvariantCulture);
+    return new VideoWindow(videos, TimeSpan.FromMilliseconds((long)(actionAt - startedAt).TotalMilliseconds));
+}
+
+var reference = await RecordAsync("/reference");
+var candidate = await RecordAsync("/candidate");
+await Expect.That(candidate).ToPassVideoReviewAsync(new VideoAssertionOptions
+{
+    Reference = reference,
+    Duration = TimeSpan.FromMilliseconds(2800),
+    Native = new NativeReview
+    {
+        Provider = OpenAIProvider.Create(),
+        Model = "gpt-6.3-astra",
+        Prompt = "The checkout panel stays visible throughout the transition.",
+        AllowUnredactedUpload = true,
+    },
+});
+```
+
+**This sends the prompt and both video windows, unmasked, to the provider, and may incur charges.** Use it only on a test app with test data, never in a run that drives a real account. Keep the locator checks: a model can miss a defect or report one that isn't there.
+
+### Requirements
+
+| Requirement | Rule |
+| --- | --- |
+| Model | An OpenAI Responses model that reads video, such as `gpt-6.3-astra`. Others are `MODEL_UNAVAILABLE` before anything is prepared. |
+| Recording | The list `Screen.StopRecordingAsync()` returned, unchanged, with one local WebM the web engine recorded from an HTTP(S) app. Set the test's `video` to `off`. A copy of the list, a split recording, a hosted link or an edited file is `INVALID_ARGUMENT`. |
+| Size and length | Up to 1280x720, 500 frames (about 19 seconds) and 32 MiB, both of the same size. For a larger or taller viewport set `WebEngineOptions.Screencast.Size`. |
+| Window | `Start` is on the recording's own clock, in whole milliseconds. `Duration` is 200 to 10000 ms in steps of 40. Each window ends before the recording stops and before its page is closed or replaced. |
+| Secrets | A process that has declared or learned an app secret or password is refused with `POLICY_DENIED`, even after that session closed. Provider keys don't count. |
+
+### Verdict and errors
+
+`.Not` passes on a verified defect. The assertion runs once: it is refused inside `ToPassAsync` and `Expect.Poll`. `Expect.Soft(Screen, window)` keeps an `ASSERTION_FAILED`.
+
+| Code | When |
+| --- | --- |
+| `ASSERTION_FAILED` | The verdict fails the assertion. The message gives the defect's time range and the model's one-sentence reason. |
+| `ASSERTION_INCONCLUSIVE` | The model answered `uncertain`. |
+| `MODEL_OUTPUT_INVALID` | The model did not read every frame at 25 fps, stopped early, or gave an invalid verdict. |
+| `MODEL_REFUSED` | The model refused the request. |
+| `MODEL_PROVIDER_FAILED` | The upload or the review failed, or the provider did not confirm the deletion. |
+| `UNSUPPORTED_CAPABILITY` | `E2E_FFMPEG_PATH` does not name an `ffmpeg`, or a tool was not found. |
+
+The upload is deleted after every review, also one that fails or is cancelled. It expires after an hour if the deletion is never made, as when the process is killed. The request sets `store: false` and stays out of `--ai-trace`.
+

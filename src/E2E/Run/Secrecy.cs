@@ -37,6 +37,33 @@ internal static class Secrecy
 
     private static int s_errorRedactorInstalled;
 
+    // Beside the shared values and not in them: their shape is what two versions of this assembly agree on.
+    private static readonly RealmSlot<string> AppSecretSeenSlot = new("e2e.appSecretSeen.v1");
+
+    /// <summary>
+    /// A flag of one async flow in place of the process's (.NET-only: tests of one process register secrets side by side, where upstream
+    /// runs each test file in a process of its own).
+    /// </summary>
+    internal static AsyncLocal<StrongBox<bool>?> AppSecretScope { get; } = new();
+
+    /// <summary>Marks that this process has known a secret of the app under test. It is never unmarked. Upstream's <c>noteAppSecret</c>.</summary>
+    internal static void NoteAppSecret()
+    {
+        if (AppSecretScope.Value is { } scope)
+        {
+            scope.Value = true;
+        }
+
+        AppSecretSeenSlot.Set("seen");
+    }
+
+    /// <summary>
+    /// Whether this process has known a secret of the app under test, which a recording it made may show. A provider key is not one.
+    /// Upstream's <c>processHasSeenAppSecret</c>.
+    /// </summary>
+    internal static bool ProcessHasSeenAppSecret() =>
+        AppSecretScope.Value?.Value ?? AppSecretSeenSlot.Get() is not null;
+
     /// <summary>
     /// Shares the static values of <paramref name="secrets"/> with every session in the process from now on, and seeds the process ledger with
     /// them, so output before any session opens is covered too. What a run does with its config: the sessions of a <c>launch()</c> host a test
@@ -65,6 +92,7 @@ internal static class Secrecy
         {
             foreach (var secret in secrets)
             {
+                NoteAppSecret();
                 if (KnownProcessValues.Add((secret.Name, secret.Value)))
                 {
                     ProcessValues.Add((secret.Name, secret.Value));
@@ -78,6 +106,7 @@ internal static class Secrecy
     /// <summary>The process ledger keeps a value a session learned for good: text the process emits stays covered after the session is gone. Upstream's <c>processSecrets.register</c>.</summary>
     internal static void Learned(string name, string value)
     {
+        NoteAppSecret();
         lock (ProcessGate)
         {
             if (KnownProcessValues.Add((name, value)))
@@ -248,6 +277,7 @@ internal static class Secrecy
     {
         foreach (var (name, value) in saved)
         {
+            NoteAppSecret();
             ledger.Register(name, value);
         }
     }
@@ -650,6 +680,7 @@ internal static class Secrecy
 
     private static void Register(ICollection<(string Name, string Value)> ledger, string name, string value)
     {
+        NoteAppSecret();
         if (!ledger.Contains((name, value)))
         {
             ledger.Add((name, value));

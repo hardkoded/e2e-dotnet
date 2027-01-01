@@ -888,6 +888,7 @@ public sealed class E2ESession : IAsyncDisposable
             app.EngineName = scope.EngineName;
             app.Redact = text => scope.Redactor.Redact(text);
             app.Attach = scope.AttachArtifact;
+            recordings.BaseUrl = baseUrl;
             app.Recordings = recordings;
             app.SinkOf = () => scope.Artifacts?.Sink;
             app.UnreachableHint = unreachableHint;
@@ -1663,15 +1664,8 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        await restore(
-                saved.State,
-                OperationContext.Test with
-                {
-                    Screen = OperationContext.FirstScreen,
-                    Signal = linked.Token,
-                }
-            )
-            .ConfigureAwait(false);
+        var operation = OperationContext.Test with { Screen = OperationContext.FirstScreen, Signal = linked.Token };
+        await ReplacingPageAsync(() => restore(saved.State, operation), linked.Token).ConfigureAwait(false);
     }
 
     /// <summary>Discards this session's cookies, storage, and history, without reopening the app. What <c>context.storage.clear()</c> reads.</summary>
@@ -1683,15 +1677,65 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        await _scope
-            .Target.App.ResetAsync(
-                OperationContext.Test with
-                {
-                    Screen = OperationContext.FirstScreen,
-                    Signal = linked.Token,
-                }
+        var operation = OperationContext.Test with { Screen = OperationContext.FirstScreen, Signal = linked.Token };
+        await ReplacingPageAsync(() => _scope.Target.App.ResetAsync(operation), linked.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>How long a listing of the screens may hold up a call that replaces the page. Upstream's <c>SHOWN_SCREEN_BUDGET_MS</c>.</summary>
+    private static readonly TimeSpan ShownScreenBudget = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Runs a call that replaces the page, ending what a running recording covers before it. A refusal that left the same screen shown takes
+    /// that back. Upstream's <c>replacingPage</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private async Task ReplacingPageAsync(Func<Task> replace, CancellationToken cancellationToken)
+    {
+        if (Recordings.RecordedPageEnding(_scope.Target) is not { } pageStayed)
+        {
+            await replace().ConfigureAwait(false);
+            return;
+        }
+
+        var shown = await ShownScreenAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await replace().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            if (
+                ErrorSerializer.Classify(cause).Code is "SESSION_INVALID" or "UNSUPPORTED_CAPABILITY"
+                && shown is not null
+                && shown == await ShownScreenAsync(cancellationToken).ConfigureAwait(false)
             )
-            .ConfigureAwait(false);
+            {
+                pageStayed();
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The active screen's id, or null where the screens cannot be listed in time. Upstream's <c>shownScreen</c>.</summary>
+    private async Task<string?> ShownScreenAsync(CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(ShownScreenBudget);
+        try
+        {
+            var operation = OperationContext.DiagnosticCall(OperationContext.Test with { Timeout = ShownScreenBudget });
+            var screens = await _scope
+                .Target.Windows.ListAsync(operation with { Signal = linked.Token })
+                .WaitAsync(linked.Token)
+                .ConfigureAwait(false);
+            return screens.FirstOrDefault(screen => screen.Active)?.Id;
+        }
+#pragma warning disable CA1031 // Upstream reads a listing that fails as no screen.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
     }
 
     /// <summary>Runs one <c>context.storage.*</c> call as a recorded step of this session, as upstream's <c>steps.run('app', …)</c> does.</summary>
@@ -1897,6 +1941,10 @@ public sealed class E2ESession : IAsyncDisposable
 
         // A poll is cancelled alone; left alone, its timeout would fail whatever ran then.
         var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
+        if (_publishedAttempt?.Polls is { } bodyPolls)
+        {
+            await bodyPolls.SettleAsync().ConfigureAwait(false);
+        }
         // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
         List<Exception> abandoned = [];
         while (TakeStray() is { } stray)

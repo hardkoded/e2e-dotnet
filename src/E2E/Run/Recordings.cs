@@ -56,7 +56,16 @@ internal sealed record StoppedSpan(IReadOnlyList<string> Ids, IReadOnlyList<Reco
 internal sealed partial class SessionRecordings
 {
     /// <summary>A span <c>Screen.StartRecordingAsync</c> started: its number in the attempt and its file name stem.</summary>
-    private sealed record Span(int Index, string Stem);
+    private sealed record Span(int Index, string Stem)
+    {
+        /// <summary>When the recorded page closed or was replaced while the span ran, in call order. Upstream's <c>pageEnds</c>.</summary>
+        public List<PageEnd> PageEnds { get; } = [];
+    }
+
+    private sealed class PageEnd(DateTimeOffset at)
+    {
+        public DateTimeOffset At { get; } = at;
+    }
 
     private static readonly object AttemptHolder = new();
 
@@ -78,6 +87,38 @@ internal sealed partial class SessionRecordings
         _session = session;
         _targetName = targetName;
         _recordsVideo = session.Artifacts.StartVideo is not null && session.Artifacts.StopVideo is not null;
+    }
+
+    /// <summary>Where the times coverage is measured from are read (.NET-only: a test moves it, as upstream's tests mock <c>Date.now</c>).</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>The URL of the app the session drives, upstream's <c>session.baseUrl</c>: only a recording of an HTTP(S) app is remembered.</summary>
+    internal string? BaseUrl { get; set; }
+
+    /// <summary>
+    /// Marks that the recorded page closes or is replaced now, so what the running span covers ends here. Returns what takes the mark back,
+    /// for a call that left the page as it was, or null while no span records. Upstream's <c>pageEnding</c>.
+    /// </summary>
+    internal Action? PageEnding()
+    {
+        if (_holder is not Span span)
+        {
+            return null;
+        }
+
+        var end = new PageEnd(Clock.GetUtcNow());
+        lock (span.PageEnds)
+        {
+            span.PageEnds.Add(end);
+        }
+
+        return () =>
+        {
+            lock (span.PageEnds)
+            {
+                span.PageEnds.Remove(end);
+            }
+        };
     }
 
     /// <summary>Throws the first failure the engine reported that no step threw yet. Upstream's <c>session.throwPending</c>, reached from <c>screen.stopRecording</c>.</summary>
@@ -218,6 +259,7 @@ internal sealed partial class SessionRecordings
         }
 
         _holder = StoppingHolder;
+        var stopRequestedAt = Clock.GetUtcNow();
         IReadOnlyList<SessionVideoSegment> segments;
         try
         {
@@ -287,9 +329,40 @@ internal sealed partial class SessionRecordings
             videos.Add(new RecordedVideoFile { Path = absolute, StartedAt = file.StartedAt });
         }
 
-        return videos.Count == 0
-            ? throw new TestException("ACTION_FAILED", "nothing was shown while recording")
-            : new StoppedSpan(ids, videos);
+        if (videos.Count == 0)
+        {
+            throw new TestException("ACTION_FAILED", "nothing was shown while recording");
+        }
+
+        List<DateTimeOffset> ends;
+        lock (span.PageEnds)
+        {
+            ends = [.. span.PageEnds.Select(end => end.At), stopRequestedAt];
+        }
+
+        var result = videos.AsReadOnly();
+        RememberSpan(result, ends);
+        return new StoppedSpan(ids, result);
+    }
+
+    // A span of one local file of an HTTP(S) app is the only recording whose coverage is known.
+    private void RememberSpan(IReadOnlyList<RecordedVideo> videos, List<DateTimeOffset> ends)
+    {
+        if (
+            videos is not [RecordedVideoFile video]
+            || !Uri.TryCreate(BaseUrl, UriKind.Absolute, out var app)
+            || (app.Scheme != Uri.UriSchemeHttp && app.Scheme != Uri.UriSchemeHttps)
+            || Recordings.RecordingStamp(video.Path) is not { } stamp
+            || ParseStartedAt(video.StartedAt) is not { } startedAt
+        )
+        {
+            return;
+        }
+
+        // The millisecond both were read in, as `Date.now()` and the ISO timestamp are upstream's.
+        var started = startedAt.ToUnixTimeMilliseconds();
+        var ended = ends.Select(at => at.ToUnixTimeMilliseconds()).FirstOrDefault(at => at >= started, started);
+        Recordings.Remember(videos, video.Path, stamp, ended - started);
     }
 
     private static DateTimeOffset? ParseStartedAt(string startedAt) =>
@@ -309,10 +382,51 @@ internal sealed partial class SessionRecordings
     private static partial Regex UnsafeStemCharacters();
 }
 
+/// <summary>What <see cref="Recordings.RecordedVideoInfo"/> knows of a recording.</summary>
+internal sealed record RecordedVideoInfo(string File, long CapturedMs, bool HasAppSecrets);
+
 /// <summary>The recorder state of the sessions (upstream's <c>sessionRecordings</c>, <c>run/recordings.ts</c>).</summary>
 internal static class Recordings
 {
     private static readonly ConditionalWeakTable<ITargetSession, SessionRecordings> BySession = [];
+
+    // Keyed by the list itself, so a copy of it is not the recording.
+    private static readonly ConditionalWeakTable<object, Tuple<string, string, long>> Facts = [];
+
+    /// <summary>What says a file is still the one that was recorded: its size and write time; null for anything but a regular file. Upstream's <c>recordingStamp</c>.</summary>
+    internal static string? RecordingStamp(string file)
+    {
+        try
+        {
+            var info = new FileInfo(file);
+            return info.Exists && info.LinkTarget is null
+                ? string.Create(CultureInfo.InvariantCulture, $"{info.Length}/{info.LastWriteTimeUtc.Ticks}")
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    internal static void Remember(IReadOnlyList<RecordedVideo> videos, string file, string stamp, long capturedMs) =>
+        Facts.AddOrUpdate(videos, Tuple.Create(file, stamp, capturedMs));
+
+    /// <summary>
+    /// What is known of the recording <c>screen.stopRecording()</c> returned, as long as the list and its file are unaltered; null for
+    /// anything else. Upstream's <c>recordedVideoInfo</c>.
+    /// </summary>
+    internal static RecordedVideoInfo? RecordedVideoInfo(IReadOnlyList<RecordedVideo> videos) =>
+        Facts.TryGetValue(videos, out var saved)
+        && videos is [RecordedVideoFile video]
+        && video.Path == saved.Item1
+        && RecordingStamp(saved.Item1) == saved.Item2
+            ? new RecordedVideoInfo(saved.Item1, saved.Item3, Secrecy.ProcessHasSeenAppSecret())
+            : null;
+
+    /// <summary>Marks the page of <paramref name="session"/>'s running span as ending now. Upstream's <c>recordedPageEnding</c>.</summary>
+    internal static Action? RecordedPageEnding(ITargetSession? session) =>
+        session is not null && BySession.TryGetValue(session, out var recordings) ? recordings.PageEnding() : null;
 
     /// <summary>
     /// The recorder state of one session, created on first use and shared by everyone who borrows the target session (upstream keys it by the session the same way).

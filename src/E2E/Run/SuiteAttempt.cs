@@ -287,6 +287,24 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                         ex = new TestException("TEST_TIMEOUT", ex.Message + "\n" + string.Join("\n", messages));
                     }
                 }
+                else
+                {
+                    string[] told;
+                    lock (retryMessages)
+                    {
+                        told = [.. retryMessages];
+                    }
+
+                    // What the hook's work told beside a failure that is not its timeout, such as an upload left undeleted.
+                    if (told.Length > 0)
+                    {
+                        ex = new TestException(
+                            ErrorSerializer.Classify(ex).Code,
+                            ex.Message + "\n" + string.Join("\n", told),
+                            ex
+                        );
+                    }
+                }
 
                 failure = ex;
             }

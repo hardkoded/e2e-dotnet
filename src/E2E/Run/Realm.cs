@@ -398,6 +398,7 @@ internal sealed class RealmManager(
         catch
         {
             _ = polls.Close();
+            await polls.SettleAsync().ConfigureAwait(false);
             // The hook was given up on: what its work rejects with afterwards is the abandoned work's, already told as the hook's failure, not a stray.
             _ = work.ContinueWith(
                 static task =>
@@ -414,7 +415,9 @@ internal sealed class RealmManager(
             throw;
         }
 
-        if (polls.Close() is { } notAwaited)
+        var notAwaited = polls.Close();
+        await polls.SettleAsync().ConfigureAwait(false);
+        if (notAwaited is not null)
         {
             throw notAwaited;
         }

@@ -84,6 +84,18 @@ internal sealed record FakeEngineBehavior
     /// <summary>Declares video: <c>StopVideo</c> hands back a file of its own, and a link beside it for each of <see cref="VideoLinks"/> (upstream's <c>video</c> and <c>videoLinks</c>).</summary>
     public bool Video { get; init; }
 
+    /// <summary>Declares the engine's app restart.</summary>
+    public bool Restarts { get; init; }
+
+    /// <summary>Runs while a recording stops, before it answers (upstream's <c>onStopVideo</c>).</summary>
+    public Func<Task>? OnStopVideo { get; init; }
+
+    /// <summary>Runs inside a storage restore; a throw fails it (upstream's <c>onRestore</c>).</summary>
+    public Action? OnRestore { get; init; }
+
+    /// <summary>Runs inside a session reset, which <see cref="Navigation"/> declares; a throw fails it (upstream's <c>onReset</c>).</summary>
+    public Action? OnReset { get; init; }
+
     /// <summary>The hosted segments a stopped recording links, before its file (upstream's <c>videoLinks</c>).</summary>
     public IReadOnlyList<string>? VideoLinks { get; init; }
 
@@ -402,6 +414,7 @@ internal sealed class FakeScreensEngine
     private readonly List<string> _attemptIds = [];
     private readonly List<StartedHandle> _started = [];
     private int _videos;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _videoStartedAt = new();
 
     /// <summary>Opens one handle for a test that drives <see cref="EngineSessionFactory"/> directly.</summary>
     public async Task<EngineSessionHandle> StartHandleAsync()
@@ -659,6 +672,14 @@ internal sealed class FakeScreensEngine
                 ? call =>
                 {
                     Record("session.reset", call, attemptId);
+                    _behavior.OnReset?.Invoke();
+                    return Task.CompletedTask;
+                }
+                : null,
+            Restart = _behavior.Restarts
+                ? call =>
+                {
+                    Record("session.restart", call, attemptId);
                     return Task.CompletedTask;
                 }
                 : null,
@@ -682,17 +703,23 @@ internal sealed class FakeScreensEngine
                             ? call =>
                             {
                                 Record("artifacts.startVideo", call, attemptId);
+                                _videoStartedAt[attemptId] = DateTimeOffset.UtcNow.ToString(
+                                    "o",
+                                    System.Globalization.CultureInfo.InvariantCulture
+                                );
                                 return Task.CompletedTask;
                             }
                             : null,
                         StopVideo = _behavior.Video
-                            ? call =>
+                            ? async call =>
                             {
                                 Record("artifacts.stopVideo", call, attemptId);
-                                var startedAt = DateTimeOffset.UtcNow.ToString(
-                                    "o",
-                                    System.Globalization.CultureInfo.InvariantCulture
-                                );
+                                if (_behavior.OnStopVideo is { } stopping)
+                                {
+                                    await stopping().ConfigureAwait(false);
+                                }
+
+                                var startedAt = _videoStartedAt[attemptId];
                                 var file = Path.Combine(
                                     Directory.CreateTempSubdirectory("e2e-fake-video-").FullName,
                                     "recorded-" + Interlocked.Increment(ref _videos) + ".webm"
@@ -711,7 +738,7 @@ internal sealed class FakeScreensEngine
                                     ),
                                     new VideoFile { Data = Blob.OpenAsBlob(file, "video/webm"), StartedAt = startedAt },
                                 ];
-                                return Task.FromResult<IReadOnlyList<VideoSegment>>(segments);
+                                return segments;
                             }
                             : null,
                     }
@@ -732,6 +759,8 @@ internal sealed class FakeScreensEngine
                             _restoredStates.Add(state);
                             _restoredOn.Add(_attemptIds.IndexOf(attemptId));
                         }
+
+                        _behavior.OnRestore?.Invoke();
 
                         return Task.CompletedTask;
                     },

@@ -65,7 +65,7 @@ internal sealed class VercelAiDecisionModel(IDecisionCaller model) : IDecisionMo
         new(
             [.. call.State.Select(ToVercel)],
             call.Questions.ToDictionary(question => question.Key, question => ToVercel(question.Value)),
-            call.ProviderOptions is null ? default : JsonSerializer.SerializeToElement(call.ProviderOptions),
+            call.ProviderOptions,
             call.Headers,
             cancellationToken,
             call.MaxOutputTokens,
@@ -164,7 +164,9 @@ internal sealed class VercelAiDecisionModel(IDecisionCaller model) : IDecisionMo
         new()
         {
             Answers = result.Answers.ToDictionary(answer => answer.Key, answer => FromVercel(answer.Value)),
-            Usage = result.Usage is { } usage ? new DecisionUsage(usage.InputTokens, usage.OutputTokens) : null,
+            Usage = result.Usage is { } usage
+                ? new DecisionUsage((int?)usage.InputTokens, (int?)usage.OutputTokens)
+                : null,
             Rounding = result.Rounding is { } rounding
                 ? new E2E.Decision.Sdk.DecisionRounding(rounding.ProbabilityDecimals, rounding.ScoreDecimals)
                 : null,

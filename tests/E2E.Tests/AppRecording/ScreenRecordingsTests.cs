@@ -2,9 +2,12 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Reflection;
 using E2E.Engine;
 using E2E.Reports;
+using E2E.Tests.ScreenPinning;
+using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Tests.AppRecording;
 
@@ -195,6 +198,175 @@ public sealed class ScreenRecordingsTests : IDisposable
         Assert.Equal("ACTION_FAILED", failed.Code);
         Assert.Equal("nothing was shown while recording", failed.Message);
         Assert.False(recordings.SpanRunning);
+    }
+
+    /// <summary>A recorder of an HTTP app, on a clock the test moves, and the time its videos start.</summary>
+    private (ITargetSession Session, SessionRecordings Recordings, FakeTimeProvider Clock) Recorded()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse(StartedAt, CultureInfo.InvariantCulture));
+        var session = Session(video: true);
+        var recordings = E2E.Recordings.SessionRecordings(session, "web");
+        recordings.BaseUrl = "http://127.0.0.1/";
+        recordings.Clock = clock;
+        return (session, recordings, clock);
+    }
+
+    private static DateTimeOffset At(int milliseconds) =>
+        DateTimeOffset.Parse(StartedAt, CultureInfo.InvariantCulture).AddMilliseconds(milliseconds);
+
+    [Theory]
+    [InlineData("before the video starts", new[] { -200 }, 2000)]
+    [InlineData("as the video starts", new[] { 0 }, 0)]
+    [InlineData("before and after the video starts", new[] { -200, 700, 900 }, 700)]
+    public async Task Measures_coverage_with_a_page_closed(string when, int[] closes, long capturedMs)
+    {
+        var (session, recordings, clock) = Recorded();
+        await recordings.StartSpanAsync("early", default);
+        foreach (var at in closes)
+        {
+            // A fake clock only moves forward, and these closes are told in order from before the start.
+            recordings.Clock = new FakeTimeProvider(At(at));
+            E2E.Recordings.RecordedPageEnding(session);
+        }
+
+        clock.SetUtcNow(At(2000));
+        recordings.Clock = clock;
+        var stopped = await recordings.StopSpanAsync(Sink(), default);
+
+        Assert.NotEmpty(when);
+        Assert.Equal(capturedMs, E2E.Recordings.RecordedVideoInfo(stopped.Videos)?.CapturedMs);
+    }
+
+    [Theory]
+    [InlineData("keeps coverage when the engine rejects the saved storage", "set", "SESSION_INVALID", 2000, false)]
+    [InlineData("ends coverage before a rejected restore that lost the page", "set", "SESSION_INVALID", 700, true)]
+    [InlineData("ends coverage before a restore that may have closed the page", "set", "OPERATION_TIMEOUT", 700, false)]
+    [InlineData("ends coverage before a restore that replaces the page", "set", null, 700, false)]
+    [InlineData("keeps coverage when the engine cannot clear storage", "clear", "UNSUPPORTED_CAPABILITY", 2000, false)]
+    [InlineData("ends coverage before a clear that may have closed the page", "clear", "OPERATION_TIMEOUT", 700, false)]
+    public async Task Measures_coverage_around_a_storage_call(
+        string name,
+        string method,
+        string? failure,
+        long capturedMs,
+        bool losesPage
+    )
+    {
+        var clock = new FakeTimeProvider(At(0));
+        var started = At(0);
+        FakeScreensEngine fake = null!;
+        void ReplacePage()
+        {
+            clock.SetUtcNow(started.AddMilliseconds(1500));
+            if (losesPage)
+            {
+                fake.Windows!.Relist(_ => []);
+            }
+
+            if (failure is not null)
+            {
+                // Upstream's InfrastructureError for a restore that timed out, its ConfigurationError for a refused one.
+                throw failure == "OPERATION_TIMEOUT"
+                    ? new InfrastructureException(failure, "timed out")
+                    : new ConfigurationException(failure, "rejected");
+            }
+        }
+
+        fake = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Screens = true,
+                Navigation = true,
+                Storage = true,
+                Video = true,
+                OnRestore = ReplacePage,
+                OnReset = ReplacePage,
+            }
+        );
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
+        session.App.Recordings!.Clock = clock;
+        var context = session.Windows();
+        var saved = await context.Storage.GetAsync();
+        await session.Screen.StartRecordingAsync();
+        // The fake engine stamps the video with the real time, so the clock starts from there.
+        started = DateTimeOffset.UtcNow;
+        clock.SetUtcNow(started.AddMilliseconds(700));
+        var error = await Record.ExceptionAsync(() =>
+            method == "set" ? context.Storage.SetAsync(saved) : context.Storage.ClearAsync()
+        );
+        Assert.Equal(failure, (error as E2EException)?.Code);
+        clock.SetUtcNow(started.AddMilliseconds(2000));
+
+        var recorded = await session.Screen.StopRecordingAsync();
+
+        Assert.NotEmpty(name);
+        var covered = E2E.Recordings.RecordedVideoInfo(recorded)!.CapturedMs;
+        // What was covered ends capturedMs after the time the clock started from, whenever the engine said the video began.
+        var startedAt = DateTimeOffset.Parse(recorded[0].StartedAt, CultureInfo.InvariantCulture);
+        Assert.Equal(started.ToUnixTimeMilliseconds() + capturedMs, startedAt.ToUnixTimeMilliseconds() + covered);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fails_storage_set_with_a_queued_engine_error_instead_of_losing_it(bool recording)
+    {
+        var fake = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Screens = true,
+                Storage = true,
+                Video = true,
+            }
+        );
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
+        var context = session.Windows();
+        var saved = await context.Storage.GetAsync();
+        if (recording)
+        {
+            await session.Screen.StartRecordingAsync();
+        }
+
+        fake.Emit(0, new EngineEvent.Failure(new InvalidOperationException("a route handler threw")));
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => context.Storage.SetAsync(saved));
+        Assert.Contains("a route handler threw", error.Message, StringComparison.Ordinal);
+        Assert.Empty(fake.RestoredStates);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restores_storage_while_screens_cannot_be_listed(bool recording)
+    {
+        var fake = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Screens = true,
+                Storage = true,
+                Video = true,
+            }
+        );
+        await using var session = await ScreenPinningSession.StartAsync(fake.Engine);
+        var context = session.Windows();
+        var saved = await context.Storage.GetAsync();
+        if (recording)
+        {
+            await session.Screen.StartRecordingAsync();
+        }
+
+        var listings = 0;
+        fake.Windows!.Relist(_ =>
+        {
+            listings++;
+            throw new EngineException("FRAME_NOT_FOUND", "the page is navigating", retryable: true);
+        });
+
+        await context.Storage.SetAsync(saved);
+
+        var restore = Assert.Single(fake.Operations, operation => operation.Method == "storage.set");
+        Assert.False(restore.Timeout <= TimeSpan.FromMilliseconds(1500));
+        Assert.Equal(recording, listings > 0);
     }
 
     private sealed class FakeSink(ScreenRecordingsTests owner) : IArtifactSink

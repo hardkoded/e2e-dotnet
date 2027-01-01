@@ -48,6 +48,10 @@ A scan with an app secret labels the download `redaction: "complete"`. That mean
 | Redaction | It matches registered secrets and provider keys only. Register as a secret any sensitive value that can appear in a URL path or in an error body, such as an app-issued token. |
 | `trace: off` | No body is read and no successful request is recorded. Failed requests and 4xx and 5xx responses still record their stripped URL in `appLog`. |
 
+## Video review uploads
+
+The experimental [`ToPassVideoReviewAsync`](/features/video/#video-review-experimental) of the `E2E.VideoReview` package sends unmasked video to the OpenAI provider you pass, only with `AllowUnredactedUpload = true`. `ffmpeg` and `ffprobe` read the full recordings, and the model's one-sentence reason appears in the failure. Use it only on test apps with test data, never in a run that drives a real account: e2e cannot recognize real user data in a recording. It refuses `file:` apps, hosted links, edited recordings, and any process that has declared or learned an app secret. It asks for `store: false`, a one-hour expiry and deletion after each review, and reports a deletion the provider does not confirm. An interrupted upload or process can leave a file at the provider.
+
 ## Provider keys
 
 The keys your model provider or coding agent signs in with are redacted from the terminal, reports, and what the run sends the model: the screen, tool results, the model's own prose, and an executor's `System` text. Each shows as `<secret:NAME>`. A subscription token request made with the shared login client fails on a redirect instead of following it (a custom `HttpClient` passed to a login provider must have redirect following disabled, or a redirect can be followed with the credential body), and `Subscriptions.OpenCodeConsole` sends its login only over `https:` to `opencode.ai` and hosts under it.
