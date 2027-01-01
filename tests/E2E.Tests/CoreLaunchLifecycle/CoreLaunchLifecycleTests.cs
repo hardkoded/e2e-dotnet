@@ -246,16 +246,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.DoesNotContain("release failed", startup.Message, StringComparison.Ordinal);
         var disposal = await FailureOf(runtime.DisposeAsync().AsTask());
         Assert.Contains(ErrorsOf(disposal), message => message.Contains("release failed", StringComparison.Ordinal));
-        // A fresh engine: the port refuses to reuse an instance whose last shutdown failed.
-        var direct = await FailureOf(
-            Host(
-                new CoreFakeEngine
-                {
-                    OnEngineStart = fake.OnEngineStart,
-                    OnPrepareDispose = fake.OnPrepareDispose,
-                }.Engine
-            )
-        );
+        var direct = await FailureOf(Host(fake));
         Assert.Equal("ENGINE_FAILURE", direct.Data["code"]);
         Assert.Collection(
             Assert.IsType<AggregateException>(direct).InnerExceptions,
