@@ -32,6 +32,137 @@ public sealed class DirectChromiumServicesTests
             CancellationToken.None
         );
 
+    /// <summary>
+    /// Partial: the port captures through the engine, and Playwright's capture writes the IndexedDB values. So the
+    /// encodings and <c>nextKey</c> upstream reads are not checked (issue #5012), nor are upstream's direct calls of
+    /// <c>importStorageState</c> with a <c>data:</c> origin, <c>parseStorageState</c> and <c>serializeStorageState</c>.
+    /// </summary>
+    [Fact]
+    public async Task Partial_round_trips_cookies_local_storage_compound_indexes_and_encoded_IndexedDB_records_without_touching_the_network()
+    {
+        var hits = new ConcurrentQueue<string>();
+        using var site = await TinySite.StartAsync(context =>
+        {
+            hits.Enqueue(context.Request.Url!.AbsolutePath);
+            return TinySite.RespondAsync(context, Page);
+        });
+        await using var session = await StartAsync(site.Url);
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        await WebEngineAdapter
+            .SurfaceOf(session)!
+            .Page()
+            .EvaluateAsync(
+                """
+                () => new Promise((resolve, reject) => {
+                  document.cookie = 'test=yes';
+                  localStorage.setItem('theme', 'dark');
+                  const open = indexedDB.open('notes', 2);
+                  open.onupgradeneeded = () => {
+                    const store = open.result.createObjectStore('notes', {keyPath: 'id', autoIncrement: true});
+                    store.createIndex('compound', ['topic', 'title'], {unique: true});
+                    store.add({topic: 'news', title: 'one'});
+                    store.add({topic: 'news', title: 'two'});
+                    store.delete(2);
+                    open.result.createObjectStore('bytes').add({data: new Uint8Array([0, 255]), at: new Date(123), labels: new Set(['a'])}, 'k');
+                  };
+                  open.onsuccess = () => { open.result.close(); resolve(); };
+                  open.onerror = () => reject(open.error);
+                })
+                """
+            );
+
+        var saved = await session.CaptureStateAsync(CancellationToken.None);
+        var state = await StateAsync(saved);
+        var cookie = Assert.Single(state["cookies"]!.AsArray())!.AsObject();
+        Assert.Equal(("test", "yes"), ((string?)cookie["name"], (string?)cookie["value"]));
+        Assert.False(cookie.ContainsKey("sameSite"));
+        var origin = Assert.Single(state["origins"]!.AsArray())!.AsObject();
+        Assert.Equal(site.Url.TrimEnd('/'), (string?)origin["origin"]);
+        Assert.Equal("""[{"name":"theme","value":"dark"}]""", origin["localStorage"]!.ToJsonString());
+        var database = Assert.Single(origin["indexedDB"]!.AsArray())!;
+        Assert.Equal(("notes", 2), ((string?)database["name"], (int?)database["version"]));
+        var stores = database["stores"]!.AsArray();
+        Assert.Equal(["bytes", "notes"], stores.Select(store => (string?)store!["name"]));
+        Assert.Equal("id", (string?)stores[1]!["keyPath"]);
+        Assert.Equal("""["topic","title"]""", stores[1]!["indexes"]![0]!["keyPathArray"]!.ToJsonString());
+
+        Assert.Equal("""[{"value":{"topic":"news","title":"one","id":1}}]""", stores[1]!["records"]!.ToJsonString());
+        Assert.Equal("k", (string?)Assert.Single(stores[0]!["records"]!.AsArray())!["key"]);
+
+        foreach (
+            var (text, message) in new[]
+            {
+                ("bad", "not JSON"),
+                ("{}", "unsupported"),
+                (
+                    """{"format":"playwright-storage-state","version":3,"state":{"cookies":[],"origins":[]}}""",
+                    "unsupported"
+                ),
+                (
+                    """{"format":"playwright-storage-state","version":1,"state":"secret"}""",
+                    "not a storage-state object"
+                ),
+            }
+        )
+        {
+            var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                session.RestoreStateAsync(
+                    new EngineStorageData(Blob.FromBytes(Encoding.UTF8.GetBytes(text))),
+                    CancellationToken.None
+                )
+            );
+            Assert.Equal("SESSION_INVALID", error.Code);
+            Assert.Contains(message, error.Message, StringComparison.Ordinal);
+        }
+
+        var before = hits.Count(path => path == "/");
+        await session.RestoreStateAsync(saved, CancellationToken.None);
+        Assert.Equal(before, hits.Count(path => path == "/"));
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var restored = await StateAsync(await session.CaptureStateAsync(CancellationToken.None));
+        Assert.Equal(state.ToJsonString(), restored.ToJsonString());
+    }
+
+    /// <summary>
+    /// Partial: upstream hands <c>clearCookies</c> the session of a closed target. The port picks the page itself, so the tab is
+    /// closed and no page is left.
+    /// </summary>
+    [Fact]
+    public async Task Partial_clears_filtered_cookies_after_the_page_session_it_was_given_detaches()
+    {
+        using var site = await TinySite.StartAsync(Page);
+        await using var session = await StartAsync(site.Url);
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var browser = Assert.IsAssignableFrom<IBrowserSession>(session);
+        await browser.SetCookiesAsync(
+            [
+                new BrowserCookie
+                {
+                    Name = "gone",
+                    Value = "1",
+                    Domain = "example.test",
+                    Path = "/My App",
+                },
+                new BrowserCookie
+                {
+                    Name = "kept",
+                    Value = "1",
+                    Domain = "example.test",
+                },
+            ],
+            CancellationToken.None
+        );
+        await WebEngineAdapter.SurfaceOf(session)!.Page().CloseAsync();
+
+        await browser.ClearCookiesAsync(new CookieFilter { Name = "gone" }, CancellationToken.None);
+
+        var left = await browser.GetCookiesAsync(null, CancellationToken.None);
+        Assert.Equal(["kept"], left.Select(cookie => cookie.Name));
+    }
+
+    private static async Task<JsonObject> StateAsync(EngineStorageData data) =>
+        JsonNode.Parse(Encoding.UTF8.GetString(await data.Data.ToArrayAsync()))!["state"]!.AsObject();
+
     private static string Base64(params byte[] bytes) => Convert.ToBase64String(bytes);
 
     private static EngineStorageData Snapshot(string origin, JsonNode valueEncoded, int version = 1)

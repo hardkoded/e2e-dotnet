@@ -314,7 +314,9 @@ public sealed record BrowserCookie
 
     public bool? Secure { get; init; }
 
-    /// <summary><c>Strict</c>, <c>Lax</c>, or <c>None</c>.</summary>
+    /// <summary>
+    /// <c>Strict</c>, <c>Lax</c>, or <c>None</c>. A cookie read on Chromium with no <c>SameSite</c> attribute has null.
+    /// </summary>
     public string? SameSite { get; init; }
 }
 

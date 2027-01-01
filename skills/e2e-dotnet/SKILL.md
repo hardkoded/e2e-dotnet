@@ -290,7 +290,7 @@ of either cancels the other, is a run error, and no test runs.
   says. An
   unnamed `ToHaveScreenshotAsync` on it is stored as `<title>--<name>-<n>`.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
-  what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —; cookie, init-script, route and unroute calls end at `actionTimeout` with `OPERATION_TIMEOUT` when the browser does not answer, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
+  what the browser does flat on it (`GotoAsync`, `CookiesAsync` — on Chromium `SameSite` is null for a cookie without the attribute —, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —; cookie, init-script, route and unroute calls end at `actionTimeout` with `OPERATION_TIMEOUT` when the browser does not answer, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
   (`ElectronTest` has `ElectronContext` (dialogs and downloads) and `ElectronApp`
   (data directory, menu, main process), and `MobileAppTest` has

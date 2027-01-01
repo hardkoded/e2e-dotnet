@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
@@ -327,6 +328,41 @@ public sealed class WebBrowserTests
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
+    public async Task Saves_the_storage_of_an_origin_with_no_open_tab_while_a_service_worker_controls_the_page(
+        BrowserName browser
+    )
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await StartSiteAsync();
+        await using var client = await LaunchAsync(browser, site.Url);
+        var web = Assert.IsType<WebContext>(client);
+        var other = site.Url.Replace("127.0.0.1", "localhost", StringComparison.Ordinal).TrimEnd('/');
+        await web.GotoAsync(other + "/");
+        await web.EvaluateAsync<object?>("() => { localStorage.setItem('other', 'kept'); return null; }");
+        await web.GotoAsync("/");
+        Assert.True(
+            await web.EvaluateAsync<bool>(
+                """
+                async () => {
+                  await navigator.serviceWorker.register('/sw.js');
+                  await navigator.serviceWorker.ready;
+                  if (!navigator.serviceWorker.controller) await new Promise((resolve) => { navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }); });
+                  return navigator.serviceWorker.controller !== null;
+                }
+                """
+            )
+        );
+        var saved = await client.Storage.GetAsync();
+        Assert.Contains(other, Encoding.UTF8.GetString(await saved.ToArrayAsync()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
     public async Task Tells_the_page_and_the_server_the_same_user_agent_the_one_its_users_know(BrowserName browser)
     {
         if (!await InstalledAsync(browser))
@@ -417,6 +453,16 @@ public sealed class WebBrowserTests
                 "/agent" => context.Request.Headers["user-agent"] ?? "",
                 _ => null,
             };
+            if (path == "/sw.js")
+            {
+                response.ContentType = "text/javascript";
+                var worker = "addEventListener('activate', (event) => event.waitUntil(clients.claim()));"u8.ToArray();
+                response.ContentLength64 = worker.Length;
+                await response.OutputStream.WriteAsync(worker);
+                response.Close();
+                return;
+            }
+
             if (path == "/teapot")
             {
                 response.StatusCode = 418;

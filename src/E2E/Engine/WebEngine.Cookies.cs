@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Internal;
 using Microsoft.Playwright;
 
@@ -26,6 +27,19 @@ public sealed partial class WebEngineAdapter
         // The CDP id of each context, recorded when first read.
         private readonly object _contextIdsLock = new();
         private readonly Dictionary<IBrowserContext, string> _contextIds = new();
+
+        /// <summary>The CDP cookie fields a storage state keeps as they are.</summary>
+        private static readonly string[] StorageCookieFields =
+        [
+            "name",
+            "value",
+            "domain",
+            "path",
+            "expires",
+            "secure",
+            "httpOnly",
+            "sameSite",
+        ];
 
         // One browser session per browser, like the download behavior: a session lives as long as it may be used.
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
@@ -347,6 +361,176 @@ public sealed partial class WebEngineAdapter
                 .ToList();
         }
 
+        /// <summary>
+        /// The <c>cookies</c> of upstream's <c>exportStorageState</c> (<c>chromium/storage.ts</c>). Playwright's
+        /// <c>storageState</c> reports <c>Lax</c> for a cookie with no <c>SameSite</c>, so a Chromium snapshot takes its
+        /// cookies from CDP, which leaves the field out.
+        /// </summary>
+        private async Task<JsonArray> ExportStorageCookiesAsync(CancellationToken cancellationToken)
+        {
+            var result = await WithBrowserSessionAsync(SendStorageGetCookies, cancellationToken).ConfigureAwait(false);
+            var cookies = new JsonArray();
+            foreach (var cookie in result!.Value.GetProperty("cookies").EnumerateArray())
+            {
+                var saved = new JsonObject();
+                foreach (var field in StorageCookieFields)
+                {
+                    if (cookie.TryGetProperty(field, out var value))
+                    {
+                        saved[field] = JsonNode.Parse(value.GetRawText());
+                    }
+                }
+
+                if (cookie.TryGetProperty("partitionKey", out var partitionKey))
+                {
+                    saved["partitionKey"] = partitionKey.GetProperty("topLevelSite").GetString();
+                    saved["_crHasCrossSiteAncestor"] = partitionKey.GetProperty("hasCrossSiteAncestor").GetBoolean();
+                }
+
+                cookies.Add(saved);
+            }
+
+            return cookies;
+        }
+
+        /// <summary>
+        /// Upstream's <c>clearCookies</c> of <c>chromium/cookies.ts</c> with a filter: each matching cookie is deleted by its
+        /// stored name, domain, path, and partition, on a page's session. Playwright expires it through a URL instead, which
+        /// escapes the path, so a cookie of a path such as <c>/My App</c> stays. With no usable page, each is expired on the
+        /// browser session, as upstream does.
+        /// </summary>
+        private async Task ClearCookiesOverCdpAsync(
+            CookieFilter options,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var context = RequireContext();
+            var result = await WithBrowserSessionAsync(SendStorageGetCookies, cancellationToken).ConfigureAwait(false);
+            var selected = result!
+                .Value.GetProperty("cookies")
+                .EnumerateArray()
+                .Where(cookie =>
+                    Selects(options.Name, cookie.GetProperty("name").GetString()!)
+                    && Selects(options.Domain, cookie.GetProperty("domain").GetString()!)
+                    && Selects(options.Path, cookie.GetProperty("path").GetString()!)
+                )
+                .ToList();
+            if (selected.Count == 0)
+            {
+                return;
+            }
+
+            // A call that already failed deletes nothing.
+            budget.ThrowIfExpired();
+            cancellationToken.ThrowIfCancellationRequested();
+            var page = context.Pages.FirstOrDefault(open => !open.IsClosed && !Crashed(open));
+            if (
+                page is not null
+                && await TryDeleteOnPageAsync(page, selected, budget, cancellationToken).ConfigureAwait(false)
+            )
+            {
+                return;
+            }
+
+            var expired = selected.Select(ExpiredParams).ToArray();
+            await WithBrowserSessionAsync(
+                    (cdp, contextId) =>
+                    {
+                        budget.ThrowIfExpired();
+                        return cdp.SendAsync("Storage.setCookies", StorageCallParams(expired, contextId));
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Deletes <paramref name="cookies"/> on a session of <paramref name="page"/>. False when the page closed under the
+        /// call, as upstream's <c>isDetached</c> check: the browser session needs no page.
+        /// </summary>
+        private async Task<bool> TryDeleteOnPageAsync(
+            IPage page,
+            IReadOnlyList<JsonElement> cookies,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            try
+            {
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                try
+                {
+                    budget.ThrowIfExpired();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await Task.WhenAll(
+                            cookies.Select(cookie => session.SendAsync("Network.deleteCookies", DeleteParams(cookie)))
+                        )
+                        .ConfigureAwait(false);
+                    return true;
+                }
+                finally
+                {
+                    // Not awaited: a detach does not answer while the page holds a paused request.
+                    _ = DetachQuietlyAsync(session);
+                }
+            }
+            catch (PlaywrightException) when (page.IsClosed)
+            {
+                return false;
+            }
+        }
+
+        private static Dictionary<string, object> ExpiredParams(JsonElement cookie)
+        {
+            var args = new Dictionary<string, object> { ["expires"] = 1 };
+            foreach (
+                var field in (ReadOnlySpan<string>)
+                    ["name", "value", "domain", "path", "secure", "httpOnly", "partitionKey"]
+            )
+            {
+                if (cookie.TryGetProperty(field, out var value))
+                {
+                    args[field] = value;
+                }
+            }
+
+            return args;
+        }
+
+        private static bool Selects(TextMatch? filter, string value) =>
+            filter is null
+            || (
+                filter.Pattern is { } pattern
+                    ? pattern.IsMatch(value)
+                    : string.Equals(filter.Text, value, StringComparison.Ordinal)
+            );
+
+        private static Dictionary<string, object> DeleteParams(JsonElement cookie)
+        {
+            var args = new Dictionary<string, object>();
+            foreach (var field in (ReadOnlySpan<string>)["name", "domain", "path", "partitionKey"])
+            {
+                if (cookie.TryGetProperty(field, out var value))
+                {
+                    args[field] = value;
+                }
+            }
+
+            return args;
+        }
+
+        private static BrowserContextClearCookiesOptions ClearOptions(CookieFilter options) =>
+            new()
+            {
+                Name = options.Name?.Text,
+                NameRegex = options.Name?.Pattern,
+                Domain = options.Domain?.Text,
+                DomainRegex = options.Domain?.Pattern,
+                Path = options.Path?.Text,
+                PathRegex = options.Path?.Pattern,
+            };
+
         private static BrowserCookie ReadCookie(JsonElement cookie)
         {
             var expires = cookie.GetProperty("expires").GetDouble();
@@ -359,7 +543,7 @@ public sealed partial class WebEngineAdapter
                 Expires = expires >= 0 ? (long)Math.Floor(expires) : null,
                 HttpOnly = cookie.GetProperty("httpOnly").GetBoolean(),
                 Secure = cookie.GetProperty("secure").GetBoolean(),
-                SameSite = cookie.TryGetProperty("sameSite", out var sameSite) ? sameSite.GetString() : "Lax",
+                SameSite = cookie.TryGetProperty("sameSite", out var sameSite) ? sameSite.GetString() : null,
             };
         }
 

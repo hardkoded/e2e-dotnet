@@ -6701,11 +6701,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 .StorageStateAsync(new BrowserContextStorageStateOptions { IndexedDB = true })
                         )
                         .ConfigureAwait(false);
+                    var snapshot = JsonNode.Parse(storageState)!;
+                    if (IsChromium)
+                    {
+                        snapshot["cookies"] = await budget
+                            .WithinAsync(ExportStorageCookiesAsync(cancellationToken))
+                            .ConfigureAwait(false);
+                    }
+
                     var envelope = new JsonObject
                     {
                         ["format"] = StateFormat,
                         ["version"] = 2,
-                        ["state"] = JsonNode.Parse(storageState),
+                        ["state"] = snapshot,
                     };
                     return new EngineStorageData(
                         Blob.FromBytes(Encoding.UTF8.GetBytes(envelope.ToJsonString()), "application/json")
@@ -6975,7 +6983,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             && EveryOf(Field(store, "indexes"), entry =>
                 entry is JsonObject index
                 && IsStringField(index, "name", required: true)
-                && IsBoolField(index, "autoIncrement", required: true)
                 && IsBoolField(index, "multiEntry", required: true)
                 && IsBoolField(index, "unique", required: true)
                 && IsKeyPath(index)
@@ -7897,21 +7904,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var budget = Budget("clearCookies", cancellationToken);
+                // A filter with no field set clears everything, as no filter does (upstream's clearCookies).
+                var filtered = options is { Name: not null } or { Domain: not null } or { Path: not null };
                 return budget.WithinAsync(
-                    RequireContext()
-                        .ClearCookiesAsync(
-                            options is null
-                                ? null
-                                : new BrowserContextClearCookiesOptions
-                                {
-                                    Name = options.Name?.Text,
-                                    NameRegex = options.Name?.Pattern,
-                                    Domain = options.Domain?.Text,
-                                    DomainRegex = options.Domain?.Pattern,
-                                    Path = options.Path?.Text,
-                                    PathRegex = options.Path?.Pattern,
-                                }
-                        )
+                    filtered && IsChromium
+                        ? ClearCookiesOverCdpAsync(options!, budget, cancellationToken)
+                        : RequireContext().ClearCookiesAsync(options is null ? null : ClearOptions(options))
                 );
             });
 

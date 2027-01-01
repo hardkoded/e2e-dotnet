@@ -115,7 +115,7 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
-    public async Task Round_trips_persisted_state_through_capture_and_restore_and_reset_drops_it()
+    public async Task Partial_round_trips_persisted_state_through_capture_and_restore_and_reset_drops_it()
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await OpenAttemptAsync(

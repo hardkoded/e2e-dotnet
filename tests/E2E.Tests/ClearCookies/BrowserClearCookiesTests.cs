@@ -48,9 +48,21 @@ public sealed class BrowserClearCookiesTests
     public Task Clears_HttpOnly_cookies_by_domain() =>
         WithCookiesAsync(async context =>
         {
-            // Playwright hands the pattern's source to the browser, which reads it as JavaScript: no \z there.
             await context.ClearCookiesAsync(new CookieFilter { Domain = "127.0.0.1", Path = new Regex(@"^/admin$") });
             Assert.Equal(["language=en", "session-id=x", "session=root"], await RemainingAsync(context));
+        });
+
+    [Fact]
+    public Task Clears_a_cookie_whose_path_has_a_space() =>
+        WithCookiesAsync(async context =>
+        {
+            await context.EvaluateAsync<object?>("() => { document.cookie = 'spaced=1; path=/My App'; }");
+            Assert.Contains("spaced=1", await RemainingAsync(context));
+            await context.ClearCookiesAsync(new CookieFilter { Name = "spaced" });
+            Assert.Equal(
+                ["language=en", "session-id=x", "session=admin", "session=root"],
+                await RemainingAsync(context)
+            );
         });
 
     [Fact]
