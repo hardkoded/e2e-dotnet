@@ -26,6 +26,20 @@ public sealed class ScrollToOnANodeTests(ChromiumPage chromium) : IClassFixture<
         });
 
     [Fact]
+    public async Task Scrolls_a_textarea_on_Firefox_which_computes_its_overflow_as_visible()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var firefox = await playwright.Firefox.LaunchAsync();
+        var page = await firefox.NewPageAsync();
+        var lines = string.Join("\n", Enumerable.Range(0, 80).Select(index => $"line {index}"));
+        await page.SetContentAsync($"<textarea rows=\"5\">{lines}</textarea>");
+        await ScrollAsync(page, ScrollEdge.Bottom, "textarea", TimeSpan.FromSeconds(5));
+        var state = await OffsetsAsync(page, "textarea");
+        Assert.True(state.MaxTop > 0);
+        Assert.Equal(state.MaxTop, state.Top);
+    }
+
+    [Fact]
     public Task Scrolls_the_nearest_ancestor_that_scrolls_when_the_node_does_not() =>
         WithPageAsync(chromium, async page =>
         {

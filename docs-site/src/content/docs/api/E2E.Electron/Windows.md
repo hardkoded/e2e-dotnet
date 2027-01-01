@@ -100,6 +100,26 @@ Registers a page the app opened, once; null when it is already known or closed. 
 
 **Returns:** [AppWindow](/api/E2E.Electron/AppWindow/)
 
+<a id="E2E_Electron_Windows_Attach_"></a>
+<a id="E2E_Electron_Windows_Attach_E2E_Electron_PageTarget_"></a>
+
+### Attach(PageTarget)
+
+
+```csharp
+public void Attach(PageTarget page)
+```
+
+
+A page attached, before it answers as a window: one that opened while another window was open never takes the first screen's place,
+even when that window closes before this one is added. Upstream's `attach`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `page` | [PageTarget](/api/E2E.Electron/PageTarget/) |  |
+
 <a id="E2E_Electron_Windows_Bind_"></a>
 <a id="E2E_Electron_Windows_Bind_E2E_Engine_NodeRef_System_String_"></a>
 
@@ -334,6 +354,27 @@ Whether a page is the shown window's.
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Electron_Windows_LocatorOf_"></a>
+<a id="E2E_Electron_Windows_LocatorOf_E2E_Engine_NodeRef_"></a>
+
+### LocatorOf(NodeRef)
+
+
+```csharp
+public LocatorExpression? LocatorOf(NodeRef nodeRef)
+```
+
+
+The expression that last matched the node alone. Upstream's `locatorOf`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `nodeRef` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
+
+**Returns:** [LocatorExpression](/api/E2E/LocatorExpression/)
+
 <a id="E2E_Electron_Windows_MarkCrashed_"></a>
 <a id="E2E_Electron_Windows_MarkCrashed_E2E_Electron_PageTarget_"></a>
 
@@ -412,6 +453,26 @@ The open windows, in the order they were registered: each once it has a renderer
 `WebContentsView` is a page of its own and counts as a window.
 
 **Returns:** [IReadOnlyList&lt;AppWindow&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_Electron_Windows_RememberLocator_"></a>
+<a id="E2E_Electron_Windows_RememberLocator_System_Collections_Generic_IReadOnlyList_E2E_Engine_NodeRef__E2E_LocatorExpression_"></a>
+
+### `RememberLocator(IReadOnlyList<NodeRef>, LocatorExpression)`
+
+
+```csharp
+public void RememberLocator(IReadOnlyList<NodeRef> refs, LocatorExpression expression)
+```
+
+
+Keeps the expression that matched a node alone; a node it matched among others is forgotten. Upstream's `rememberLocator`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `refs` | [IReadOnlyList&lt;NodeRef&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
+| `expression` | [LocatorExpression](/api/E2E/LocatorExpression/) |  |
 
 <a id="E2E_Electron_Windows_Require_"></a>
 <a id="E2E_Electron_Windows_Require"></a>
