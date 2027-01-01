@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using E2E.Electron.Tests.Support;
 using static E2E.Electron.Tests.SurfaceWindows.SurfaceWindowsSupport;
 
 namespace E2E.Electron.Tests.SurfaceWindows;
@@ -14,10 +15,11 @@ public sealed class ObservingAWindowThatNavigatesTests
     private static (ElectronSurface Surface, AppWindow Window) NavigatingWindow(
         int navigations,
         int readMs = 0,
-        int torn = 0
+        int torn = 0,
+        CountingTimeProvider? clock = null
     )
     {
-        var surface = TestSurface(out var windows);
+        var surface = TestSurface(out var windows, clock);
         var reads = 0;
         var refused = 0;
         AppWindow? window = null;
@@ -40,10 +42,8 @@ public sealed class ObservingAWindowThatNavigatesTests
             }
 
             reads++;
-            if (readMs > 0)
-            {
-                Thread.Sleep(readMs);
-            }
+            // A read takes no real time: it moves the clock the budget reads, as upstream's <c>vi.setSystemTime</c> does.
+            clock?.Advance(TimeSpan.FromMilliseconds(readMs));
 
             if (reads <= navigations)
             {
@@ -95,12 +95,14 @@ public sealed class ObservingAWindowThatNavigatesTests
     [Fact]
     public async Task Reads_again_until_the_call_runs_out_of_time_while_the_window_keeps_navigating_then_fails_stale()
     {
-        var (surface, _) = NavigatingWindow(int.MaxValue, 20);
-        var started = Stopwatch.StartNew();
+        var clock = new CountingTimeProvider();
+        var (surface, _) = NavigatingWindow(int.MaxValue, 20, clock: clock);
+        var started = clock.GetUtcNow();
 
         var failed = await Assert.ThrowsAnyAsync<E2EException>(() => surface.ObserveAsync(Call(200), null));
 
         Assert.Equal("NODE_STALE", failed.Code);
-        Assert.True(started.Elapsed >= TimeSpan.FromMilliseconds(100), started.Elapsed.ToString());
+        var elapsed = clock.GetUtcNow() - started;
+        Assert.True(elapsed >= TimeSpan.FromMilliseconds(180), elapsed.ToString());
     }
 }

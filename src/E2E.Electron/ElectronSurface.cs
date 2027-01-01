@@ -115,6 +115,9 @@ internal sealed partial class ElectronSurface
     /// <summary>Recordings started this attempt, for their file names.</summary>
     private int _recordings;
 
+    /// <summary>.NET-only: the clock an observation's budget reads, so a test can drive it (upstream's tests fake <c>Date</c>).</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     /// <summary>Creates the surface of one engine.</summary>
     public ElectronSurface(ResolvedElectronOptions options)
     {
@@ -650,25 +653,30 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(operation);
         return await Budgets
-            .WithBudgetAsync(operation, "observe", async budget =>
-            {
-                // An observation (the agent's, failure evidence) never waits on a crashed window.
-                var raw = await ReadThroughNavigationAsync(operation.Screen, budget).ConfigureAwait(false);
-                if (raw is null)
+            .WithBudgetAsync(
+                operation,
+                "observe",
+                async budget =>
                 {
-                    return new EngineSnapshot(
-                        new SemanticNode(new NodeRef(Windows.RootId, ""), "document"),
-                        new ViewportSize { Width = 0, Height = 0 }
-                    );
-                }
+                    // An observation (the agent's, failure evidence) never waits on a crashed window.
+                    var raw = await ReadThroughNavigationAsync(operation.Screen, budget).ConfigureAwait(false);
+                    if (raw is null)
+                    {
+                        return new EngineSnapshot(
+                            new SemanticNode(new NodeRef(Windows.RootId, ""), "document"),
+                            new ViewportSize { Width = 0, Height = 0 }
+                        );
+                    }
 
-                var snapshot = Locate.SnapshotOf(raw, ReadContext());
-                return options?.Pixels == true
-                    ? await Capture
-                        .WithPixelsAsync(raw, snapshot, options.FullPage, options.Scale ?? ScreenshotScale.Css)
-                        .ConfigureAwait(false)
-                    : snapshot;
-            })
+                    var snapshot = Locate.SnapshotOf(raw, ReadContext());
+                    return options?.Pixels == true
+                        ? await Capture
+                            .WithPixelsAsync(raw, snapshot, options.FullPage, options.Scale ?? ScreenshotScale.Css)
+                            .ConfigureAwait(false)
+                        : snapshot;
+                },
+                Clock
+            )
             .ConfigureAwait(false);
     }
 

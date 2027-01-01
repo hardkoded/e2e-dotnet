@@ -13,13 +13,13 @@ namespace E2E.Electron.Tests.SurfaceWindows;
 internal static class SurfaceWindowsSupport
 {
     /// <summary>A surface no app was launched on, over <paramref name="windows"/>. Upstream's <c>testSurface</c>.</summary>
-    public static ElectronSurface TestSurface(out WindowRegistry windows)
+    public static ElectronSurface TestSurface(out WindowRegistry windows, TimeProvider? clock = null)
     {
         var options = ElectronOptionsResolver.Resolve(null);
         windows = new WindowRegistry();
         var dialogs = new DialogRouter(_ => { });
         var app = new AppProcess(options, windows, dialogs) { RunningOverride = true };
-        return new ElectronSurface(options, app, windows, dialogs);
+        return new ElectronSurface(options, app, windows, dialogs) { Clock = clock ?? TimeProvider.System };
     }
 
     /// <summary>A call of <paramref name="timeoutMs"/>. Upstream's <c>call</c>.</summary>
