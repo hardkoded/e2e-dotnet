@@ -56,6 +56,7 @@ internal static partial class Versions
         "E2E.TUnit",
         "E2E.TestMu",
         "E2E.TestMu.Mobile",
+        "E2E.VideoReview",
         "E2E.WinApp",
         "E2E.WinApp.NUnit",
         "E2E.WinApp.TUnit",
