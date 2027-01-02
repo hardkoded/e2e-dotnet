@@ -7,7 +7,7 @@ A failed test prints its error and the path to its trace page. Paths sit under t
 
 ## Traces
 
-`trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target, or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the default), `on-first-retry`, `on-all-retries`. A kept attempt writes `trace.md` when its session is released, beside the `attempt-<n>` directories. Open the file; there is no viewer. Add `.e2e/results/` to `.gitignore`.
+`trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target, or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the default), `on-first-retry`, `on-all-retries`. A kept attempt writes `trace.md` when its session is released, beside the `attempt-<n>` directories, so you don't have to wait for a long run to end. Open the file; there is no viewer. Add `.e2e/results/` to `.gitignore`.
 
 A retry is its own attempt, and the page tells every attempt the test has had: a test that passed on a retry reads "Passed after N failed attempts" with the last failure (a test that failed none of its own attempts reads "Its serial group passed on a retry; this test failed in none of its own attempts."), and one that failed every attempt says whether they failed alike. The time and verdict come from the attempt that decided the outcome (`Outcome.Verdict`). A serial member that passed or skipped (not from a hook failure) does not show the error of the serial group attempt it belongs to.
 
@@ -207,3 +207,16 @@ curl -X POST -H 'Content-Type: application/json' \
 Do not open the raw file in an agent's context: it repeats the prompt on every
 turn and can be several megabytes. Query it with `jq`. Add `.e2e/ai-trace-*.json` to `.gitignore`.
 
+## Flaky tests
+
+A test that fails and then passes on a retry is marked `flaky`. It can pass the job while still being unreliable.
+
+To reproduce a flake locally, run the test several times in a row:
+
+```bash
+for i in 1 2 3 4 5; do dotnet test --filter "FullyQualifiedName~Checkout" || break; done
+```
+
+If the test has `ActAsync` steps and you want the model to run on every pass instead of replaying the first one, set `"cache": { "mode": "off" }` in `e2e.config.json`. `E2E_VIDEO=on` records every pass, so you can compare a failing run with a passing one; copy a result out before the next run overwrites it. In CI, `"video": "on-first-retry"` records retried attempts without recording first runs that pass.
+
+[GitHub Actions job summaries](/integrations/github/) point here when a test is flaky.

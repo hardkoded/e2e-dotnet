@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -46,6 +47,7 @@ internal sealed record ReportDeps(
 public class GitHubReporter : Reporter, IConfigurableReporter
 {
     private const string SummaryLabel = "GitHub";
+    private const string FlakyDocsUrl = "https://www.hardkoded.com/e2e-dotnet/features/debugging/#flaky-tests";
 
     /// <summary>The environment variable that names the key when no options are given (.NET-only).</summary>
     internal const string KeyVariable = "E2E_GITHUB_KEY";
@@ -252,6 +254,26 @@ public class GitHubReporter : Reporter, IConfigurableReporter
             $"{context.ServerUrl}/{context.Repository}/blob/{sha}/{string.Join('/', prefix.Concat(file.Split('/')).Select(EncodeUriComponent))}#L{line}";
     }
 
+    // The job summary's next step for a flaky test (upstream's `flakySummaryHint`). The comment and `summary.md` do not carry it.
+    private static string? FlakySummaryHint(Report report)
+    {
+        if (report.Run.Explore is not null)
+        {
+            return null;
+        }
+
+        var flaky = report.Run.Results.Count(result =>
+            result.Selected && result.Status == E2E.Reports.ResultStatus.Flaky
+        );
+        if (flaky == 0)
+        {
+            return null;
+        }
+
+        var subject = flaky == 1 ? "1 test" : $"{flaky.ToString(CultureInfo.InvariantCulture)} tests";
+        return $"{subject} marked flaky. Reproduce locally with repeated `dotnet test --filter` runs, or see [debugging flaky tests]({FlakyDocsUrl}).";
+    }
+
     private static async Task<string?> WriteSummaryAsync(
         ActionsContext context,
         string text,
@@ -305,7 +327,14 @@ public class GitHubReporter : Reporter, IConfigurableReporter
                 Title = options.Key,
             }
         );
-        var summary = await WriteSummaryAsync(context, page, deps, cancellationToken).ConfigureAwait(false);
+        var flakyHint = FlakySummaryHint(report);
+        var summary = await WriteSummaryAsync(
+                context,
+                flakyHint is null ? page : $"{page}\n{flakyHint}\n",
+                deps,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
         var marker = CommentMarker(run, context, options.Key);
 
         string lead;

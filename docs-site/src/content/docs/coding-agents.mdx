@@ -3,7 +3,7 @@ title: Coding agents
 description: "Let Claude Code, Codex, or Cursor write, run, and debug e2e tests in .NET with the e2e skill, a live app session over the e2e MCP server, and trace pages."
 ---
 
-A coding agent such as Claude Code, Codex, or Cursor can write, run, and debug e2e tests. It learns e2e from the skill, uses the app through the `e2e mcp` server, and reads the trace page of a failed `dotnet test`. Start with `e2e init`, or run each step below as a separate command.
+A coding agent such as Claude Code, Codex, or Cursor can write, run, and debug e2e tests. It learns e2e from the skill, uses the app through the `e2e mcp` server, and reads the trace page of a failed `dotnet test`. A test's page is written when the test ends, so during a long run the agent can read a failure before the run ends. Start with `e2e init`, or run each step below as a separate command.
 
 ## Scaffold with `e2e init`
 
