@@ -1293,7 +1293,8 @@ internal sealed class RequestTrackerHub(BackgroundHandlers handlers)
 
     /// <summary>
     /// Feeds a request. With <paramref name="ready"/>, the trackers admit it once that ends; it must not fail. The source then
-    /// holds this request's <see cref="Response"/> or <see cref="Failed"/> until then: one that arrives earlier is dropped.
+    /// holds this request's <see cref="Response"/> or <see cref="Failed"/> until then: one that arrives earlier is dropped. Trackers
+    /// list requests in the order they admit them, so the source also holds back later requests, as upstream's <c>EventOrder</c> does.
     /// </summary>
     public void Request(object key, TrackedRequestFacts facts, Task? ready = null)
     {
