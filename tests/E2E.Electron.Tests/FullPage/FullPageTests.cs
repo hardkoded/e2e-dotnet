@@ -14,6 +14,7 @@ namespace E2E.Electron.Tests.FullPage;
 /// Ported from upstream's <c>apps/electron-testbed/tests/full-page.e2e.ts</c>. The testbed's pages are the <c>data:</c> URLs of the upstream
 /// file, loaded into the one window of an app the test writes, and the stored screenshots are kept in a folder of the test's own.
 /// </summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 [Collection("Electron apps")]
 public sealed class FullPageTests : IDisposable
