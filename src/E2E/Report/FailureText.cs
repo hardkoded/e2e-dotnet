@@ -1276,7 +1276,7 @@ internal static partial class FailureText
 
     private const string WholeRun = "the whole run is in `report.json`";
 
-    /// <summary>A page written while the run was going, as it reads once the run has ended: only its last line differs.</summary>
+    /// <summary>A page not yet redacted, written while the run was going, as it reads once the run has ended: only its last line differs.</summary>
     public static string Ended(string page)
     {
         const string running = WhileRunning + "</sub>\n";

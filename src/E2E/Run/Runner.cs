@@ -1916,7 +1916,9 @@ internal static partial class Runner
                     Redact = Redactor.For(config.AllSecrets).Redact,
                 }
             );
-            await WriteSerialTracePagesAsync(report, [group], config, resultsRoot, running: true).ConfigureAwait(false);
+            // Kept for a run that ends before its report is built (a caller's cancel); one that builds it writes these pages again from it.
+            await WriteSerialTracePagesAsync(report, [group], config, resultsRoot, running: true, earlyTraces)
+                .ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // The pages are written again when the run ends, which says what stops them then.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1932,7 +1934,8 @@ internal static partial class Runner
         IReadOnlyList<ReportSerialGroup> serialGroups,
         E2EConfig config,
         string resultsRoot,
-        bool running
+        bool running,
+        EarlyTraces? early = null
     )
     {
         var traced = Records.TracedResultIds(report.Run.Results, serialGroups);
@@ -1946,7 +1949,8 @@ internal static partial class Runner
                 report,
                 traced,
                 new WriteTracePagesOptions(config.ProjectRoot, resultsRoot, Running: running),
-                Redactor.For(config.AllSecrets).Redact
+                Redactor.For(config.AllSecrets).Redact,
+                onPage: early is null ? null : (file, page) => early.Add(file, page)
             )
             .ConfigureAwait(false);
         // Each member's result tells where its page is, as a session's own does.

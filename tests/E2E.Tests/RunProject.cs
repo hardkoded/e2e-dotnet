@@ -113,7 +113,11 @@ internal static class RunProject
     /// Runs an existing project directory. Repeated runs share on-disk state, which is what cache tests need: the second run must see what the
     /// first wrote. The run's environment is the fixture's (outside CI) unless <see cref="RunProjectOptions.Env"/> sets one.
     /// </summary>
-    public static Task<RunOutcome> RunExistingAsync(FixtureProject project, RunProjectOptions options)
+    public static Task<RunOutcome> RunExistingAsync(
+        FixtureProject project,
+        RunProjectOptions options,
+        CancellationToken cancellationToken = default
+    )
     {
         var config = options.Config is { } extra ? extra : "{}";
         return Runner.RunAsync(
@@ -143,7 +147,8 @@ internal static class RunProject
                 SecretProviders = options.SecretProviders,
                 InterruptSignal = options.InterruptSignal,
                 ForceSignal = options.ForceSignal,
-            }
+            },
+            cancellationToken
         );
     }
 

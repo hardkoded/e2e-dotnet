@@ -94,7 +94,7 @@ default), `on-first-retry`, `on-all-retries`. The retry modes record only a
 retry of your test framework (`[Retry]` in NUnit and TUnit; xUnit v3 has none),
 and the run warns when no retry will happen. A kept attempt writes `trace.md`
 under `.e2e/results/<result>/` when its session is released, so you can read a
-failure before the run ends. Open the file;
+failure before the run ends. A `[Serial]` group of the NUnit, xUnit, or TUnit adapters writes no page; read `report.json`. Open the file;
 there is no viewer. It holds the title and status, the error code and message,
 `Expected:` / `Observed:`, `Asked for:`, `Waited:`, `Look at:` (the test line),
 whether every attempt failed alike (a bug, not a flake), then `## Steps`: one

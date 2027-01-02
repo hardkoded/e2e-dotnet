@@ -33,8 +33,9 @@ internal static class TracePages
     /// <summary>
     /// Writes the page of every result in <paramref name="traced"/> (result ids) into its test's directory,
     /// <c>&lt;results&gt;/&lt;test&gt;/trace.md</c>, and returns where each went, as a path from the project root. The text goes
-    /// through <paramref name="redact"/> before it is written, and <paramref name="onPage"/> hears each page's file and that text, before the write.
+    /// through <paramref name="redact"/> before it is written, and <paramref name="onPage"/> hears, before the write, each page's file and its redacted text as it reads once the run has ended.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A stale page that cannot be removed does not fail the run")]
     public static async Task<IReadOnlyDictionary<string, string>> WriteTracePagesAsync(
         Report1Document report,
         IReadOnlySet<string> traced,
@@ -114,7 +115,13 @@ internal static class TracePages
                 }
             );
             var written = redact?.Invoke(page) ?? page;
-            onPage?.Invoke(file, written);
+            if (onPage is not null)
+            {
+                // Redacted now, while the values the page's session knows are still held. The footer is replaced first: a secret may redact it.
+                var ended = FailureText.Ended(page);
+                onPage(file, redact?.Invoke(ended) ?? ended);
+            }
+
             await WriteReport.WriteTextReportAsync(file, written, cancellationToken).ConfigureAwait(false);
             pages[result.Id] = Relative(file);
         }

@@ -473,10 +473,10 @@
       "baselinedAt": "2026-11-18T15:41:48.2140944+00:00"
     },
     {
-      "hash": "be7b0cf24d99210d",
+      "hash": "44d55a55d6b2c6f2",
       "ruleId": "SW003",
       "filePath": "src/E2E/Report/TracePages.cs",
-      "lineNumber": 91,
+      "lineNumber": 84,
       "codeSnippet": "catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)\n                {\n                    // A page that cannot be removed is stale, not a failure of the run.\n                }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-11-18T15:41:48.2140974+00:00"

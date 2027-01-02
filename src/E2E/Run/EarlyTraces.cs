@@ -17,8 +17,8 @@ internal sealed class EarlyTraces(Action<string> warn)
     private bool _failed;
 
     /// <summary>
-    /// Keeps the page written at <paramref name="file"/>, as it was redacted then: a value only its session knew is gone from the redactor
-    /// once the session ends, so the page is not rendered again. A retry's replaces its attempt's.
+    /// Keeps <paramref name="page"/>, what <paramref name="file"/> reads once the run has ended, redacted when the page was first written: a
+    /// value only its session knew is gone from the redactor once the session ends, so it is not rendered again. A retry's replaces its attempt's.
     /// </summary>
     public void Add(string file, string page, Action? written = null) => _pages[file] = (page, written);
 
@@ -39,9 +39,7 @@ internal sealed class EarlyTraces(Action<string> warn)
     {
         foreach (var (file, (page, written)) in _pages)
         {
-            await WriteReport
-                .WriteTextReportAsync(file, FailureText.Ended(page), CancellationToken.None)
-                .ConfigureAwait(false);
+            await WriteReport.WriteTextReportAsync(file, page, CancellationToken.None).ConfigureAwait(false);
             written?.Invoke();
         }
     }
