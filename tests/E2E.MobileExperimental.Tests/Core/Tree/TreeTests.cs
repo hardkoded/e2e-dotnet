@@ -4,6 +4,7 @@
 
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.Android;
+using CoreRange = E2E.MobileExperimental.Core.Android.Range;
 using CoreTree = E2E.MobileExperimental.Core.Android.Tree;
 
 namespace E2E.MobileExperimental.Tests.Core.Tree;
@@ -150,6 +151,28 @@ public sealed class TreeTests
     }
 
     [Fact]
+    public void A_toast_is_read_over_the_app_and_takes_nothing_from_it()
+    {
+        var button = MakeNode(1, Bits.Clickable, [0, 2100, 1080, 2300]);
+        var app = MakeWindow(Application, 1, "dev.app", Whole, MakeNode(0, 0, [0, 0, 1080, 2400]), button) with
+        {
+            Active = true,
+        };
+        int[] frame = [329, 2159, 751, 2274];
+        var message = MakeNode(1, 0, frame) with { Text = "Saved to drafts" };
+        // As the server writes it: a system window in front, of the app that posted it, which takes no touches.
+        var toast = MakeWindow(3, 2, "dev.app", new Bounds(329, 2159, 751, 2274), MakeNode(0, 0, frame), message) with
+        {
+            Touchable = default,
+        };
+        var read = Read(MakeTree(toast, app), false);
+        Assert.Equal([null, null, null, "Saved to drafts"], read.Nodes.Select(node => node.Label));
+        // The button under the toast takes the tap.
+        Assert.Equal([true, true, true, true], read.Nodes.Select(node => node.Hittable));
+        Assert.Equal(("dev.app", false), (read.AppBundleId, read.Truncated));
+    }
+
+    [Fact]
     public void A_keyboard_that_slid_out_is_absent_although_its_window_stays()
     {
         var keyboard = MakeWindow(InputMethod, 2, "ime", Whole, MakeNode(0, 0, [0, 2400, 1080, 3200])) with
@@ -188,6 +211,95 @@ public sealed class TreeTests
         var locked = classes.Select(Locked).ToArray();
         var nodes = Read(MakeTree(MakeWindow(Application, 1, "dev.app", Whole, locked)), false).Nodes;
         Assert.Equal(["Locked", "Locked", null], nodes.Select(node => node.Value));
+    }
+
+    [Fact]
+    public void A_control_with_a_range_reads_the_words_of_its_app_or_else_the_number()
+    {
+        static Node Slider(float[] range, string? state, string? description) =>
+            MakeNode(0, 0, [0, 0, 100, 100]) with
+            {
+                Class = "android.widget.SeekBar",
+                Range = new CoreRange(range[0], range[1], range[2]),
+                State = state,
+                Description = description,
+            };
+        (string What, Node Slider, string? Name, string Value)[] cases =
+        [
+            ("a SeekBar, whose state is its share of the range", Slider([0, 100, 30], "30%", "Volume"), "Volume", "30"),
+            ("a SeekBar of another range", Slider([0, 200, 60], "30%", null), null, "60"),
+            ("a Material 3 Slider that snapped to a step", Slider([0, 100, 30.000002f], "30.0", null), null, "30"),
+            ("a Compose progress bar", Slider([0, 1, 0.3f], "30 percent.", null), null, "0.3"),
+            ("a slider below zero", Slider([-10, 10, -5], "-5.0", null), null, "-5"),
+            (
+                "a Compose slider just off its start, which says 1 and not 0",
+                Slider([0, 1, 0.004f], "1 percent.", null),
+                null,
+                "0.004"
+            ),
+            ("a state its app wrote", Slider([1, 5, 3], "3 stars", "Rating"), "Rating", "3 stars"),
+            ("the same at the start of its range", Slider([1, 5, 1], "1 star", "Rating"), "Rating", "1 star"),
+            ("a state with a sign for its unit", Slider([0, 500, 120], "$120", null), null, "$120"),
+            ("the same where the number is also the share", Slider([0, 100, 50], "$50", null), null, "$50"),
+            ("a range far smaller than one", Slider([0, 0.00001f, 0.000004f], null, null), null, "0.000004"),
+            ("a part of one on a range far larger", Slider([0, 100_000, 0.25f], null, null), null, "0.25"),
+            ("a state in words alone", Slider([0, 2, 1], "Medium", null), null, "Medium"),
+            ("a React Native control with a value text", Slider([1, 5, 4], null, "Rating, 4 of 5"), "Rating", "4 of 5"),
+            ("a React Native control with none", Slider([1, 5, 4], null, "Rating"), "Rating", "4"),
+            (
+                "a label with a comma of its own",
+                Slider([0, 10, 4], null, "Brightness, display"),
+                "Brightness, display",
+                "4"
+            ),
+            ("no description at all", Slider([0, 1, 0.33333334f], null, null), null, "0.333333"),
+        ];
+        foreach (var (what, slider, name, value) in cases)
+        {
+            var nodes = Read(MakeTree(MakeWindow(Application, 1, "dev.app", Whole, slider)), false).Nodes;
+            Assert.Equal((what, name, value), (what, nodes[0].Label, nodes[0].Value));
+        }
+
+        // Without a range, the state is the value as it is.
+        var state = MakeNode(0, 0, [0, 0, 100, 100]) with { State = "In progress" };
+        var read = Read(MakeTree(MakeWindow(Application, 1, "dev.app", Whole, state)), false).Nodes;
+        Assert.Equal("In progress", read[0].Value);
+    }
+
+    [Fact]
+    public void A_control_says_whether_what_it_opens_is_open()
+    {
+        var headers = new[] { Bits.Collapsed, Bits.Expanded, 0u }
+            .Select(state => MakeNode(0, state | Bits.Clickable, [0, 0, 100, 100]))
+            .ToArray();
+        var nodes = Read(MakeTree(MakeWindow(Application, 1, "dev.app", Whole, headers)), false).Nodes;
+        Assert.Equal([false, true, null], nodes.Select(node => node.Expanded));
+    }
+
+    /// <summary>The rows of a system menu. Android disables the row of an action that is off, and leaves the title in it enabled.</summary>
+    [Fact]
+    public void What_a_disabled_control_holds_is_disabled_with_it()
+    {
+        static Node Off(Node node) => node with { Bits = node.Bits & ~Bits.Enabled };
+        Node[] nodes =
+        [
+            MakeNode(0, 0, [0, 0, 500, 600]),
+            Off(MakeNode(1, Bits.Clickable, [0, 0, 500, 100])),
+            MakeNode(2, 0, [0, 0, 400, 100]),
+            MakeNode(3, 0, [0, 0, 400, 100]),
+            MakeNode(2, Bits.Clickable, [400, 0, 500, 100]),
+            MakeNode(3, 0, [400, 0, 500, 100]),
+            MakeNode(2, Bits.Checkable, [300, 0, 400, 100]),
+            MakeNode(1, Bits.Clickable, [0, 100, 500, 200]),
+            MakeNode(2, 0, [0, 100, 500, 200]),
+        ];
+        var read = Read(CoreTree.DisableContents(MakeTree(MakeWindow(Application, 1, "android", Whole, nodes))), false);
+        // A button and a checkbox in the row speak for themselves.
+        Assert.Equal(
+            [true, false, false, false, true, true, true, true, true],
+            read.Nodes.Select(node => node.Enabled)
+        );
+        Assert.True(!read.Nodes[3].Hittable && read.Nodes[5].Hittable);
     }
 
     [Fact]

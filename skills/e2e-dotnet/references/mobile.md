@@ -506,6 +506,8 @@ On the native iOS runner, pass the digits and let the field format them. For a s
 - `E2E_DEVICE` names one device for the engine (a simulator or emulator name, UDID, Android serial, or `apksim:<instance>`); `MobileOptions.Device` is the pool of devices the target may drive. A run holds its devices until it ends.
 - Agent tools are `MobileTools` in `E2E.MobileExperimental`: `Create(engines)` (`open_app`, `alert`), `TvTools(engines)` (`tv_remote`), `FoldTools(engines)` (`fold`), and `UnstableDeviceSession(engines)`, the `DeviceSession` for a custom tool. Build them over the engine the test runs: on `MobileAppTest`, override `AgentTools` with `MobileTools.Create(CreateEngineDefinition()!)`. The docs page is [Mobile experimental](/get-started/mobile-experimental/).
 
+On Android, a text field with no description of its own is named by its hint, also once it holds text (`GetByLabel("Email")`). A `SeekBar` or a Compose `Slider` has its position as its value (`30`), an image that takes taps has the role `button`, and the message of a toast is on the screen for as long as it shows.
+
 ### iPhones and iPads
 
 A physical iPhone or iPad runs signed code only, so the engine signs its runner with your Apple Development certificate. It finds the team in your keychain; with certificates of several teams, it takes the one whose provisioning profile fits the phone best, and otherwise the newest certificate. Without a certificate, sign in under Accounts in Xcode's settings and create one under Manage Certificates. Simulators ignore these variables:

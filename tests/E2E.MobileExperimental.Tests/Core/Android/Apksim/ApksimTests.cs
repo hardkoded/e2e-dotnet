@@ -17,6 +17,7 @@ using SkiaSharp;
 using static E2E.MobileExperimental.Tests.Core.Android.Apksim.ApksimFakes;
 using CoreCall = E2E.MobileExperimental.Core.Call;
 using Node = E2E.MobileExperimental.Core.Android.Node;
+using Range = System.Range;
 using Socket = System.Net.Sockets.Socket;
 
 namespace E2E.MobileExperimental.Tests.Core.Android.Apksim;

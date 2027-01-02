@@ -8,6 +8,7 @@ using System.Text;
 using E2E.MobileExperimental.Core.Android;
 using E2E.MobileExperimental.Tests.Core.Artifacts;
 using CoreProtocol = E2E.MobileExperimental.Core.Android.Protocol;
+using CoreRange = E2E.MobileExperimental.Core.Android.Range;
 using CoreTree = E2E.MobileExperimental.Core.Android.Tree;
 using DriverFailureException = E2E.MobileExperimental.Core.DriverFailureException;
 
@@ -133,6 +134,24 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void A_node_with_a_range_is_read_with_it()
+    {
+        var wire = new Wire().Ints(1080, 2400, 420, 0).Int(-1).Int(-1).Byte(0).Short(1);
+        wire.Int(7).Byte(1).Byte(1).Int(0).Ints(0, 0, 1080, 2400).Ints(0, 0, 1080, 2400).Nulls(1).Byte(1);
+        wire.Int((int)(Bits.Visible | Bits.Range)).Int(1).Ints(0, 0, 10, 10).Short(0).Nulls(6);
+        foreach (var value in new[] { 1.0f, 5.0f, 4.5f })
+        {
+            wire.Int(BitConverter.SingleToInt32Bits(value));
+        }
+
+        wire.Short(0);
+        var reader = new Reader(wire.Bytes);
+        CoreTree tree = reader.Tree();
+        Assert.True(reader.Bytes.IsEmpty);
+        Assert.Equal(new CoreRange(1.0f, 5.0f, 4.5f), tree.Windows[0].Nodes[0].Range);
+    }
+
+    [Fact]
     public void An_answer_cut_off_anywhere_is_an_error()
     {
         var bytes = Tree();
@@ -209,6 +228,55 @@ public sealed class ProtocolTests
         foreach (var (name, expected) in refusals)
         {
             Assert.Equal((name, expected), (name, Refusal.FromStatus(Number(refusal, name))));
+        }
+    }
+
+    /// <summary>The bits of <c>Tree.java</c>, which nothing else compares with these.</summary>
+    [Fact]
+    public void Both_sides_number_the_bits_of_a_node_alike()
+    {
+        var source = File.ReadAllText(
+            Path.Combine(ArtifactsTests.AndroidServerDirectory(), "java", "dev", "e2e", "android", "Tree.java")
+        );
+        uint Bit(string name)
+        {
+            var found = source.IndexOf($" {name} = 1", StringComparison.Ordinal);
+            Assert.True(found >= 0, $"{name} is not in the Java source");
+            var rest = source[(found + name.Length + 5)..];
+            var shift = rest.StartsWith(" << ", StringComparison.Ordinal)
+                ? string.Concat(rest.Skip(4).TakeWhile(char.IsAsciiDigit))
+                : "";
+            return 1u << (shift.Length == 0 ? 0 : int.Parse(shift, CultureInfo.InvariantCulture));
+        }
+
+        (string Name, uint Expected)[] named =
+        [
+            ("CLICKABLE", Bits.Clickable),
+            ("ENABLED", Bits.Enabled),
+            ("FOCUSED", Bits.Focused),
+            ("CHECKABLE", Bits.Checkable),
+            ("CHECKED", Bits.Checked),
+            ("SELECTED", Bits.Selected),
+            ("PASSWORD", Bits.Password),
+            ("EDITABLE", Bits.Editable),
+            ("VISIBLE", Bits.Visible),
+            ("SCROLLABLE", Bits.Scrollable),
+            ("LONG_CLICKABLE", Bits.LongClickable),
+            ("HEADING", Bits.Heading),
+            ("HINT_SHOWING", Bits.HintShowing),
+            ("FOCUSABLE", Bits.Focusable),
+            ("MORE_ABOVE", Bits.MoreAbove),
+            ("MORE_BELOW", Bits.MoreBelow),
+            ("PARTIAL", Bits.Partial),
+            ("EXTRAS", Bits.Extras),
+            ("MIXED", Bits.Mixed),
+            ("EXPANDED", Bits.Expanded),
+            ("COLLAPSED", Bits.Collapsed),
+            ("RANGE", Bits.Range),
+        ];
+        foreach (var (name, expected) in named)
+        {
+            Assert.Equal((name, expected), (name, Bit(name)));
         }
     }
 }

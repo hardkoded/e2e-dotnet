@@ -325,7 +325,7 @@ internal static partial class Nodes
                 ? "group"
                 : RoleOf(kind, android, source.Subrole, ContainerKind(parent));
             var role = EditableRole(
-                DescribedRole(source, echoedTexts.Contains(position)) ?? nativeRole,
+                DescribedRole(source, echoedTexts.Contains(position)) ?? PressedRole(source, kind, android, nativeRole),
                 source.Editable
             );
             var editable = source.Editable == true || (role is not null && s_textInputRoles.Contains(role));
@@ -344,8 +344,8 @@ internal static partial class Nodes
             var blank = editable && !secure && string.IsNullOrEmpty(value) && NonEmpty(source.Placeholder) is null;
             var folded = !android && blank ? FoldedPlaceholder(source, kids, raw, children) : null;
             var label = folded is null ? NonEmpty(source.Label) : folded.Value.Label;
-            var name = NonEmpty(source.ContentDescription) ?? label;
             var placeholder = folded?.Placeholder ?? NonEmpty(source.Placeholder);
+            var name = NonEmpty(source.ContentDescription) ?? HintName(source, android, editable, placeholder) ?? label;
             var attributes = NodeAttributes(source, android, identifier, placeholder);
             var entry = new ProjectedNode(id, kind, source, parent, onKeyboard);
             index.Add(entry);
@@ -365,7 +365,7 @@ internal static partial class Nodes
                 Checked: isChecked,
                 Disabled: disabled ? true : null,
                 Selected: source.Selected ? true : null,
-                Expanded: spelled?.Expanded,
+                Expanded: source.Expanded ?? spelled?.Expanded,
                 Focused: source.Focused ? true : null,
                 Readonly: ReadOnlyState(role, source.Editable, android)
             );
@@ -650,6 +650,9 @@ internal static partial class Nodes
         return s_roleMap.GetValueOrDefault(kind, kind);
     }
 
+    private static string? PressedRole(RawNode source, string kind, bool android, string? role) =>
+        android && kind == "image-view" && source.Touchable == true ? "button" : role;
+
     private static string? ContainerKind(ProjectedNode? parent)
     {
         var node = parent;
@@ -748,6 +751,17 @@ internal static partial class Nodes
         }
 
         return (label[..^(placeholder.Length + 2)], placeholder, child);
+    }
+
+    private static string? HintName(RawNode source, bool android, bool editable, string? placeholder)
+    {
+        if (!android || !editable)
+        {
+            return null;
+        }
+
+        var labelIsOwnText = source.HintShowing || NonEmpty(source.Label) == NonEmpty(source.Value);
+        return labelIsOwnText ? placeholder : null;
     }
 
     private static string? NonEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
