@@ -896,13 +896,13 @@ public sealed class PageKeyboardTests : PlaywrightTest
         );
 
         var editor = WebContext.Locator("shadow-element > .editor").First();
-        await editor.PressSequentiallyAsync("This is the first box: ");
+        await editor.PressSequentiallyAsync(" This is the first box");
 
         var sectionEditor = WebContext.Locator("section .editor");
-        await sectionEditor.PressSequentiallyAsync("This is the second box: ");
+        await sectionEditor.PressSequentiallyAsync(" This is the second box");
 
-        Assert.That(await editor.TextContentAsync(), Is.EqualTo("This is the first box: hello"));
-        Assert.That(await sectionEditor.TextContentAsync(), Is.EqualTo("This is the second box: world"));
+        Assert.That(await editor.TextContentAsync(), Is.EqualTo("hello This is the first box"));
+        Assert.That(await sectionEditor.TextContentAsync(), Is.EqualTo("world This is the second box"));
     }
 
     [Test]

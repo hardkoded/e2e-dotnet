@@ -994,6 +994,30 @@ internal sealed class PageWorld
         }
     }
 
+    /// <summary>
+    /// The node's checked state in Chromium's accessibility tree, which also knows a role and state set through
+    /// <c>ElementInternals</c>; null when the tree gives none, and where the engine has no CDP session for the element (upstream's
+    /// <c>checkedInTree</c>).
+    /// </summary>
+    public static async Task<bool?> CheckedInAxTreeAsync(IElementHandle element)
+    {
+        if (!s_refs.TryGetValue(element, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
+        {
+            return null;
+        }
+
+        var world = elementRef.World;
+        var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+        var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        var tree = await target
+            .Session.SendAsync(
+                "Accessibility.getPartialAXTree",
+                new Dictionary<string, object> { ["objectId"] = objectId, ["fetchRelatives"] = false }
+            )
+            .ConfigureAwait(false);
+        return tree is { } answer ? Cdp.Checked.StateOf(answer) : null;
+    }
+
     /// <summary>Whether <paramref name="element"/> is a handle the engine world can reach.</summary>
     public static bool IsTracked(IElementHandle element) =>
         s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page);

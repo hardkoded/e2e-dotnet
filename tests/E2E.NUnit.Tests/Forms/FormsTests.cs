@@ -2,11 +2,13 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using static E2E.NUnit.Tests.Helpers;
+
 namespace E2E.NUnit.Tests.Forms;
 
 /// <summary>
 /// <c>test.describe('forms')</c> of upstream's <c>apps/testbed/tests/forms.e2e.ts</c>, against the playground's <c>/forms</c> page.
-/// All four tests are ported. The class carries the <c>forms</c> category (upstream's <c>tags: ['forms']</c>).
+/// All five tests are ported. The class carries the <c>forms</c> category (upstream's <c>tags: ['forms']</c>).
 /// </summary>
 [Category("forms")]
 public sealed class FormsTests : E2ETest
@@ -86,5 +88,45 @@ public sealed class FormsTests : E2ETest
         await Expect.That(city).ToHaveValueAsync("Wa");
         await Expect.That(suggestions).ToHaveCountAsync(1);
         await Expect.That(suggestions.First()).ToHaveTextAsync("Warsaw");
+    }
+
+    [Test]
+    public async Task PressSequentially_appends_to_a_prefilled_field_it_focuses()
+    {
+        await Screen.NavigateAsync(
+            Content(
+                """<input aria-label="City" value="War"><textarea aria-label="Note">Hello</textarea>"""
+                    + """<div contenteditable role="textbox" aria-label="Rich">Hello <b>big</b><span contenteditable="false"><span contenteditable="true">Nested</span></span></div>"""
+                    + """<div contenteditable role="textbox" aria-label="Lines"><p>Hello</p><p><br></p></div>"""
+                    + """<input aria-label="Amount" value="10" onfocus="this.select()">"""
+                    + """<div contenteditable role="textbox" aria-label="Draft" onfocus="getSelection().selectAllChildren(this)">Hello</div>"""
+                    + """<div contenteditable><input aria-label="Inline" value="Hello"></div>"""
+            )
+        );
+        var city = Screen.GetByRole("textbox", "City");
+        var note = Screen.GetByRole("textbox", "Note");
+        var rich = Screen.GetByRole("textbox", "Rich");
+        var lines = Screen.GetByRole("textbox", "Lines");
+        var amount = Screen.GetByRole("textbox", "Amount");
+        var draft = Screen.GetByRole("textbox", "Draft");
+        var inline = Screen.GetByRole("textbox", "Inline");
+        await city.PressAsync("Home");
+        await note.PressSequentiallyAsync("saw");
+        await city.PressSequentiallyAsync("saw");
+        await rich.PressSequentiallyAsync("saw");
+        await lines.PressSequentiallyAsync("saw");
+        await amount.PressSequentiallyAsync("25");
+        await draft.PressSequentiallyAsync("saw");
+        await inline.PressSequentiallyAsync("saw");
+        await Expect.That(city).ToHaveValueAsync("Warsaw");
+        await Expect.That(note).ToHaveValueAsync("Hellosaw");
+        await Expect.That(rich).ToHaveTextAsync("Hello bigNestedsaw");
+        await Expect
+            .That(WebContext.Locator("""[aria-label="Rich"] [contenteditable="true"]"""))
+            .ToHaveTextAsync("Nested");
+        await Expect.That(WebContext.Locator("""[aria-label="Lines"] p:last-child""")).ToHaveTextAsync("saw");
+        await Expect.That(amount).ToHaveValueAsync("25");
+        await Expect.That(draft).ToHaveTextAsync("saw");
+        await Expect.That(inline).ToHaveValueAsync("Hellosaw");
     }
 }

@@ -2622,6 +2622,59 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         )
     );
 
+    // Upstream's 'drops a touch dragTo on a drop target $shown'.
+    [Theory]
+    [InlineData("below the viewport and a fixed bottom bar")]
+    [InlineData("below the viewport, under a fixed top bar")]
+    [InlineData("partly on screen, too tall to show whole with the source")]
+    [InlineData("partly scrolled off the top, from a source just above a fixed bottom bar")]
+    public async Task Drops_a_touch_dragTo_on_a_drop_target(string shown)
+    {
+        await using var own = await TabAsync("/plain", touchscreen: true);
+        var height = await own.Page.EvaluateAsync<int>("() => innerHeight");
+        var (scrolled, card, archive, archiveHeight, bar) = shown switch
+        {
+            "below the viewport and a fixed bottom bar" => (0, (height / 2) - 60, height + 30, 60, "bottom"),
+            "below the viewport, under a fixed top bar" => (0, height / 2, height + 40, 60, "top"),
+            "partly on screen, too tall to show whole with the source" => (
+                1,
+                height + 20,
+                (2 * height) - 40,
+                200,
+                "none"
+            ),
+            _ => (1, (2 * height) - 130, height - 100, 150, "bottom"),
+        };
+        var nav =
+            bar == "none"
+                ? ""
+                : $"<nav style=\"position:fixed;left:0;right:0;{bar}:0;height:60px;background:#ccc\"></nav>";
+        await own.Page.EvaluateAsync(
+            """
+            ([html, height, scrolled]) => {
+              document.body.style.height = `${height * 4}px`;
+              document.body.insertAdjacentHTML('beforeend', html);
+              const archive = document.querySelector('#archive');
+              addEventListener('pointerup', (event) => { if (document.elementFromPoint(event.clientX, event.clientY) === archive) archive.textContent = 'Soup'; });
+              scrollTo(0, scrolled * height);
+            }
+            """,
+            new object[]
+            {
+                $"<div id=\"card\" style=\"position:absolute;top:{card}px;width:120px;height:60px;touch-action:none\">Soup</div><div id=\"archive\" style=\"position:absolute;top:{archive}px;left:300px;width:120px;height:{archiveHeight}px\">Archive</div>{nav}",
+                height,
+                scrolled,
+            }
+        );
+        var source = await own.OnlyAsync("#card");
+        var target = await own.OnlyAsync("#archive");
+        await own.PerformAsync(source, new LocatorAction.DragTo(target.Ref), 3_000);
+        Assert.Equal(
+            "Soup",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#archive').textContent")
+        );
+    }
+
     [Fact]
     public async Task Drops_through_a_hint_the_drags_start_shows_over_a_target_that_was_clear_before_the_press()
     {
