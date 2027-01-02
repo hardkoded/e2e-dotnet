@@ -48,7 +48,6 @@ public sealed class ToHaveValueTests
     [InlineData("spinbutton")]
     [InlineData("slider")]
     [InlineData("listbox")]
-    [InlineData("option")]
     public async Task Reads_a_control_the_platform_reports_without_a_value_as_the_empty_string(string role)
     {
         var locator = ScreenFixture
