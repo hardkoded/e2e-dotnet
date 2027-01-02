@@ -75,6 +75,30 @@ public sealed class ThroughTheElementTargetTests
         );
     }
 
+    [Theory]
+    [InlineData("""<input id="avatar" type="file" aria-label="Avatar" disabled>""", "it is disabled")]
+    [InlineData("""<div inert><input id="avatar" type="file"></div>""", "it is inert")]
+    public async Task Refuses_a_file_input_that_is_disabled_or_inert_and_leaves_it_empty(string html, string reason)
+    {
+        await RunAsync(html + CountClicks, async session =>
+        {
+            // An observation lists no inert node: the input is found by its selector, as upstream finds both.
+            var target = Assert.Single(
+                await session.LocateAsync(
+                    WebLocators.SelectorNode("#avatar"),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            var error = await Assert.ThrowsAsync<EngineException>(() =>
+                session.PerformAsync(target, new LocatorAction.SetInputFiles([AvatarFile]), CancellationToken.None)
+            );
+            Assert.Equal("NOT_ACTIONABLE", error.Code);
+            Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+            Assert.Equal("|0", await EvaluateAsync<string>(session, State));
+        });
+    }
+
     [Fact]
     public async Task Clicks_a_button_over_a_hidden_input_and_sets_the_files_through_its_chooser()
     {

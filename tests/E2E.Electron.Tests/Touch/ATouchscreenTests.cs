@@ -193,7 +193,7 @@ public sealed class ATouchscreenTests
         var node = new TouchNodeOps
         {
             Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
-            Shown = () => null,
+            Shown = () => new Box(0, 0, 20, 20),
         };
         var tapWithShift = TouchSupport.WithBudgetAsync(TouchSupport.Call(200), "tap", budget =>
             ElectronActions.PerformOnNodeAsync(
@@ -459,7 +459,7 @@ public sealed class ATouchscreenTests
             TouchSupport.DragOnAsync(window.Window, devtools, TouchSupport.Call(300))
         );
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
-        Assert.Matches("^the drop target .*outside the window.*does not scroll to its target", error.Message);
+        Assert.Matches("^the drop target .*outside the viewport.*does not scroll to its target", error.Message);
         Assert.Empty(TouchSupport.TouchesOf(window.Sent));
     }
 
@@ -890,7 +890,7 @@ public sealed class ATouchscreenTests
         var node = new TouchNodeOps
         {
             Hit = (_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true },
-            Shown = () => null,
+            Shown = () => new Box(0, 0, 20, 20),
         };
         var tap = TouchSupport.WithBudgetAsync(TouchSupport.Call(), "tap", budget =>
             ElectronActions.PerformOnNodeAsync(
@@ -1038,27 +1038,32 @@ public sealed class ATouchscreenTests
     {
         var box = new Box(10, 10, 100, 40);
         var window = new TouchWindow(new TouchWindowOptions { Box = _ => box });
-        var rests = 0;
+        var targetWaited = false;
+        var restedAfterTarget = false;
         var devtools = new RestingDevTools(box, (node, name, _) =>
         {
-            if (name == NodeOps.CheckStable && node == 7)
+            if (name == NodeOps.StableBox)
             {
-                rests++;
+                targetWaited |= node == 8;
+                restedAfterTarget |= node == 7 && targetWaited;
+                return Answers.StableBox(box);
             }
 
-            if (name is NodeOps.CheckEnabled or NodeOps.CheckStable)
-            {
-                return new global::E2E.Engine.InPage.Readiness { Ok = true };
-            }
-
-            if (name == NodeOps.HitTest)
-            {
-                return node == 7 && rests > 1
+            var hit =
+                node == 7 && restedAfterTarget
                     ? new global::E2E.Engine.InPage.Readiness { Ok = false, Reason = "it is covered by an overlay" }
                     : new global::E2E.Engine.InPage.Readiness { Ok = true };
+            if (name == NodeOps.CheckEnabled)
+            {
+                return JsonSerializer.SerializeToElement(new { ok = true });
             }
 
-            return null;
+            if (name == NodeOps.ProbeActionable)
+            {
+                return Answers.Probed((_, _) => hit, box);
+            }
+
+            return name == NodeOps.HitTest ? JsonSerializer.SerializeToElement(hit) : null;
         });
         var error = await TouchSupport.RejectsAsync(
             TouchSupport.DragOnAsync(window.Window, devtools, TouchSupport.Call(500))
@@ -1227,7 +1232,10 @@ public sealed class ATouchscreenTests
             int backendNodeId,
             string name,
             params object?[] args
-        ) => new TaskCompletionSource<JsonElement>().Task;
+        ) =>
+            name == NodeOps.StableBox
+                ? Task.FromResult(Answers.StableBox(null))
+                : new TaskCompletionSource<JsonElement>().Task;
     }
 
     private sealed class SlowPointDevTools(Task released) : DevTools
@@ -1239,19 +1247,23 @@ public sealed class ATouchscreenTests
             params object?[] args
         )
         {
-            if (name == NodeOps.HitTest)
+            var box = new Box(0, 0, 20, 20);
+            if (name == NodeOps.StableBox)
             {
-                await released.ConfigureAwait(false);
+                return Answers.StableBox(box);
             }
 
-            return JsonSerializer.SerializeToElement(new { ok = true });
+            if (name != NodeOps.ProbeActionable)
+            {
+                return JsonSerializer.SerializeToElement(new { ok = true });
+            }
+
+            await released.ConfigureAwait(false);
+            return Answers.Probed((_, _) => new global::E2E.Engine.InPage.Readiness { Ok = true }, box);
         }
     }
 
-    private sealed class RestingDevTools(
-        Box box,
-        Func<int, string, object?[], global::E2E.Engine.InPage.Readiness?> answer
-    ) : DevTools
+    private sealed class RestingDevTools(Box box, Func<int, string, object?[], JsonElement?> answer) : DevTools
     {
         public override Task<JsonElement> CallOnAsync(
             PageTarget page,
@@ -1260,8 +1272,7 @@ public sealed class ATouchscreenTests
             params object?[] args
         )
         {
-            var result = answer(backendNodeId, name, args);
-            return Task.FromResult(result is null ? default : JsonSerializer.SerializeToElement(result));
+            return Task.FromResult(answer(backendNodeId, name, args) ?? default);
         }
 
         public override Task<Box?> VisibleBoxAsync(PageTarget page, int backendNodeId) => Task.FromResult<Box?>(box);

@@ -105,10 +105,10 @@ internal sealed class AgentTypingApp : IAsyncDisposable
     }
 
     /// <summary>Runs <paramref name="focus"/> (a page function) in the window, has the agent type <paramref name="value"/>, and returns what the type tool answered. Upstream's <c>typeInto</c>.</summary>
-    public async Task<string?> TypeIntoAsync(TypingAgent typing, string focus, string value)
+    public async Task<string?> TypeIntoAsync(TypingAgent typing, string focus, string value, bool replace = false)
     {
         await Screen.Members<ElectronScreenMembers>().EvaluateAsync(focus, null).ConfigureAwait(false);
-        typing.Values.Enqueue(value);
+        typing.Values.Enqueue((value, replace));
         await Context.Agent.ActAsync("Type " + value).ConfigureAwait(false);
         return typing.Answers.Count == 0 ? null : typing.Answers[^1];
     }
@@ -129,7 +129,7 @@ internal sealed class TypingAgent
 
     public ScriptedModel Model { get; }
 
-    public Queue<string> Values { get; } = new();
+    public Queue<(string Value, bool Replace)> Values { get; } = new();
 
     public List<string> Answers { get; } = [];
 
@@ -140,7 +140,11 @@ internal sealed class TypingAgent
         );
         if (result is null)
         {
-            var call = ModelResponses.Call("type", new { value = Values.TryDequeue(out var value) ? value : null });
+            var queued = Values.TryDequeue(out var next);
+            var call = ModelResponses.Call(
+                "type",
+                new { value = queued ? next.Value : null, replace = queued && next.Replace }
+            );
             _pending = call.ToolCalls[0].Id;
             return call;
         }

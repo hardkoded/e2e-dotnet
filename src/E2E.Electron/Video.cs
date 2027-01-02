@@ -37,16 +37,22 @@ internal sealed class Recorder
     /// <summary>How long a window gets to answer the end of its screencast: a busy main process answers no DevTools call. Upstream's <c>STOP_SCREENCAST_MS</c>.</summary>
     private static readonly TimeSpan StopScreencast = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long a window gets to say its size before the recording keeps the part it has. Upstream's <c>VIEWPORT_MS</c>.</summary>
+    private static readonly TimeSpan Viewport = TimeSpan.FromSeconds(2);
+
+    /// <summary>How much wider or taller than the video a window is before it starts a new part. Upstream's <c>SPLIT_GROWTH</c>.</summary>
+    private const double SplitGrowth = 1.25;
+
     private readonly string _ffmpeg;
+    private readonly string _directory;
     private readonly string _relative;
-    private readonly string _absolute;
     private readonly TimeProvider _clock;
     private readonly object _gate = new();
 
     // Source switches run one at a time, in the order the windows were shown.
     private Task _switching = Task.CompletedTask;
-    private FrameEncoder? _encoder;
-    private string? _startedAt;
+    private Part? _part;
+    private readonly List<(FrameEncoder Encoder, Task<VideoFile?> Done)> _finished = [];
     private Source? _source;
     private volatile bool _stopped;
 
@@ -58,9 +64,9 @@ internal sealed class Recorder
     public Recorder(string ffmpeg, string artifactsDir, string relative, TimeProvider? clock = null)
     {
         _ffmpeg = ffmpeg;
+        _directory = artifactsDir;
         _relative = relative;
         _clock = clock ?? TimeProvider.System;
-        _absolute = Path.Combine(artifactsDir, relative);
     }
 
     /// <summary>Records <paramref name="page"/> from now on, or nothing when the app shows no window. Upstream's <c>follow</c>.</summary>
@@ -72,17 +78,14 @@ internal sealed class Recorder
         }
     }
 
-    /// <summary>Ends the recording and returns its file, or nothing when no window was ever shown. Upstream's <c>stop</c>.</summary>
+    /// <summary>
+    /// Ends the recording and returns its files, one a part, or nothing when no window was ever shown. Upstream's <c>stop</c>.
+    /// </summary>
     public Task<IReadOnlyList<VideoFile>> StopAsync() =>
         WithinCloseTimeAsync<IReadOnlyList<VideoFile>>(async () =>
         {
             await SettleSwitchingAsync().ConfigureAwait(false);
-            var (source, encoder, startedAt) = (_source, _encoder, _startedAt);
-            if (encoder is null || startedAt is null)
-            {
-                return [];
-            }
-
+            var source = _source;
             try
             {
                 await SnapAsync().ConfigureAwait(false);
@@ -94,31 +97,27 @@ internal sealed class Recorder
             finally
             {
                 _source = null;
-                try
+                lock (_gate)
                 {
-                    await encoder.CloseAsync().ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // Upstream's catch takes any failure of the encoder.
-                catch (Exception cause) when (cause is not OperationCanceledException)
-#pragma warning restore CA1031
-                {
-                    // What ffmpeg wrote before it failed still plays; an empty file is no video.
-                    if (!(File.Exists(_absolute) && new FileInfo(_absolute).Length > 0))
+                    var part = _part;
+                    _part = null;
+                    if (part is not null)
                     {
-                        File.Delete(_absolute);
-                        throw new EngineException(
-                            EngineErrorCodes.EngineFailure,
-                            $"the video {_relative} could not be finalized: {cause.Message}",
-                            false,
-                            cause
-                        );
+                        Retire(part);
                     }
                 }
             }
 
-            return File.Exists(_absolute)
-                ? [new VideoFile { Data = Blob.OpenAsBlob(_absolute, "video/webm"), StartedAt = startedAt }]
-                : [];
+            var finished = FinishedParts();
+            // Every part gets to end; the first that failed is then reported.
+            Task all = Task.WhenAll(finished);
+            await all.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            foreach (var done in finished)
+            {
+                await done.ConfigureAwait(false);
+            }
+
+            return [.. finished.Select(done => done.Result).OfType<VideoFile>()];
         });
 
     /// <summary>
@@ -127,8 +126,8 @@ internal sealed class Recorder
     /// </summary>
     public async Task SnapAsync()
     {
-        var (source, encoder) = (_source, _encoder);
-        if (source is null || encoder is null || source.Page.IsClosed())
+        var (source, part) = (_source, _part);
+        if (source is null || part is null || source.Page.IsClosed())
         {
             return;
         }
@@ -145,8 +144,8 @@ internal sealed class Recorder
             return;
         }
 
-        await encoder
-            .FrameAsync(Convert.FromBase64String(screen.GetProperty("data").GetString()!))
+        await part
+            .Encoder.FrameAsync(Convert.FromBase64String(screen.GetProperty("data").GetString()!))
             .ConfigureAwait(false);
     }
 
@@ -162,10 +161,13 @@ internal sealed class Recorder
             }
 
             _source = null;
-            if (_encoder is not null)
+            if (_part is { } part)
             {
-                await _encoder.AbortAsync().ConfigureAwait(false);
+                await part.Encoder.AbortAsync().ConfigureAwait(false);
             }
+
+            Task ended = Task.WhenAll(FinishedParts());
+            await ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
             return true;
         });
@@ -210,28 +212,37 @@ internal sealed class Recorder
         }
 
         var session = page.Session;
-        if (_encoder is null)
+        var measuring = session.SendAsync(
+            "Runtime.evaluate",
+            new { expression = "[innerWidth, innerHeight]", returnByValue = true }
+        );
+        var read = _part is null
+            ? await measuring.ConfigureAwait(false)
+            : await Budgets.AnswerWithinAsync(measuring, Viewport).ConfigureAwait(false);
+        Part? part;
+        lock (_gate)
         {
-            var viewport = (await session.SendAsync("Page.getLayoutMetrics").ConfigureAwait(false)).GetProperty(
-                "cssVisualViewport"
-            );
             // The recording ended while the window was asked: it gets no encoder.
             if (_stopped)
             {
                 return;
             }
 
-            // Even sides: the encoder's pixel format halves them.
-            var size = new FrameSize(
-                Math.Max(2, (int)Math.Floor(viewport.GetProperty("clientWidth").GetDouble() / 2) * 2),
-                Math.Max(2, (int)Math.Floor(viewport.GetProperty("clientHeight").GetDouble() / 2) * 2)
-            );
-            Directory.CreateDirectory(Path.GetDirectoryName(_absolute)!);
-            _startedAt = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-            _encoder = new FrameEncoder(_ffmpeg, size, _absolute, _clock);
+            // A window that never said its size records into the part there is.
+            part =
+                read.ValueKind == JsonValueKind.Object
+                && read.GetProperty("result").TryGetProperty("value", out var size)
+                && size.ValueKind == JsonValueKind.Array
+                    ? Fit(new FrameSize(Even(size[0].GetDouble()), Even(size[1].GetDouble())))
+                    : _part;
         }
 
-        var encoder = _encoder;
+        if (part is null)
+        {
+            return;
+        }
+
+        var encoder = part.Encoder;
         var off = session.On("Page.screencastFrame", frame =>
         {
             // Acknowledged once the encoder took it, so the window sends no faster than ffmpeg encodes.
@@ -285,6 +296,97 @@ internal sealed class Recorder
         await SnapAsync().ConfigureAwait(false);
     }
 
+    // Even sides: the encoder's pixel format halves them.
+    private static int Even(double side) => Math.Max(2, (int)Math.Floor(side / 2) * 2);
+
+    /// <summary>
+    /// The part a window of <paramref name="size"/> records into: the current one, or a new one large enough for both once the
+    /// window is much wider or taller than it. Called with <c>_gate</c> held. Upstream's <c>fit</c>.
+    /// </summary>
+    private Part Fit(FrameSize size)
+    {
+        var current = _part;
+        if (
+            current is not null
+            && size.Width <= current.Encoder.Size.Width * SplitGrowth
+            && size.Height <= current.Encoder.Size.Height * SplitGrowth
+        )
+        {
+            return current;
+        }
+
+        if (current is not null)
+        {
+            Retire(current);
+            _part = null;
+        }
+
+        var count = _finished.Count;
+        var relative =
+            count == 0
+                ? _relative
+                : Path.ChangeExtension(_relative, null)
+                    + $"-part{(count + 1).ToString(CultureInfo.InvariantCulture)}.webm";
+        var file = Path.Combine(_directory, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var larger = new FrameSize(
+            Math.Max(size.Width, current?.Encoder.Size.Width ?? 0),
+            Math.Max(size.Height, current?.Encoder.Size.Height ?? 0)
+        );
+        var startedAt = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        return _part = new Part(new FrameEncoder(_ffmpeg, larger, file, _clock), file, relative, startedAt);
+    }
+
+    /// <summary>Closes a part in the background, keeping its outcome for the end of the recording. Upstream's <c>retire</c>.</summary>
+    private void Retire(Part part)
+    {
+        var done = FinishAsync(part);
+        _ = done.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
+        _finished.Add((part.Encoder, done));
+    }
+
+    private Task<VideoFile?>[] FinishedParts()
+    {
+        lock (_gate)
+        {
+            return [.. _finished.Select(finished => finished.Done)];
+        }
+    }
+
+    /// <summary>Closes a part's encoder and returns its file, or nothing when it wrote none. Upstream's <c>finish</c>.</summary>
+    private static async Task<VideoFile?> FinishAsync(Part part)
+    {
+        try
+        {
+            await part.Encoder.CloseAsync().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream's catch takes any failure of the encoder.
+        catch (Exception cause) when (cause is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            // What ffmpeg wrote before it failed still plays; an empty file is no video.
+            if (!(File.Exists(part.File) && new FileInfo(part.File).Length > 0))
+            {
+                File.Delete(part.File);
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"the video {part.Relative} could not be finalized: {cause.Message}",
+                    false,
+                    cause
+                );
+            }
+        }
+
+        return File.Exists(part.File)
+            ? new VideoFile { Data = Blob.OpenAsBlob(part.File, "video/webm"), StartedAt = part.StartedAt }
+            : null;
+    }
+
     private static async Task AcknowledgeAsync(CdpSession session, Task taken, int sessionId)
     {
 #pragma warning disable CA1031 // Upstream's `.catch(() => undefined)`: a frame that cannot be acknowledged is dropped.
@@ -329,9 +431,27 @@ internal sealed class Recorder
     /// </summary>
     private async Task<T> WithinCloseTimeAsync<T>(Func<Task<T>> end)
     {
-        using var stuck = new Timer(_ => _encoder?.Kill(), null, CloseTimeout, Timeout.InfiniteTimeSpan);
+        using var stuck = new Timer(
+            _ =>
+            {
+                lock (_gate)
+                {
+                    _part?.Encoder.Kill();
+                    foreach (var (encoder, _) in _finished)
+                    {
+                        encoder.Kill();
+                    }
+                }
+            },
+            null,
+            CloseTimeout,
+            Timeout.InfiniteTimeSpan
+        );
         return await end().ConfigureAwait(false);
     }
+
+    /// <summary>One video file of the recording and its encoder. Upstream's <c>Part</c>.</summary>
+    private sealed record Part(FrameEncoder Encoder, string File, string Relative, string StartedAt);
 
     /// <summary>The window being recorded, and how to stop its screencast. Upstream's <c>Source</c>.</summary>
     private sealed record Source(PageTarget Page, Func<Task> StopAsync);

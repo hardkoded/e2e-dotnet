@@ -10225,6 +10225,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         await PageWorld.FocusCustomAsync(element, resetSelection: true).ConfigureAwait(false);
                         await budget.WithinAsync(Page.Keyboard.PressAsync(press.Key)).ConfigureAwait(false);
                     }
+                    else if (
+                        await PageWorld
+                            .ElementEvaluateAsync<bool>(element, PageScript.IsPartOfFocusedEditor)
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        await budget.WithinAsync(Page.Keyboard.PressAsync(press.Key)).ConfigureAwait(false);
+                    }
                     else
                     {
                         await element
@@ -12646,6 +12654,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary>Waits until the file input takes files: enabled and not inert. Upstream's <c>waitReady(step, 'checkFileInput')</c>.</summary>
+        private static async Task WaitForFileInputAsync(IElementHandle element, OperationBudget budget)
+        {
+            while (true)
+            {
+                var reason = await PageWorld
+                    .ElementEvaluateAsync<string?>(element, PageScript.FileInputBlocked)
+                    .ConfigureAwait(false);
+                if (reason is null)
+                {
+                    return;
+                }
+
+                if (budget.PollWindowLeft <= TimeSpan.Zero)
+                {
+                    throw WebTouch.NotActionable("the element cannot take the action: " + reason);
+                }
+
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(false);
+            }
+        }
+
         private async Task UploadAsync(
             IElementHandle element,
             OperationBudget budget,
@@ -12659,6 +12689,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsFileInput).ConfigureAwait(false))
             {
                 budget.ThrowIfExpired();
+                await WaitForFileInputAsync(element, budget).ConfigureAwait(false);
                 if (preferAttach && await attach().ConfigureAwait(false))
                 {
                     return;

@@ -44,3 +44,19 @@ public NodeBox? Box { get; init; }
 The box a pointer reaches the node through; null when it has none.
 
 **Value:** [NodeBox](/api/E2E.Engine.InPage/NodeBox/)
+
+<a id="E2E_Engine_InPage_StableBoxResult_Moving_"></a>
+<a id="E2E_Engine_InPage_StableBoxResult_Moving"></a>
+
+### Moving
+
+
+```csharp
+[JsonPropertyName("moving")]
+public bool Moving { get; init; }
+```
+
+
+Whether the box still moved between the frames it was read in.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

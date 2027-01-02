@@ -2,7 +2,10 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
+using E2E.Engine.InPage;
 using ElectronActions = E2E.Electron.Actions;
 using ElectronBudget = E2E.Electron.Budget;
 
@@ -49,5 +52,62 @@ public sealed class SetInputFilesTests : IDisposable
         // ENAMETOOLONG on macOS and Linux; Windows reads a long name as missing.
         var long_ = await Assert.ThrowsAsync<TestException>(() => Upload([new string('x', 300)]));
         Assert.Equal("INVALID_ARGUMENT", long_.Code);
+    }
+
+    [Fact]
+    public async Task Fails_a_folder_upload_on_Chromium_before_113_when_the_window_goes_away_while_the_input_takes_the_files()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "e2e-electron-folder-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        _made.Add(folder);
+        var windows = new E2E.Electron.Windows();
+        var window = windows.Add(
+            new PageTarget(
+                "1",
+                AnsweringSession.Create(_ => new System.Text.Json.Nodes.JsonObject
+                {
+                    ["nodes"] = new System.Text.Json.Nodes.JsonArray(),
+                }),
+                "file:///1.html"
+            )
+        )!;
+        var budget = new ElectronBudget(
+            new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromSeconds(5) },
+            "setInputFiles"
+        );
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
+            ElectronActions.PerformOnNodeAsync(
+                new ActionContext(new ClosingDevTools(), windows, "/", ChromiumMajor: 108),
+                window,
+                1,
+                new LocatorAction.SetInputFiles([folder]),
+                budget
+            )
+        );
+
+        Assert.Contains("Target closed", error.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class ClosingDevTools : DevTools
+    {
+        public override Task<JsonElement> CallOnAsync(
+            PageTarget page,
+            int backendNodeId,
+            string name,
+            params object?[] args
+        ) =>
+            name switch
+            {
+                NodeOps.UploadSettled => Task.FromException<JsonElement>(
+                    new InvalidOperationException("Target closed")
+                ),
+                NodeOps.FileInputState => Task.FromResult(JsonSerializer.SerializeToElement(new { kind = "ready" })),
+                NodeOps.CheckFileInput => Task.FromResult(JsonSerializer.SerializeToElement(new { ok = true })),
+                NodeOps.FileInputKind => Task.FromResult(
+                    JsonSerializer.SerializeToElement(new { directory = true, multiple = false })
+                ),
+                _ => Task.FromResult(default(JsonElement)),
+            };
     }
 }

@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Engine.Cdp;
@@ -41,7 +42,14 @@ public sealed partial class ElectronProcess
     /// <summary>The apps still running, which the exit of this process kills. Upstream's <c>running</c>.</summary>
     private static readonly ConcurrentDictionary<ElectronProcess, byte> s_running = new();
 
+    /// <summary>How long <c>ps</c> may take to list the processes, in milliseconds. Upstream's <c>PS_MS</c>.</summary>
+    private const int PsMs = 5_000;
+
+    private const string UserDataDirSwitch = "--user-data-dir=";
+
     private static int s_exitHookInstalled;
+
+    private readonly string? _userDataSwitch;
 
     private readonly List<string> _stderr = [];
 
@@ -56,6 +64,7 @@ public sealed partial class ElectronProcess
     private readonly TaskCompletionSource<string> _inspector = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
     private ProcessExit? _exit;
+    private bool _finishing;
     private volatile bool _ready;
     private bool _childDisposed;
 
@@ -63,6 +72,9 @@ public sealed partial class ElectronProcess
     public ElectronProcess(LaunchCommand command)
     {
         KillAtExit();
+        _userDataSwitch = command.Args.FirstOrDefault(argument =>
+            argument.StartsWith(UserDataDirSwitch, StringComparison.Ordinal)
+        );
         Browser = new Connection(new ClosedTransport());
         try
         {
@@ -227,6 +239,65 @@ public sealed partial class ElectronProcess
             }
         };
     }
+
+    /// <summary>
+    /// Ends the instance <c>app.relaunch()</c> started: it runs in a group of its own, which no kill of the app's reaches, and it is known by
+    /// the user-data switch it was handed on. Upstream's <c>killRelaunched</c>.
+    /// </summary>
+    private static void KillRelaunched(string userDataSwitch)
+    {
+        var tracked = s_running.Keys.Select(launched => launched.Pid).ToHashSet();
+        foreach (var line in ListProcesses().Split('\n'))
+        {
+            var match = ProcessLine().Match(line);
+            if (
+                !match.Success
+                || tracked.Contains(int.Parse(match.Groups[2].ValueSpan, CultureInfo.InvariantCulture))
+                || !$" {match.Groups[3].Value} ".Contains($" {userDataSwitch} ", StringComparison.Ordinal)
+            )
+            {
+                continue;
+            }
+
+            _ = KillRaw(int.Parse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture), 9);
+        }
+    }
+
+    /// <summary>Every process with its id, group and command line, as <c>ps</c> prints them; empty when it cannot be run. .NET-only: upstream's <c>spawnSync</c>.</summary>
+    private static string ListProcesses()
+    {
+        var info = new ProcessStartInfo("ps")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var argument in (string[])["-A", "-ww", "-o", "pid=,pgid=,command="])
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        try
+        {
+            using var ps = Process.Start(info)!;
+            var output = ps.StandardOutput.ReadToEndAsync();
+            _ = ps.StandardError.ReadToEndAsync();
+            if (!ps.WaitForExit(PsMs))
+            {
+                ps.Kill(entireProcessTree: true);
+            }
+
+            return output.Wait(PsMs) ? output.Result : "";
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Could not list the processes of a relaunched app: {error.Message}");
+            return "";
+        }
+    }
+
+    [GeneratedRegex(@"^\s*([0-9]+)\s+([0-9]+)\s(.*)\z", RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex ProcessLine();
 
     [GeneratedRegex(@"^Debugger listening on (ws://\S+)", RegexOptions.CultureInvariant, 2000)]
     private static partial Regex InspectorListening();
@@ -524,17 +595,29 @@ public sealed partial class ElectronProcess
     {
         lock (_gate)
         {
-            if (_exit is not null)
+            if (_finishing)
             {
                 return;
             }
 
-            _exit = exit;
+            _finishing = true;
         }
 
         // A helper the app started can outlive it, holding the pipes open: the whole group goes, and the pipes with it.
         KillGroup();
         s_running.TryRemove(this, out _);
+        if (!OperatingSystem.IsWindows() && _userDataSwitch is not null)
+        {
+            KillRelaunched(_userDataSwitch);
+        }
+
+        // Published only now: upstream's exit handler is one synchronous turn, so no restart starts a replacement, which has the
+        // same user-data switch, while the scan above is still looking for it.
+        lock (_gate)
+        {
+            _exit = exit;
+        }
+
         Browser.Close();
         // What the app wrote last is still on its way: its stderr is read to the end, which the killed group cannot hold off.
         _ = Task.Delay(StderrDrainMs)

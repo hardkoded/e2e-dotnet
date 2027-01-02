@@ -5,6 +5,7 @@
 using System.Text.Json;
 using E2E.Electron.Tests.IntegrationLaunch;
 using E2E.Electron.Tests.Support;
+using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 
 namespace E2E.Electron.Tests.AppLifecycle;
 
@@ -31,6 +32,59 @@ public sealed class ClosingTheAppTests
         // The app gets a few seconds to quit on its own before it is killed.
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10));
         Assert.True(await LaunchApp.GoneAsync(app.UserDataDir));
+    }
+
+    [Fact]
+    public async Task Keeps_the_cookies_that_an_app_saved_when_app_close_ends_an_app_that_hides_its_window_instead_of_closing_it()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            $$"""app.whenReady().then(() => { const window = new BrowserWindow({ show: false }); window.on('close', (event) => { event.preventDefault(); window.hide(); }); window.loadURL({{PublicApp.Literal(PublicApp.DataUrl("<title>Loaded</title>"))}}); });"""
+        );
+        await app.App.OpenAsync();
+        await app.EvaluateAsync<object>(
+            "async ({ session }) => { await session.defaultSession.cookies.set({ url: 'https://app.invalid/', name: 'token', value: 'saved', expirationDate: Date.now() / 1000 + 3600 }); }"
+        );
+
+        await app.App.CloseAsync();
+        await app.App.OpenAsync();
+
+        Assert.Equal(
+            "saved",
+            await app.EvaluateAsync<string>(
+                "async ({ session }) => (await session.defaultSession.cookies.get({ name: 'token' }))[0]?.value"
+            )
+        );
+    }
+
+    [FactSkipOnWindows]
+    public async Task Ends_the_instance_that_app_relaunch_starts_so_no_part_of_the_app_runs_after_close()
+    {
+        await using var app = await PublicApp.LaunchAsync($$"""app.whenReady().then(() => { {{s_loaded}}; });""");
+        await app.App.OpenAsync();
+        var pid = await app.EvaluateAsync<int>("() => process.pid");
+
+        await app.EvaluateAsync<object>(
+            """
+            ({ app: main }) => {
+              setTimeout(() => {
+                main.relaunch();
+                main.exit(0);
+              }, 50);
+            }
+            """
+        );
+        await PollValueAsync(
+            () =>
+                LaunchApp
+                    .ProcessesOf(app.UserDataDir)
+                    .Any(line => line.Trim().StartsWith($"{pid} ", StringComparison.Ordinal)),
+            false,
+            TimeSpan.FromSeconds(30)
+        );
+        await app.App.OpenAsync();
+        await app.App.CloseAsync();
+
+        Assert.True(await LaunchApp.GoneAsync(app.UserDataDir), "a process of the app is still running");
     }
 
     [Fact]
@@ -96,23 +150,28 @@ public sealed class ClosingTheAppTests
 
         Assert.Equal(pid, await app.EvaluateAsync<int>("() => process.pid"));
         Assert.Equal("Host", await app.Screen.TitleAsync());
+
+        await guest.CloseAsync();
+
+        Assert.True(await guest.IsClosedAsync());
     }
 
     [Theory]
-    // its main process is busy before it quits
+    // quits while its main process is busy
     [InlineData(
         "app.on('window-all-closed', () => { const end = Date.now() + 300; while (Date.now() < end); app.quit(); });",
         "window.close()"
     )]
-    // the page is busy before its close reaches the main process
+    // quits while the page is busy before its close reaches the main process
     [InlineData(
         "app.on('window-all-closed', () => app.quit());",
         "setTimeout(() => { const end = Date.now() + 300; while (Date.now() < end); }); window.close()"
     )]
-    public async Task Opens_the_app_again_when_a_tap_closes_its_last_window_and_the_app_quits_while(
-        string quit,
-        string onclick
-    )
+    // ends with app.exit()
+    [InlineData("app.on('window-all-closed', () => app.exit(0));", "window.close()")]
+    // ends with process.exit()
+    [InlineData("app.on('window-all-closed', () => process.exit(0));", "window.close()")]
+    public async Task Opens_the_app_again_when_a_tap_closes_its_last_window_and_the_app(string quit, string onclick)
     {
         var page = $"<title>Loaded</title><button onclick=\"{onclick}\">Quit</button>";
         await using var app = await PublicApp.LaunchAsync(

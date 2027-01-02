@@ -153,4 +153,36 @@ public sealed class CheckTests : IAsyncLifetime
         await Expect.That(app.Screen.GetByRole("checkbox", "Notify")).ToBeCheckedAsync();
         Assert.Null(await app.ScreenEvaluateAsync<bool?>("() => Reflect.get(window, 'saved') ?? null"));
     }
+
+    [Fact]
+    public async Task Reads_the_ARIA_checkbox_that_replaces_the_clicked_one_and_counts_the_click_done_when_what_the_locator_finds_now_has_no_checked_state_or_is_another_item_of_a_positional_locator()
+    {
+        const string page = """
+            <body>
+              <div role="checkbox" aria-checked="false" tabindex="0" onclick="const next = this.cloneNode(true); next.setAttribute('aria-checked', 'true'); this.replaceWith(next)">Saved copy</div>
+              <div role="checkbox" aria-checked="false" tabindex="0" onclick="this.replaceWith(this.cloneNode(true))">Stale copy</div>
+              <div role="checkbox" aria-checked="false" tabindex="0" data-testid="terms" onclick="this.outerHTML = '<p data-testid=terms>Accepted</p>'">Terms</div>
+              <ul id="list"><li><div role="checkbox" aria-checked="false" tabindex="0" onclick="this.parentElement.remove()">Alpha</div></li>
+              <li><div role="checkbox" aria-checked="false" tabindex="0" onclick="this.parentElement.remove()">Beta</div></li></ul></body>
+            """;
+        await using var app = await PublicApp.OneWindowAsync(page);
+        var screen = app.Screen;
+        var refusalWait = new ActionOptions { Timeout = TimeSpan.FromSeconds(3) };
+
+        await screen.GetByRole("checkbox", "Saved copy").CheckAsync();
+        await Expect.That(screen.GetByRole("checkbox", "Saved copy")).ToBeCheckedAsync();
+
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            screen.GetByRole("checkbox", "Stale copy").CheckAsync(refusalWait)
+        );
+        Assert.Contains("did not check it", refused.Message, StringComparison.Ordinal);
+        await Expect.That(screen.GetByRole("checkbox", "Stale copy")).Not.ToBeCheckedAsync();
+
+        await screen.GetByTestId("terms").CheckAsync(refusalWait);
+        await Expect.That(screen.GetByText("Accepted")).ToHaveCountAsync(1);
+
+        await screen.Members<ElectronScreenMembers>().Locator("#list [role=checkbox]").First().CheckAsync();
+        await Expect.That(screen.GetByRole("checkbox", "Alpha")).ToHaveCountAsync(0);
+        await Expect.That(screen.GetByRole("checkbox", "Beta")).Not.ToBeCheckedAsync();
+    }
 }

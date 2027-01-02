@@ -353,6 +353,12 @@ of either cancels the other, is a run error, and no test runs.
 - **Electron reload and back** fail with `ACTION_FAILED` when the page does not
   load. Input to a window whose renderer crashed fails with `APP_NOT_OPEN`;
   recover it with `ReloadAsync()` or `BackAsync()`.
+- **Electron results and failures:** an `EvaluateAsync` result that holds a
+  `Map`, `Set`, `Error`, or class instance with no fields is
+  `INVALID_ARGUMENT` (a value with `toJSON()` comes back as that). Locator
+  reads with no open window fail with `APP_NOT_OPEN`, a download the server
+  answers with an error fails its wait with `ACTION_FAILED`, and a video that
+  moves to a much larger window goes on in a new part.
   A browser provider that serves `Downloads` gets each file back through
   `ReadAsync(lease, file, context, ct)`; the `BrowserDownloadContext` carries
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.

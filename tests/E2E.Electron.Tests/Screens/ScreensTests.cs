@@ -182,7 +182,7 @@ public sealed class ScreensTests
     }
 
     [Fact]
-    public async Task Reads_a_background_windows_URL_runs_code_in_its_page_and_fills_a_field_there_by_CSS_selector()
+    public async Task Reads_a_background_windows_URL_runs_code_in_its_page_fills_a_field_there_by_CSS_selector_and_fails_an_evaluate_the_window_closes_under()
     {
         await using var app = await PublicApp.LaunchAsync(ThreeWindows());
         await app.App.OpenAsync();
@@ -193,6 +193,11 @@ public sealed class ScreensTests
 
         Assert.Equal("Second!", await EvaluateAsync<string>(second, "(suffix) => document.title + suffix", "!"));
         await FailsAsync(() => EvaluateAsync(second, "() => { throw new Error('boom'); }"), "boom");
+        var third = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
+        var thrown = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            EvaluateAsync(third, "() => { setTimeout(() => window.close(), 0); throw new Error('Target closed'); }")
+        );
+        Assert.Equal("EVALUATE_FAILED", thrown.Code);
 
         await Locator(second, ".note").FillAsync("kept");
         await Expect.That(Locator(second, ".note")).ToHaveValueAsync("kept");
@@ -202,7 +207,10 @@ public sealed class ScreensTests
             Assert.ThrowsAny<E2EException>(() => Locator(second, " ")).Message
         );
 
-        await second.CloseAsync();
+        var closed = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            EvaluateAsync(second, "() => new Promise(() => setTimeout(() => window.close(), 0))")
+        );
+        Assert.Equal("ACTION_FAILED", closed.Code);
 
         await FailsAsync(() => UrlAsync(second), "has closed");
         await FailsAsync(() => EvaluateAsync(second, "() => 1"), "has closed");
@@ -222,7 +230,7 @@ public sealed class ScreensTests
     }
 
     [Fact]
-    public async Task Sends_keys_for_a_webview_guest_to_that_guest_also_inside_a_closed_shadow_root_not_to_the_field_the_host_window_had_focused()
+    public async Task Sends_keys_for_a_webview_guest_to_that_guest_also_inside_a_closed_shadow_root_or_from_the_host_screen_after_a_tap_into_the_guest_not_to_the_field_the_host_window_had_focused()
     {
         await using var app = await PublicApp.LaunchAsync(Webviews());
         await app.App.OpenAsync();
@@ -249,6 +257,33 @@ public sealed class ScreensTests
         await hostField.TapAsync();
         await boxed.GetByRole("textbox").FillAsync("boxed");
         await Core.Expect.That(boxed.GetByRole("textbox")).ToHaveValueAsync("boxed");
+        await Core.Expect.That(hostField).ToHaveValueAsync("");
+
+        await hostField.TapAsync();
+        var box = (JsonElement)
+            (
+                await EvaluateAsync(
+                    app.Screen,
+                    "() => { const box = document.querySelector('webview').getBoundingClientRect(); return { x: Math.round(box.x + 20), y: Math.round(box.y + 15) }; }"
+                )
+            )!;
+        // Under contention Chromium sometimes gives the tap to the host page's <webview> element: tap until the guest field has focus.
+        await WindowReading.PollAsync(
+            async () =>
+            {
+                await app.Screen.TapAtAsync(
+                    new Point(box.GetProperty("x").GetDouble(), box.GetProperty("y").GetDouble())
+                );
+                return await EvaluateAsync<bool>(
+                    left,
+                    "() => document.activeElement === document.querySelector('input')"
+                );
+            },
+            true,
+            TimeSpan.FromSeconds(5)
+        );
+        await app.Screen.Keyboard.TypeAsync("host keys");
+        await Core.Expect.That(left.GetByRole("textbox")).ToHaveValueAsync("host keys");
         await Core.Expect.That(hostField).ToHaveValueAsync("");
     }
 

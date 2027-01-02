@@ -172,6 +172,18 @@ public sealed class PageTarget : IInputTarget
     public void Navigated(string url) => Volatile.Write(ref _address, url);
 
     /// <summary>
+    /// The browser says the page's target is at <paramref name="url"/>. For a page that did not load it names the address that failed, while the
+    /// document is the error page, whose address the page keeps. Upstream's <c>targetNavigated</c>.
+    /// </summary>
+    public void TargetNavigated(string url)
+    {
+        if (url != Volatile.Read(ref _failedUrl))
+        {
+            Navigated(url);
+        }
+    }
+
+    /// <summary>
     /// What gives this page the keyboard, for one whose keys go through another page's element (a <c>&lt;webview&gt;</c> guest); null for
     /// one that takes them itself. It calls <paramref name="focus"/>'s argument to check the call still runs. Upstream's <c>focusKeyboardWith</c>.
     /// </summary>
@@ -329,6 +341,9 @@ public sealed class PageTarget : IInputTarget
         Volatile.Read(ref _failedUrl) is { } url
             ? new TestException("ACTION_FAILED", $"navigation failed: the window could not load {url}")
             : null;
+
+    /// <summary>The address the current document stands in for, when it did not load. Upstream's <c>unreachableUrl</c>.</summary>
+    public string? UnreachableUrl => Volatile.Read(ref _failedUrl);
 
     /// <summary>The page's main frame went to another document. Upstream's <c>navigatedToDocument</c>.</summary>
     /// <param name="unreachableUrl">The address that did not load, when the document is the error page shown in its place.</param>
@@ -644,7 +659,7 @@ public sealed class PageTarget : IInputTarget
         try
         {
             return await Evaluate
-                .CallForPlainDataAsync(Session, objectId, source, arg, userGesture: true)
+                .CallForPlainDataAsync(Session, "screen.evaluate", objectId, source, arg, userGesture: true)
                 .ConfigureAwait(false);
         }
         finally

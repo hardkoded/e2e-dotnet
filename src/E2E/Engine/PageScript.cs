@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Engine.InPage;
 
 namespace E2E.Engine;
 
@@ -490,8 +491,10 @@ internal static class PageScript
             if (room < 1) return false;
             if (element === scrolling) return viewportScrolls();
             if (element === doc.body && bodyGivesOverflow) return false;
+            // Upstream's overflowScrolls (node-ops.ts): Firefox computes a textarea's default overflow as visible, and scrolls it all the same.
             const overflow = overflowOf(view.getComputedStyle(element));
-            return overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+            return overflow === "auto" || overflow === "scroll" || overflow === "overlay"
+              || (element.localName === "textarea" && overflow !== "hidden" && overflow !== "clip");
           };
           // A closed shadow root hides its slots from `assignedSlot`; the registry of closed roots finds them.
           const slotOf = (element) => {
@@ -1437,7 +1440,8 @@ internal static class PageScript
             const range = vertical ? at.scrollHeight - at.clientHeight : at.scrollWidth - at.clientWidth;
             if (range < 1) return false;
             const style = view.getComputedStyle(at);
-            return /auto|scroll|overlay/.test(vertical ? style.overflowY : style.overflowX);
+            const overflow = vertical ? style.overflowY : style.overflowX;
+            return /auto|scroll|overlay/.test(overflow) || (at.localName === "textarea" && overflow !== "hidden" && overflow !== "clip");
           };
           const wheelAim = (aimed, box, vertical) => {
             if (element === doc.scrollingElement || !scrollsAlong(element, vertical)) return aimed;
@@ -2618,6 +2622,27 @@ internal static class PageScript
         (node) => {
           const control = node instanceof HTMLInputElement ? node : node.closest("label")?.control;
           return control instanceof HTMLInputElement && control.type === "file";
+        }
+        """;
+
+    // Why an upload cannot set the file input yet, or null: upstream's shared checkFileInput (node-ops.ts).
+    public static readonly string FileInputBlocked = $$"""
+        (node) => {
+          const checked = ({{NodeOps.NodeOp}})(node, "{{NodeOps.CheckFileInput}}", []);
+          return checked.ok ? null : checked.reason;
+        }
+        """;
+
+    // Whether the node is a part of the focused editor that cannot take focus itself: upstream's focus op leaves focus on the editor
+    // for one (node-ops.ts), where Playwright's focus blurs it. A node that takes focus, such as a button, gets it here.
+    public const string IsPartOfFocusedEditor = """
+        (node) => {
+          if (!node.isContentEditable) return false;
+          let host = node;
+          while (host.parentElement?.isContentEditable === true) host = host.parentElement;
+          if (host === node || host.getRootNode().activeElement !== host) return false;
+          node.focus();
+          return host.getRootNode().activeElement === host;
         }
         """;
 

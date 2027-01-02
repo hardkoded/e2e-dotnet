@@ -296,6 +296,9 @@ internal class DevTools
               invalid[selector] = error instanceof Error ? error.message : String(error);
             }
           }
+          if (options.mode.kind === 'all' && keep.size > options.mode.maxNodes) {
+            return encodeJsonTransfer({ nodes: [], ids: [], truncated: true, title: document.title, viewport: { width: innerWidth, height: innerHeight }, selected: Object.create(null), invalid }, true);
+          }
           const registry = {{JsonSerializer.Serialize(ReadNode.RegistryKey)}};
           const read = readSemantics(document.documentElement, { ...options, registry, keep });
           const listed = new Set(read.ids);
@@ -521,11 +524,42 @@ internal class DevTools
             return described.GetProperty("node").GetProperty("backendNodeId").GetInt32();
         });
 
+    /// <summary>The elements whose content is a document of its own. Upstream's <c>FRAME_OWNERS</c>.</summary>
+    private static readonly HashSet<string> FrameOwners = ["IFRAME", "FRAME", "WEBVIEW"];
+
     /// <summary>
-    /// Whether the element with keyboard focus takes typed text. Page script stops at the host of a closed shadow root; the DevTools
-    /// protocol reaches into one, so the walk goes on inside until it finds the focused element. Upstream's <c>focusedTakesText</c>.
+    /// The backend id of the focused element when it takes typed text, else null. Upstream's <c>focusedTextField</c>.
     /// </summary>
-    public Task<bool> FocusedTakesTextAsync(PageTarget page, bool replacing) =>
+    public virtual Task<int?> FocusedTextFieldAsync(PageTarget page, bool replacing) =>
+        OnFocusedAsync<int?>(page, null, async focused =>
+            await focused.Op(NodeOps.TakesText, [replacing]).ConfigureAwait(false) ? focused.BackendNodeId : null
+        );
+
+    /// <summary>
+    /// Selects the whole content of <paramref name="field"/>, which must still hold focus; false when focus moved. A frame's content is its
+    /// own: the shortcut already reached it. Upstream's <c>selectFocused</c>.
+    /// </summary>
+    public virtual Task<bool> SelectFocusedAsync(PageTarget page, int field, Func<Func<Task<bool>>, Task<bool>> send)
+    {
+        ArgumentNullException.ThrowIfNull(send);
+        return OnFocusedAsync(page, false, focused =>
+        {
+            if (focused.BackendNodeId != field)
+            {
+                return Task.FromResult(false);
+            }
+
+            return FrameOwners.Contains(focused.NodeName)
+                ? Task.FromResult(true)
+                : send(() => focused.Op(NodeOps.SelectAll, []));
+        });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="run"/> on the element with keyboard focus. Page script stops at the host of a closed shadow root; the DevTools
+    /// protocol reaches into one, so the walk goes on inside until it finds the focused element. Upstream's <c>onFocused</c>.
+    /// </summary>
+    private Task<T> OnFocusedAsync<T>(PageTarget page, T unfocused, Func<FocusedElement, Task<T>> run) =>
         InWorldAsync(page, async (session, executionContextId, objectGroup) =>
         {
             async Task<string?> FocusedUnder(string objectId)
@@ -563,10 +597,11 @@ internal class DevTools
                     : null;
             if (first is null)
             {
-                return false;
+                return unfocused;
             }
 
             var active = first;
+            JsonElement node;
             while (true)
             {
                 var described = await session
@@ -580,7 +615,7 @@ internal class DevTools
                         }
                     )
                     .ConfigureAwait(false);
-                var node = described.GetProperty("node");
+                node = described.GetProperty("node");
                 int? closed = null;
                 if (node.TryGetProperty("shadowRoots", out var roots))
                 {
@@ -611,27 +646,44 @@ internal class DevTools
                 active = inner;
             }
 
-            var response = await session
-                .SendAsync(
-                    "Runtime.callFunctionOn",
-                    new
-                    {
-                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
-                        functionDeclaration = Call,
-                        objectGroup,
-                        arguments = new object[]
+            var target = active;
+            return await run(
+                    new FocusedElement(
+                        node.GetProperty("nodeName").GetString() ?? "",
+                        node.GetProperty("backendNodeId").GetInt32(),
+                        async (name, args) =>
                         {
-                            new { objectId = active },
-                            new { value = NodeOps.TakesText },
-                            new { value = new object[] { replacing } },
-                        },
-                        returnByValue = true,
-                    }
+                            var response = await session
+                                .SendAsync(
+                                    "Runtime.callFunctionOn",
+                                    new
+                                    {
+                                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId)
+                                            .ConfigureAwait(false),
+                                        functionDeclaration = Call,
+                                        objectGroup,
+                                        arguments = new object[]
+                                        {
+                                            new { objectId = target },
+                                            new { value = name },
+                                            new { value = args },
+                                        },
+                                        returnByValue = true,
+                                    }
+                                )
+                                .ConfigureAwait(false);
+                            ThrowIfException(response);
+                            var result = response.GetProperty("result");
+                            return result.TryGetProperty("value", out var value)
+                                && value.ValueKind == JsonValueKind.True;
+                        }
+                    )
                 )
                 .ConfigureAwait(false);
-            var result = response.GetProperty("result");
-            return result.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.True;
         });
+
+    /// <summary>The focused element: its node name, its backend id, and an operation on it. Upstream's <c>FocusedElement</c>.</summary>
+    private sealed record FocusedElement(string NodeName, int BackendNodeId, Func<string, object?[], Task<bool>> Op);
 
     /// <summary>What holds an app's first windows: the switches that load the hold into its main process, and the file that lets it go. Upstream's <c>FirstWindowsHold</c>.</summary>
     /// <param name="Args">The switches that load the hold, before the app's path.</param>

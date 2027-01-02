@@ -191,4 +191,22 @@ public sealed class ThroughTheLocatorTargetTests
             }
         );
     }
+
+    [Theory]
+    [InlineData("disabled", """<input id="avatar" type="file" aria-label="Avatar" disabled>""", "it is disabled")]
+    [InlineData("inert", """<div inert><input id="avatar" type="file" data-testid="pick"></div>""", "it is inert")]
+    public async Task Refuses_a_file_input_that_is_disabled_or_inert_and_leaves_it_empty(
+        string name,
+        string html,
+        string reason
+    )
+    {
+        await RunWithScreenAsync(html + CountClicks, async session =>
+        {
+            var target = name == "disabled" ? session.Screen.GetByLabel("Avatar") : session.Screen.GetByTestId("pick");
+            var error = await Assert.ThrowsAnyAsync<E2EException>(() => target.SetInputFilesAsync(AvatarFile));
+            Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+            Assert.Equal("|0", await session.Web().EvaluateAsync<string>(State));
+        });
+    }
 }

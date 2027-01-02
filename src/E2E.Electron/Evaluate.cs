@@ -20,39 +20,76 @@ public sealed class EvaluateException(string message) : Exception(message);
 public static class Evaluate
 {
     /// <summary>
-    /// Upstream's <c>plainData</c>: a value as the plain data that crosses the protocol: objects and arrays of primitives. A function or a
-    /// symbol is left out, as is a reference back to an object that holds it, so a <c>BrowserWindow</c> or a timer comes back as the plain
-    /// part of what it is rather than failing the call. Runs in the main process, sent as source text: self-contained.
+    /// Upstream's <c>plainData</c>: a value as the plain data that crosses the protocol: objects and arrays of primitives. A value with a
+    /// <c>toJSON()</c> comes back as what it returns. A function or a symbol is left out, as is a reference back to an object that holds
+    /// it, so a <c>BrowserWindow</c> or a timer comes back as the plain part of what it is rather than failing the call. A class instance
+    /// that would come back with no fields (a <c>Map</c>, a <c>Set</c>, an <c>Error</c>, a DOM element) is refused, through
+    /// <c>refuse</c>, which throws. Runs in the main process, sent as source text: self-contained.
     /// </summary>
     public const string PlainData = """
-        function plainData(value) {
+        function plainData(value, refuse = (reason) => { throw new TypeError(reason); }) {
           const holders = new Set();
-          const plain = (item, depth) => {
+          const plain = (raw, depth, at) => {
+            if (typeof raw !== 'object' || raw === null) return shape(raw, depth, at);
+            let toJSON;
+            try {
+              toJSON = raw.toJSON;
+            } catch {
+              // A getter that throws is no toJSON.
+            }
+            if (typeof toJSON !== 'function') return shape(raw, depth, at);
+            if (holders.has(raw) || depth > 32) return undefined;
+            const json = toJSON.call(raw);
+            if (json === raw) return shape(raw, depth, at);
+            holders.add(raw);
+            try {
+              return shape(json, depth, at);
+            } finally {
+              holders.delete(raw);
+            }
+          };
+          const shape = (item, depth, at) => {
             if (typeof item === 'function' || typeof item === 'symbol') return undefined;
             if (typeof item === 'bigint') return item.toString();
             if (typeof item !== 'object' || item === null) return item;
-            if (item instanceof Date) return item.toJSON();
             if (holders.has(item) || depth > 32) return undefined;
+            const prototype = Object.getPrototypeOf(item);
+            const instance = !Array.isArray(item) && prototype !== null && Object.getPrototypeOf(prototype) !== null;
+            const tag = Object.prototype.toString.call(item);
+            const keyed = /^\[object (Storage|DOMStringMap)\]$/.test(tag);
+            const lossy = (Object.keys(item).length === 0 && !keyed) || /^\[object (Error|Map|Set)\]$/.test(tag);
+            const reject = () => {
+              if (at === undefined) return undefined;
+              const maker = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value;
+              const name = typeof maker === 'function' && maker.name !== '' ? maker.name : 'class instance';
+              const kind = `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}`;
+              return refuse(`${at === '' ? `is ${kind}` : `holds ${kind} at ${at}`}, which is not plain JSON. Return plain data: copy the fields you need into a plain object, or return nothing if you do not need the result`);
+            };
+            if (instance && lossy) return reject();
+            const inner = instance ? undefined : at;
             holders.add(item);
             try {
-              if (Array.isArray(item)) return item.map((entry) => plain(entry, depth + 1) ?? null);
+              if (Array.isArray(item)) return item.map((entry, index) => plain(entry, depth + 1, inner === undefined ? undefined : `${inner}[${index}]`) ?? null);
               const out = {};
               for (const key of Object.keys(item)) {
-                let entry;
+                let read;
                 try {
-                  entry = plain(item[key], depth + 1);
+                  read = item[key];
                 } catch {
                   // A getter that throws has no value to send.
+                  continue;
                 }
+                const entry = plain(read, depth + 1, inner === undefined ? undefined : `${inner}.${key}`);
                 // Defined, not assigned: a key named __proto__ is data too.
                 if (entry !== undefined) Object.defineProperty(out, key, { value: entry, enumerable: true, writable: true, configurable: true });
               }
+              if (instance && !keyed && Object.keys(out).length === 0) return reject();
               return out;
             } finally {
               holders.delete(item);
             }
           };
-          return plain(value, 0);
+          return plain(value, 0, '');
         }
         """;
 
@@ -66,11 +103,13 @@ public static class Evaluate
     /// <summary>
     /// Calls the function <paramref name="source"/> on the remote object <paramref name="objectId"/> with <paramref name="leading"/> and then
     /// <paramref name="arg"/>, awaits it, and returns its result as plain data (<see cref="PlainData"/>). Throws
-    /// <see cref="EvaluateException"/> when the function throws. The result is the protocol's JSON value (a <see cref="JsonElement"/>, null when there is none),
+    /// <see cref="EvaluateException"/> when the function throws, and <see cref="TestException"/> <c>INVALID_ARGUMENT</c>, naming
+    /// <paramref name="api"/>, when its result cannot come back as plain data. The result is the protocol's JSON value (a <see cref="JsonElement"/>, null when there is none),
     /// or a <see cref="double"/> for a NaN, an infinity, or -0, which JSON cannot hold. Upstream's <c>callForPlainData</c>.
     /// </summary>
     public static async Task<object?> CallForPlainDataAsync(
         CdpSession session,
+        string api,
         string objectId,
         string source,
         object? arg,
@@ -78,12 +117,13 @@ public static class Evaluate
         bool userGesture = false
     )
     {
+        var refused = $"e2e-refused-{Guid.NewGuid()}:";
         var callArguments = new List<object>(leading ?? []) { arg is null ? new { } : new { value = arg } };
         var parameters = new Dictionary<string, object>
         {
             ["objectId"] = objectId,
             ["functionDeclaration"] =
-                $"async function (...args) {{ return ({PlainData})(await ({Settle})(() => ({source})(...args))); }}",
+                $"async function (...args) {{ return await ({Settle})(async () => ({PlainData})(await ({source})(...args), (reason) => {{ throw {JsonSerializer.Serialize(refused)} + reason; }})); }}",
             ["arguments"] = callArguments,
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
@@ -96,6 +136,19 @@ public static class Evaluate
         var response = await session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
         if (response.TryGetProperty("exceptionDetails", out var details))
         {
+            if (
+                details.TryGetProperty("exception", out var exception)
+                && exception.TryGetProperty("value", out var thrown)
+                && thrown.ValueKind == JsonValueKind.String
+                && thrown.GetString()!.StartsWith(refused, StringComparison.Ordinal)
+            )
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"{api}: the result {thrown.GetString()![refused.Length..]}"
+                );
+            }
+
             throw new EvaluateException(DescribeException(details));
         }
 

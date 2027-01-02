@@ -231,6 +231,29 @@ public sealed class WindowsTests
     }
 
     [Fact]
+    public void Keeps_a_window_that_opened_while_the_first_one_was_open_from_taking_its_place_even_when_the_first_one_closes_before_it_is_set_up()
+    {
+        var windows = new WindowRegistry();
+        var first = Open(windows);
+        var replacement = new FakePage();
+        windows.Attach(replacement.Page);
+        first.Page.Close();
+        windows.Add(replacement.Page);
+        Assert.Equal(
+            new CallWindow.Closed(OperationContext.FirstScreen),
+            windows.Resolve(OperationContext.FirstScreen)
+        );
+        replacement.Close();
+        var next = new FakePage();
+        windows.Attach(next.Page);
+        var window = windows.Add(next.Page);
+        Assert.Equal(
+            window?.Serial,
+            Assert.IsType<CallWindow.Found>(windows.Resolve(OperationContext.FirstScreen)).Window.Serial
+        );
+    }
+
+    [Fact]
     public void Takes_the_window_a_launch_ended_on_as_the_first_and_forgets_it_when_the_app_quits()
     {
         var windows = new WindowRegistry();

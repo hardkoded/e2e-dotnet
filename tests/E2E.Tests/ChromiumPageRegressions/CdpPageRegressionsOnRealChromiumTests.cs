@@ -2764,6 +2764,12 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         "fr.value",
         "B"
     )]
+    [InlineData(
+        "upload",
+        """<input type="file" id="en" disabled><input type="file" id="fr" hidden>""",
+        "String(fr.files.length)",
+        "1"
+    )]
     public async Task Partial_An_action_on_a_label_acts_on_the_control_the_app_points_the_label_at_while_it_waits(
         string kind,
         string controls,
@@ -2778,6 +2784,9 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         {
             "fill" => new LocatorAction.Fill("Jo"),
             "check" => new LocatorAction.Check(),
+            "upload" => new LocatorAction.SetInputFilePayloads([
+                new FilePayload("note.txt", "text/plain", "n"u8.ToArray()),
+            ]),
             _ => new LocatorAction.Select("B"),
         };
         var acted = own.PerformAsync(label, action);
