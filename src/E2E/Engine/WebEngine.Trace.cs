@@ -249,7 +249,10 @@ public sealed partial class WebEngineAdapter
                 // A response that is no document (204 No Content, a download) leaves the page where it was: the test asked for a page
                 // that never came, not an engine fault.
                 ClearPending();
-                throw new TestException("ACTION_FAILED", $"navigation failed: {WebErrors.Message(cause)}", cause);
+                var words = cause is NavigationError { Replacement: { } replacement } replaced
+                    ? $"net::ERR_ABORTED at {replaced.Url}: the page replaced it with its own navigation to {replacement}"
+                    : WebErrors.Message(cause);
+                throw new TestException("ACTION_FAILED", $"navigation failed: {words}", cause);
             }
             catch (Exception cause)
                 when (openPage

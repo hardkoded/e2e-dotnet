@@ -162,6 +162,27 @@ The matcher of the same name on `ValueExpectation<T>`: `toBeGreaterThan`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PollExpectation_1_ToBeGreaterThanAsync_System_Numerics_BigInteger_System_Threading_CancellationToken_"></a>
+
+### ToBeGreaterThanAsync(BigInteger, CancellationToken)
+
+
+```csharp
+public Task ToBeGreaterThanAsync(BigInteger expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`: `toBeGreaterThan`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PollExpectation_1_ToBeGreaterThanOrEqualAsync_"></a>
 <a id="E2E_PollExpectation_1_ToBeGreaterThanOrEqualAsync_System_Double_System_Threading_CancellationToken_"></a>
 
@@ -180,6 +201,27 @@ The matcher of the same name on `ValueExpectation<T>`: `toBeGreaterThanOrEqual`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeGreaterThanOrEqualAsync_System_Numerics_BigInteger_System_Threading_CancellationToken_"></a>
+
+### ToBeGreaterThanOrEqualAsync(BigInteger, CancellationToken)
+
+
+```csharp
+public Task ToBeGreaterThanOrEqualAsync(BigInteger expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`: `toBeGreaterThanOrEqual`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -254,6 +296,27 @@ The matcher of the same name on `ValueExpectation<T>`: `toBeLessThan`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PollExpectation_1_ToBeLessThanAsync_System_Numerics_BigInteger_System_Threading_CancellationToken_"></a>
+
+### ToBeLessThanAsync(BigInteger, CancellationToken)
+
+
+```csharp
+public Task ToBeLessThanAsync(BigInteger expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`: `toBeLessThan`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PollExpectation_1_ToBeLessThanOrEqualAsync_"></a>
 <a id="E2E_PollExpectation_1_ToBeLessThanOrEqualAsync_System_Double_System_Threading_CancellationToken_"></a>
 
@@ -272,6 +335,27 @@ The matcher of the same name on `ValueExpectation<T>`: `toBeLessThanOrEqual`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeLessThanOrEqualAsync_System_Numerics_BigInteger_System_Threading_CancellationToken_"></a>
+
+### ToBeLessThanOrEqualAsync(BigInteger, CancellationToken)
+
+
+```csharp
+public Task ToBeLessThanOrEqualAsync(BigInteger expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`: `toBeLessThanOrEqual`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

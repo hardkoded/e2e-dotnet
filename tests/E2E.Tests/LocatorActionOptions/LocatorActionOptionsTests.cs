@@ -126,6 +126,27 @@ public sealed class LocatorActionOptionsTests
     }
 
     [Fact]
+    public async Task DragTo_points_a_role_target_that_matches_nothing_as_a_drop_zone_the_press_shows_at_queries_that_match_hidden_nodes()
+    {
+        var (screen, performed) = BoxScreen();
+        const string Hint =
+            "a role query never matches a hidden element, so locate a drop target that stays hidden until the source is pressed with getByTestId() or screen.locator()";
+        var options = new ActionOptions { Timeout = TimeSpan.FromSeconds(1) };
+
+        var byRole = await Assert.ThrowsAsync<TestException>(() =>
+            screen.GetByLabel("Agree").DragToAsync(screen.GetByRole("region", "Archive"), options)
+        );
+        Assert.Equal("LOCATOR_NOT_FOUND", byRole.Code);
+        Assert.Contains(Hint, byRole.Message, StringComparison.Ordinal);
+        var byTestId = await Assert.ThrowsAsync<TestException>(() =>
+            screen.GetByLabel("Agree").DragToAsync(screen.GetByTestId("archive"), options)
+        );
+        Assert.Equal("LOCATOR_NOT_FOUND", byTestId.Code);
+        Assert.DoesNotContain(Hint, byTestId.Message, StringComparison.Ordinal);
+        Assert.Empty(performed);
+    }
+
+    [Fact]
     public async Task LongPress_sends_a_duration_from_100_through_10000_and_none_when_unset_so_the_engine_default_holds()
     {
         var (screen, received) = BoxScreen();

@@ -140,6 +140,7 @@ public sealed class Dashboard : E2ETest
   failures failed as one `ASSERTION_FAILED`; after a body error, they are listed beside it.
 - `Expect.That(value, "message")` checks a plain value at once (`ToBeGreaterThanOrEqual`, `ToBeCloseTo`, `ToBeOK` on a `Response` or `WebResponse`,
   `ToEqual`, `ToStrictEqual`, `ToContainEqual`, `ToBeInstanceOf`, `ToThrow`, and the rest, as upstream's `expect(value)`;
+  the four ordering matchers take a `double` or a `BigInteger` bound;
   `Expect.CloseTo` for a number inside `ToEqual`; `await Expect.That(task).Rejects.ToThrowAsync()` and `.Resolves` run them on a `Task`), and `Expect.Soft(Screen, value)` keeps its failure
   as `Expect.Soft(locator)` does. Topic `writing-tests` lists the matchers.
 - `Expect.Poll(read)` retries a value. `E2E.NUnit` adds `ToMatchAsync` with

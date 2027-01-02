@@ -824,7 +824,12 @@ public sealed class LocatorExpect
                 if (actual is null)
                 {
                     // No sample of a node without the field can answer, so the matcher fails negated or not.
-                    return new Verdict(null, "no " + field.Label + " (not a form control)");
+                    return new Verdict(
+                        null,
+                        "no "
+                            + field.Label
+                            + " (not a form control, or a label of a secure field whose value is withheld)"
+                    );
                 }
 
                 return new Verdict(field.Compare(actual, pattern, ignoreCase), field.Label + " " + field.Print(actual));
@@ -1267,7 +1272,7 @@ public sealed class LocatorExpect
 
         /// <summary>
         /// Roles whose node carries a value: the editable roles plus the controls a platform reports a value
-        /// for without taking typed text (a range input, a number stepper, a multiple select and its options).
+        /// for without taking typed text (a range input, a number stepper, a multiple select).
         /// </summary>
         private static readonly HashSet<string> ValueRoles =
         [
@@ -1277,7 +1282,6 @@ public sealed class LocatorExpect
             "spinbutton",
             "slider",
             "listbox",
-            "option",
         ];
 
         private readonly bool _normalize;
