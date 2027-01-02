@@ -27,7 +27,8 @@ internal static partial class Git
 
     /// <summary>
     /// The variables that point git at a repository. A hook or wrapper that runs the process sets them, and they would override
-    /// <c>cwd</c> (.NET-only; upstream passes the parent's environment through).
+    /// <c>cwd</c>, so <see cref="RunAsync"/> removes them (.NET-only; upstream passes the parent's environment through, as
+    /// <see cref="RunGitAsync"/> does).
     /// </summary>
     public static IReadOnlyList<string> RepositoryLocationVariables { get; } =
     [
@@ -132,7 +133,7 @@ internal static partial class Git
         IReadOnlyList<string> args,
         CancellationToken cancellationToken = default,
         int maxBuffer = 1024 * 1024,
-        IReadOnlyDictionary<string, string>? environment = null
+        IReadOnlyDictionary<string, string?>? environment = null
     )
     {
         var info = new ProcessStartInfo("git")
@@ -145,15 +146,18 @@ internal static partial class Git
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
-        foreach (var inherited in RepositoryLocationVariables)
-        {
-            info.Environment.Remove(inherited);
-        }
-
         info.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        foreach (var (key, value) in environment ?? new Dictionary<string, string>())
+        foreach (var (key, value) in environment ?? new Dictionary<string, string?>())
         {
-            info.Environment[key] = value;
+            // A null value unsets the variable, as upstream's undefined does.
+            if (value is null)
+            {
+                info.Environment.Remove(key);
+            }
+            else
+            {
+                info.Environment[key] = value;
+            }
         }
 
         foreach (var arg in args)
@@ -230,7 +234,7 @@ internal static partial class Git
         string cwd,
         IReadOnlyList<string> args,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? environment = null
+        IReadOnlyDictionary<string, string?>? environment = null
     )
     {
         var result = await RunGitAsync(cwd, args, cancellationToken, GitMaxBuffer, environment).ConfigureAwait(false);
@@ -265,15 +269,52 @@ internal static partial class Git
     /// <summary>The repository <paramref name="cwd"/> is in, by its absolute root (upstream's <c>repositoryRoot</c>).</summary>
     public static async Task<string> RepositoryRootAsync(string cwd, CancellationToken cancellationToken)
     {
-        var root = (
-            await GitOutputAsync(cwd, ["rev-parse", "--show-toplevel"], cancellationToken).ConfigureAwait(false)
-        )
-            .TrimEnd('\n')
-            .TrimEnd('\r');
+        var root = await RootBesideGitDirAsync(cwd, cancellationToken).ConfigureAwait(false)
+            ?? WithoutNewline(
+                await GitOutputAsync(cwd, ["rev-parse", "--show-toplevel"], cancellationToken).ConfigureAwait(false)
+            );
         return root.Length == 0
             ? throw new GitFailure("git rev-parse --show-toplevel printed no repository root")
             : root;
     }
+
+    /// <summary>
+    /// The top of the worktree around <paramref name="cwd"/> when an absolute <c>GIT_DIR</c> alone names the repository git finds there, as
+    /// git sets it for a hook of a linked worktree; git would then take <paramref name="cwd"/> for the top. Null otherwise (upstream's
+    /// <c>rootBesideGitDir</c>).
+    /// </summary>
+    private static async Task<string?> RootBesideGitDirAsync(string cwd, CancellationToken cancellationToken)
+    {
+        var gitDir = Environment.GetEnvironmentVariable("GIT_DIR");
+        if (
+            gitDir is null
+            || Environment.GetEnvironmentVariable("GIT_WORK_TREE") is not null
+            || !Path.IsPathFullyQualified(gitDir)
+        )
+        {
+            return null;
+        }
+
+        var named = RunGitAsync(cwd, ["rev-parse", "--absolute-git-dir"], cancellationToken);
+        var discovered = RunGitAsync(
+            cwd,
+            ["rev-parse", "--absolute-git-dir", "--show-toplevel"],
+            cancellationToken,
+            environment: new Dictionary<string, string?> { ["GIT_DIR"] = null }
+        );
+        await Task.WhenAll(named, discovered).ConfigureAwait(false);
+        var (own, found) = (await named.ConfigureAwait(false), await discovered.ConfigureAwait(false));
+        return
+            own.ExitCode != 0 || found.ExitCode != 0 || !found.Stdout.StartsWith(own.Stdout, StringComparison.Ordinal)
+            ? null
+            : WithoutNewline(found.Stdout[own.Stdout.Length..]);
+    }
+
+    /// <summary><paramref name="output"/> without its last line break (upstream's <c>withoutNewline</c>).</summary>
+    private static string WithoutNewline(string output) =>
+        output.EndsWith("\r\n", StringComparison.Ordinal) ? output[..^2]
+        : output.EndsWith('\n') ? output[..^1]
+        : output;
 
     /// <summary>
     /// Runs <paramref name="work"/>, every git call of which takes its token, within <paramref name="budget"/> and the caller's

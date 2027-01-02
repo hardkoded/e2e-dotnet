@@ -171,7 +171,7 @@ internal static class SinceLastRunRecord
         try
         {
             var scratchIndex = Path.Combine(scratch.FullName, "index");
-            var environment = new Dictionary<string, string> { ["GIT_INDEX_FILE"] = scratchIndex };
+            var environment = new Dictionary<string, string?> { ["GIT_INDEX_FILE"] = scratchIndex };
             CopyIndex(index, scratchIndex);
             var repository = Paths.OnDiskPath(root);
             var leftOut = written

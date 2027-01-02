@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 
@@ -108,18 +110,38 @@ public sealed class PromisedValueExpectation
     public Task ToMatchAsync(Regex expected) => RunAsync("toMatch", value => value.ToMatch(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeGreaterThanAsync(double expected) =>
         RunAsync("toBeGreaterThan", value => value.ToBeGreaterThan(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    public Task ToBeGreaterThanAsync(BigInteger expected) =>
+        RunAsync("toBeGreaterThan", value => value.ToBeGreaterThan(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeGreaterThanOrEqualAsync(double expected) =>
         RunAsync("toBeGreaterThanOrEqual", value => value.ToBeGreaterThanOrEqual(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    public Task ToBeGreaterThanOrEqualAsync(BigInteger expected) =>
+        RunAsync("toBeGreaterThanOrEqual", value => value.ToBeGreaterThanOrEqual(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeLessThanAsync(double expected) => RunAsync("toBeLessThan", value => value.ToBeLessThan(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    public Task ToBeLessThanAsync(BigInteger expected) =>
+        RunAsync("toBeLessThan", value => value.ToBeLessThan(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeLessThanOrEqualAsync(double expected) =>
+        RunAsync("toBeLessThanOrEqual", value => value.ToBeLessThanOrEqual(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    public Task ToBeLessThanOrEqualAsync(BigInteger expected) =>
         RunAsync("toBeLessThanOrEqual", value => value.ToBeLessThanOrEqual(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>

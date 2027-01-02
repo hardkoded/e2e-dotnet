@@ -172,6 +172,24 @@ Requires a numeric lower bound.
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
+<a id="E2E_ValueExpectation_1_ToBeGreaterThan_System_Numerics_BigInteger_"></a>
+
+### ToBeGreaterThan(BigInteger)
+
+
+```csharp
+public void ToBeGreaterThan(BigInteger expected)
+```
+
+
+Requires a numeric lower bound, as a [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) compared exactly.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+
 <a id="E2E_ValueExpectation_1_ToBeGreaterThanOrEqual_"></a>
 <a id="E2E_ValueExpectation_1_ToBeGreaterThanOrEqual_System_Double_"></a>
 
@@ -190,6 +208,24 @@ Requires a numeric lower bound, inclusive.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+
+<a id="E2E_ValueExpectation_1_ToBeGreaterThanOrEqual_System_Numerics_BigInteger_"></a>
+
+### ToBeGreaterThanOrEqual(BigInteger)
+
+
+```csharp
+public void ToBeGreaterThanOrEqual(BigInteger expected)
+```
+
+
+Requires a numeric lower bound, inclusive, as a [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) compared exactly.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 
 <a id="E2E_ValueExpectation_1_ToBeInstanceOf_"></a>
 <a id="E2E_ValueExpectation_1_ToBeInstanceOf_System_Type_"></a>
@@ -247,6 +283,24 @@ Requires a numeric upper bound.
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
+<a id="E2E_ValueExpectation_1_ToBeLessThan_System_Numerics_BigInteger_"></a>
+
+### ToBeLessThan(BigInteger)
+
+
+```csharp
+public void ToBeLessThan(BigInteger expected)
+```
+
+
+Requires a numeric upper bound, as a [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) compared exactly.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+
 <a id="E2E_ValueExpectation_1_ToBeLessThanOrEqual_"></a>
 <a id="E2E_ValueExpectation_1_ToBeLessThanOrEqual_System_Double_"></a>
 
@@ -265,6 +319,24 @@ Requires a numeric upper bound, inclusive.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+
+<a id="E2E_ValueExpectation_1_ToBeLessThanOrEqual_System_Numerics_BigInteger_"></a>
+
+### ToBeLessThanOrEqual(BigInteger)
+
+
+```csharp
+public void ToBeLessThanOrEqual(BigInteger expected)
+```
+
+
+Requires a numeric upper bound, inclusive, as a [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) compared exactly.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 
 <a id="E2E_ValueExpectation_1_ToBeNull_"></a>
 <a id="E2E_ValueExpectation_1_ToBeNull"></a>
