@@ -45,10 +45,7 @@ internal sealed partial class ScreenshotContext
     /// <summary>The config's <c>snapshotPathTemplate</c>: where a stored screenshot goes, from the project root.</summary>
     public string PathTemplate { get; init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
-    /// <summary>The test's title, which names a screenshot the test does not name.</summary>
-    public required string Title { get; init; }
-
-    /// <summary>The test's title path: the describe titles, then the test title (upstream's <c>titlePath</c>).</summary>
+    /// <summary>The test's title path, which names a screenshot the test does not name: the describe titles, then the test title (upstream's <c>titlePath</c>).</summary>
     public required IReadOnlyList<string> TitlePath { get; init; }
 
     /// <summary>Whether the test shares its unnamed screenshot title with another test of the same dashed stem (upstream's <c>titleShared</c>).</summary>

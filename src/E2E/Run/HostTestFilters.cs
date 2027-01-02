@@ -746,70 +746,6 @@ internal static class HostTestFilters
         return title;
     }
 
-    /// <summary>Whether each test's unnamed screenshot title is shared with another test of the same dashed stem, over the tests that can run on a common target (upstream's <c>sharedScreenshotTitles</c>, <c>collect/collect.ts</c>): a test is shared when its group has more than one test and some other test in the group has a different title path and a target scope that is not disjoint from this test's scope.</summary>
-    private static bool[] SharedScreenshotTitles(IReadOnlyList<DiscoveredTest> tests)
-    {
-        // The title path of a discovered test: the describe titles, then the test title.
-        IReadOnlyList<string> TitlePathOf(DiscoveredTest test) => [test.TypeName, test.Title];
-
-        // Whether two tests have the same title path.
-        bool SameTitlePath(DiscoveredTest left, DiscoveredTest right) =>
-            TitlePathOf(left).SequenceEqual(TitlePathOf(right));
-
-        // Whether the other test's scope declares platforms (<c>other.scope.platforms?.length !== 0</c> in upstream).
-        bool DeclaresPlatforms(DiscoveredTest test)
-        {
-            var platforms = test.Scope?.Platforms;
-            return platforms is null || platforms.Count > 0;
-        }
-
-        // Whether the two tests' target scopes are disjoint (upstream's <c>scopesDisjoint</c>).
-        bool ScopesAreDisjoint(DiscoveredTest left, DiscoveredTest right) =>
-            DisjointLists(left.Scope?.Platforms, right.Scope?.Platforms)
-            || DisjointLists(left.Scope?.Targets, right.Scope?.Targets);
-
-        // Whether the two platform lists share no entry, or one of them is absent or empty (upstream's <c>disjointLists</c>).
-        bool DisjointLists(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
-        {
-            if (left is null || right is null || left.Count == 0 || right.Count == 0)
-            {
-                return false;
-            }
-
-            return !left.Any(entry => right.Contains(entry));
-        }
-
-        var groups = new Dictionary<string, List<DiscoveredTest>>();
-        var entries = new List<(DiscoveredTest Test, List<DiscoveredTest> Group)>();
-        foreach (var test in tests)
-        {
-            var titlePath = TitlePathOf(test);
-            var title = ScreenshotContext.UnnamedScreenshotTitle(titlePath, false);
-            if (!groups.TryGetValue(title, out var group))
-            {
-                group = [];
-                groups[title] = group;
-            }
-
-            group.Add(test);
-            entries.Add((test, group));
-        }
-
-        var shared = new bool[entries.Count];
-        for (var index = 0; index < entries.Count; index++)
-        {
-            var test = entries[index].Test;
-            var group = entries[index].Group;
-            shared[index] =
-                group.Count > 1
-                && group.Any(other =>
-                    !SameTitlePath(test, other) && DeclaresPlatforms(other) && !ScopesAreDisjoint(other, test)
-                );
-        }
-
-        return shared;
-    }
-
     internal static Collection Collect(
         IReadOnlyList<DiscoveredTest> discovered,
         IReadOnlyList<string> sourceFiles,
@@ -825,15 +761,6 @@ internal static class HostTestFilters
         // A test placed on several targets comes once for each (upstream pairs one collected test with each of its targets).
         var placements = discovered.GroupBy(test => test.Key, StringComparer.Ordinal).ToList();
         var focused = FocusedTests([.. placements.Select(placement => placement.First())]);
-        // Upstream's sharedScreenshotTitles: a test whose dashed stem is shared with another test that can run on a common target
-        // gets its own digest in an unnamed screenshot's name.
-        var shared = SharedScreenshotTitles(discovered);
-        var sharedOfKey = new Dictionary<string, bool>(StringComparer.Ordinal);
-        for (var sharedIndex = 0; sharedIndex < discovered.Count; sharedIndex++)
-        {
-            sharedOfKey[discovered[sharedIndex].Key] = shared[sharedIndex];
-        }
-
         for (var index = 0; index < placements.Count; index++)
         {
             var test = placements[index].First();
@@ -898,7 +825,8 @@ internal static class HostTestFilters
                     Id = id,
                     Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
                     Focused = focused[index],
-                    ScreenshotTitleShared = sharedOfKey[test.Key],
+                    // A framework test's screenshots are named by its session (see E2EFixture.ScreenshotTitleShared), not from this collection.
+                    ScreenshotTitleShared = false,
                     Options = new ResolvedTestOptions(
                         test.Scope?.Platforms,
                         test.Scope?.Targets,

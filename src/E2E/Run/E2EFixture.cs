@@ -824,6 +824,15 @@ public abstract class E2EFixture
             cancellationToken
         );
 
+    /// <summary>The title path an unnamed screenshot is named by (upstream's <c>titlePath</c>); null for the session's title alone.</summary>
+    internal virtual IReadOnlyList<string>? ScreenshotTitlePath => null;
+
+    /// <summary>Whether the test shares its unnamed screenshot title with another one (upstream's <c>screenshotTitleShared</c>).</summary>
+    internal virtual bool ScreenshotTitleShared => false;
+
+    /// <summary>The test file screenshots are stored beside, given the caller's file; null to use the caller's.</summary>
+    internal virtual Func<string?, string?>? SnapshotTestFileOf => null;
+
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
     internal virtual string? TestFile => TestFileOf(GetType());
 
@@ -1301,6 +1310,9 @@ public abstract class E2EFixture
                         CacheStrict = CacheStrict,
                         CacheStrictSource = HostedConfig.Cache.StrictSource,
                         TestTitle = title,
+                        ScreenshotTitlePath = ScreenshotTitlePath,
+                        ScreenshotTitleShared = ScreenshotTitleShared,
+                        SnapshotTestFileOf = SnapshotTestFileOf,
                         TestFile = TestFile,
                         SerialGroup = InSerialGroup,
                         SerialTypeArguments = TypeArgumentsOf(GetType()),

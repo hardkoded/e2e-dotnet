@@ -162,6 +162,7 @@ internal static partial class ScreenshotAssertion
             // Upstream cuts the image to the keep before the masks and mask regions are painted, and takes
             // the mask and region boxes relative to that cut: `corner` is its clipped box in image pixels.
             var corner = new Point(0, 0);
+            var (wholeWidth, wholeHeight) = (image.Width, image.Height);
             if (cut.Keep is { } keep)
             {
                 var cutBox = ScaleBox(ScrolledBox(keep.Box, keep.Scrolls, scroll), boxScale);
@@ -216,19 +217,23 @@ internal static partial class ScreenshotAssertion
                 image = ImageOps.FillBoxes(image, masks, call.MaskColor);
             }
 
-            // Painted on the cut image, so a region falls on the same pixels whatever the call keeps.
+            // Clipped to the uncut image first, so a region falls on the same pixels whatever the call keeps.
             if (call.MaskRegions.Count > 0)
             {
                 var regionsScroll = cut.Keep?.Scrolls == true;
-                image = ImageOps.FillBoxes(
-                    image,
-                    call.MaskRegions.Select(region =>
+                var boxes = new List<BoundingBox>();
+                foreach (var region in call.MaskRegions)
+                {
+                    var box = ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale);
+                    if (ImageOps.ClipBox(wholeWidth, wholeHeight, box) is { } pixels)
                     {
-                        var box = ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale);
-                        return new BoundingBox(box.X - corner.X, box.Y - corner.Y, box.Width, box.Height);
-                    }),
-                    call.MaskColor
-                );
+                        boxes.Add(
+                            new BoundingBox(pixels.X - corner.X, pixels.Y - corner.Y, pixels.Width, pixels.Height)
+                        );
+                    }
+                }
+
+                image = ImageOps.FillBoxes(image, boxes, call.MaskColor);
             }
 
             return new Capture(image, null);
@@ -310,27 +315,19 @@ internal static partial class ScreenshotAssertion
                 return (0, 0);
             }
 
+            // `Math.floor(value + 0.5)` is JavaScript's `Math.round`: half rounds up.
             var end = start + length;
-            var first = RoundToInt(start * scale);
-            var last = RoundToInt(end * scale);
+            var first = (int)Math.Floor(start * scale + 0.5);
+            var last = (int)Math.Floor(end * scale + 0.5);
             if (!snapsToLogicalPixels)
             {
                 return (first, last);
             }
 
-            var left = Math.Min(first, FloorToInt(RoundToInt(start) * scale));
-            var right = Math.Max(last, CeilingToInt(RoundToInt(end) * scale));
+            var left = Math.Min(first, (int)Math.Floor(Math.Floor(start + 0.5) * scale));
+            var right = Math.Max(last, (int)Math.Ceiling(Math.Floor(end + 0.5) * scale));
             return (left, right);
         }
-
-        /// <summary><c>Math.round</c>: round half up, like JavaScript.</summary>
-        private static int RoundToInt(double value) => (int)Math.Floor(value + 0.5);
-
-        /// <summary><c>Math.floor</c> to an <see cref="int"/>.</summary>
-        private static int FloorToInt(double value) => (int)Math.Floor(value);
-
-        /// <summary><c>Math.ceil</c> to an <see cref="int"/>.</summary>
-        private static int CeilingToInt(double value) => (int)Math.Ceiling(value);
 
         /// <summary>
         /// The cut of a region of the screen. A clip with nothing of the viewport inside it fails at once, since the viewport does not grow while

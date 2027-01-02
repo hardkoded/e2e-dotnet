@@ -162,7 +162,6 @@ public sealed class AScreenOfTheContextTests
             ProjectRoot = Path.GetTempPath(),
             TargetName = ScreenPinningSession.Target,
             PathTemplate = "{arg}",
-            Title = "popup",
             TitlePath = ["popup"],
             TitleShared = false,
             ResultsDirectory = Path.GetTempPath(),

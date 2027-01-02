@@ -20,6 +20,7 @@ internal static partial class Runner
     )
     {
         var units = new Dictionary<string, List<TestTargetPair>>(StringComparer.Ordinal);
+        var titleShared = InMemoryRegistration.SharedScreenshotTitles(options.Tests);
         for (var index = 0; index < registered.Count; index++)
         {
             var test = options.Tests.Tests[index];
@@ -69,7 +70,7 @@ internal static partial class Runner
                         Id = Ids.TestId(file, registered[index].TitlePath),
                         SerialId = serialId,
                         SerialRoot = root,
-                        ScreenshotTitleShared = false,
+                        ScreenshotTitleShared = titleShared[index],
                         Options = resolved,
                     },
                     Target = target,
@@ -198,6 +199,7 @@ internal static partial class Runner
             var test = options.Tests.Tests[pair.Test.DeclarationIndex];
             var fixture = new InMemoryFixture(config, options, pair.Test.File, prepared, reservations, test)
             {
+                TitleShared = pair.Test.ScreenshotTitleShared,
                 DeclarationIndex = pair.Test.DeclarationIndex,
                 SerialId = pair.Test.SerialId,
                 Repeat = pair.Repeat,

@@ -136,7 +136,6 @@ internal sealed class ScreenProject : IDisposable
                     {
                         ProjectRoot = Directory,
                         TargetName = "fake",
-                        Title = title,
                         TitlePath = [title],
                         TitleShared = false,
                         ResultsDirectory = ResultsOf(title),

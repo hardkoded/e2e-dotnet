@@ -34,6 +34,11 @@ internal sealed class ScreenEngine
                 EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, call.Signal).ConfigureAwait(false)),
             Locate = async (expression, call) =>
             {
+                if (LocateError is { } error)
+                {
+                    throw error();
+                }
+
                 var observation = await ObserveCoreAsync(null, call.Signal).ConfigureAwait(false);
                 var located = Unwrap(expression);
                 return E2E.LocatorResolver.Resolve(observation, located, located.IncludeHidden);
@@ -55,6 +60,9 @@ internal sealed class ScreenEngine
 
     /// <summary>The screen of the next capture.</summary>
     public Func<EngineScreenshot?> Current { get; set; } = () => Shot(White, Blue);
+
+    /// <summary>What every locate throws, when a test sets it (upstream's fake <c>locate</c>).</summary>
+    public Func<Exception>? LocateError { get; init; }
 
     /// <summary>Every look that asked for pixels, as it asked (upstream's <c>asked</c>).</summary>
     public List<ObserveOptions> Asked { get; } = [];

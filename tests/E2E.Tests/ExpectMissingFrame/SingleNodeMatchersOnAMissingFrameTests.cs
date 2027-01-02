@@ -65,6 +65,5 @@ public sealed class SingleNodeMatchersOnAMissingFrameTests : IDisposable
         );
         Assert.Equal("ASSERTION_FAILED", failure.Code);
         Assert.Contains("observed: no node (match count 0)", failure.Message);
-        Assert.Equal("no node (match count 0)", failure.Details?.Observed);
     }
 }

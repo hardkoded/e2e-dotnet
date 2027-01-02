@@ -308,7 +308,6 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
         {
             ProjectRoot = Path.GetTempPath(),
             TargetName = "fake",
-            Title = "ambiguous",
             TitlePath = ["ambiguous"],
             TitleShared = false,
             ResultsDirectory = Path.Combine(Path.GetTempPath(), "e2e-ambiguous-results"),

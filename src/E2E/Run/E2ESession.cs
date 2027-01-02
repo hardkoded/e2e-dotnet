@@ -1130,9 +1130,8 @@ public sealed class E2ESession : IAsyncDisposable
                     ? options.EnginePlatform
                     : options.TargetName,
                 PathTemplate = options.SnapshotPathTemplate,
-                Title = options.TestTitle,
-                TitlePath = [options.TestTitle],
-                TitleShared = false,
+                TitlePath = options.ScreenshotTitlePath ?? [options.TestTitle],
+                TitleShared = options.ScreenshotTitleShared,
                 Context = options.ContextOwner?.Key,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
@@ -3604,6 +3603,12 @@ internal sealed record E2ESessionOptions
 
     /// <summary>What owns the <see cref="Context"/> of this session: the contexts it makes beside it, and for a made context its end. Null where nothing does.</summary>
     internal ContextOwner? ContextOwner { get; init; }
+
+    /// <summary>The title path an unnamed screenshot is named by (upstream's <c>titlePath</c> of <c>ScreenshotContext</c>); null for <see cref="TestTitle"/> alone.</summary>
+    internal IReadOnlyList<string>? ScreenshotTitlePath { get; init; }
+
+    /// <summary>Whether the test shares its unnamed screenshot title with another test (upstream's <c>titleShared</c> of <c>ScreenshotContext</c>).</summary>
+    internal bool ScreenshotTitleShared { get; init; }
 
     /// <summary>The replay cache of the agent steps of a context a test made, which the test's attempt gives it (upstream's <c>environment.cache</c>). Null for any other session.</summary>
     internal AgentCacheContext? AgentCache { get; init; }

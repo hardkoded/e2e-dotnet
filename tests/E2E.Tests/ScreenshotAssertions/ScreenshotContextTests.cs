@@ -19,7 +19,6 @@ public sealed class ScreenshotContextTests
         {
             ProjectRoot = Root,
             TargetName = "web",
-            Title = "t",
             TitlePath = ["t"],
             TitleShared = false,
             ResultsDirectory = Path.Combine(Root, "results"),
@@ -59,7 +58,6 @@ public sealed class ScreenshotContextTests
         {
             ProjectRoot = Root,
             TargetName = "..",
-            Title = "t",
             TitlePath = ["t"],
             TitleShared = false,
             ResultsDirectory = Path.Combine(Root, "results"),
@@ -83,7 +81,6 @@ public sealed class ScreenshotContextTests
         {
             ProjectRoot = Root,
             TargetName = "..\\outside",
-            Title = "t",
             TitlePath = ["t"],
             TitleShared = false,
             ResultsDirectory = Path.Combine(Root, "results"),

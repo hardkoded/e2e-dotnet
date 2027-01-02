@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -1115,11 +1116,16 @@ public sealed class ToHaveScreenshotTests
     [Fact]
     public async Task Fails_a_locator_under_a_missing_frame_as_an_assertion_not_a_missing_locator()
     {
-        using var project = new ScreenProject(new ScreenEngine());
-        var error = await project.RunAsync("home", "home", async screen =>
+        var engine = new ScreenEngine
+        {
+            LocateError = () =>
+                new EngineException(EngineErrorCodes.FrameNotFound, "no frame matches \"#late\"", retryable: true),
+        };
+        using var project = new ScreenProject(engine);
+        var error = await project.RunAsync("framed", "framed", async screen =>
         {
             await Expect
-                .That(screen.GetByRole("button", "NoSuchName"))
+                .That(screen.GetByRole("button"))
                 .ToHaveScreenshotAsync("button", new ScreenshotOptions { Timeout = TimeSpan.FromMilliseconds(300) });
         });
         Assert.Equal("ASSERTION_FAILED", error?.Code);
@@ -1190,6 +1196,68 @@ public sealed class ToHaveScreenshotTests
         Assert.Equal("ASSERTION_FAILED", page?.Code);
         Assert.StartsWith("the page changed: expect", page!.Message, StringComparison.Ordinal);
         Assert.Contains("not.toHaveScreenshot failed\nno stored screenshot", page.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Partial: upstream also declares <c>mode A#</c> with <c>platforms: []</c>, and a test registered in memory has no platforms option.
+    /// </summary>
+    [Fact]
+    public async Task Partial_gives_tests_whose_titles_differ_only_in_symbols_unnamed_screenshots_of_their_own_and_keeps_the_names_that_did_not_collide()
+    {
+        var engine = new ScreenEngine();
+        using var project = new ScreenProject(engine);
+        static async Task Screenshot(E2ESession session)
+        {
+            await session.Screen.NavigateAsync("/");
+            await Expect
+                .That(session.Screen)
+                .ToHaveScreenshotAsync(new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) });
+        }
+
+        var checkout = string.Concat(Enumerable.Repeat("checkout ", 13));
+        await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = project.Directory,
+                RawConfig = """
+                {
+                  "cache": "off",
+                  "targets": [
+                    { "name": "fake", "app": { "url": "https://app.test" } },
+                    { "name": "other", "app": { "url": "https://app.test" } }
+                  ]
+                }
+                """,
+                NoCache = true,
+                Tests = new InMemoryTests(
+                    "tests/symbols.e2e.ts",
+                    [
+                        .. new[] { "theme C", "theme C++", "theme D", checkout + "C++", checkout + "C#" }.Select(
+                            title => new InMemoryTest(title, Screenshot)
+                        ),
+                        new InMemoryTest("C", Screenshot) { Scopes = [new InMemoryScope([], [], "theme")] },
+                        new InMemoryTest("mode A", Screenshot) { Targets = ["fake"] },
+                        new InMemoryTest("mode A+", Screenshot) { Targets = ["other"] },
+                    ]
+                ),
+                DeclaredEngines = new Dictionary<string, Engine<object>>
+                {
+                    ["fake"] = engine.Engine,
+                    ["other"] = engine.Engine,
+                },
+                Env = new Dictionary<string, string?> { ["CI"] = "" },
+            }
+        );
+
+        var files = Directory.GetFiles(project.Snapshots("symbols")).Select(file => Path.GetFileName(file)).ToList();
+        var cut = string.Concat(Enumerable.Repeat("checkout-", 11)) + "c";
+        var platform = ScreenshotContext.OperatingSystemName();
+        Assert.Equal(3, files.Count(file => Regex.IsMatch(file, $"^theme-c-[0-9a-f]{{8}}-1-fake-")));
+        Assert.Contains($"theme-d-1{Suffix}.png", files);
+        Assert.Contains($"{cut}-23f101c4-1{Suffix}.png", files);
+        Assert.Contains($"{cut}-c92879d6-1{Suffix}.png", files);
+        Assert.Contains($"mode-a-1{Suffix}.png", files);
+        Assert.Contains($"mode-a-1-other-{platform}.png", files);
     }
 
     [Fact]

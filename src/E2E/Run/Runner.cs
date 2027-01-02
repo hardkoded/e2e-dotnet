@@ -112,6 +112,40 @@ internal sealed record InMemoryScope(
 /// </summary>
 internal static class InMemoryRegistration
 {
+    /// <summary>
+    /// Whether each test, by position, shares its unnamed screenshot title with another test of its file that can run on a common target
+    /// (upstream's <c>sharedScreenshotTitles</c>, <c>collect/collect.ts</c>). A registered test declares no platforms, so only <c>targets</c> keeps two apart.
+    /// </summary>
+    public static IReadOnlyList<bool> SharedScreenshotTitles(InMemoryTests tests)
+    {
+        var entries = Build(tests.Tests)
+            .Tests.Select(
+                (registered, index) =>
+                    (
+                        File: tests.Tests[index].File ?? tests.File,
+                        Stem: ScreenshotContext.UnnamedScreenshotTitle(registered.TitlePath, shared: false),
+                        registered.TitlePath,
+                        Targets: TargetsOptionOf(tests.Tests[index])
+                    )
+            )
+            .ToList();
+        var groups = entries.ToLookup(entry => (entry.File, entry.Stem));
+        return
+        [
+            .. entries.Select(entry =>
+                groups[(entry.File, entry.Stem)]
+                    .Any(other =>
+                        !other.TitlePath.SequenceEqual(entry.TitlePath, StringComparer.Ordinal)
+                        && !DisjointLists(other.Targets, entry.Targets)
+                    )
+            ),
+        ];
+    }
+
+    // Upstream's `disjointLists`: an absent or empty list is disjoint with none.
+    private static bool DisjointLists(IReadOnlyList<string>? a, IReadOnlyList<string>? b) =>
+        a is { Count: > 0 } && b is { Count: > 0 } && !a.Intersect(b, StringComparer.Ordinal).Any();
+
     /// <summary>The <c>failOnAppError</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
     public static bool? FailOnAppErrorOptionOf(InMemoryTest test)
     {
@@ -604,6 +638,7 @@ internal static partial class Runner
         var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
         var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
+        var titleShared = InMemoryRegistration.SharedScreenshotTitles(options.Tests);
         void AddSkipped(ReportResult skipped)
         {
             // A test that did not run is still reported at the line that declares it (upstream's `serializeResult`).
@@ -1379,6 +1414,7 @@ internal static partial class Runner
                             {
                                 DeclarationIndex = index,
                                 Repeat = repeat,
+                                TitleShared = titleShared[index],
                             };
                             IReadOnlyList<Exception> cleanup;
                             // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
@@ -2400,6 +2436,22 @@ internal static partial class Runner
         /// <summary>Which run of the test this is under repeat-each, 0 for the first (upstream's <c>pair.repeat</c>).</summary>
         public int Repeat { get; init; }
 
+        /// <summary>Whether the test shares its unnamed screenshot title (upstream's <c>screenshotTitleShared</c> of the pair's test).</summary>
+        public bool TitleShared { get; init; }
+
+        internal override bool ScreenshotTitleShared => TitleShared;
+
+        internal override IReadOnlyList<string>? ScreenshotTitlePath => TitlePathOfRegistered();
+
+        // A registered test's file is the run's virtual one, not the C# file its body is written in.
+        internal override Func<string?, string?>? SnapshotTestFileOf => _ => file;
+
+        private string[] TitlePathOfRegistered() =>
+            [
+                .. registered.Scopes.Select(scope => scope.Title ?? "").Where(title => title.Length > 0),
+                registered.Title,
+            ];
+
         /// <summary>The member's serial group (upstream's <c>serialId</c>); null for a test outside one.</summary>
         public string? SerialId { get; init; }
 
@@ -2413,11 +2465,7 @@ internal static partial class Runner
         {
             get
             {
-                string[] titlePath =
-                [
-                    .. registered.Scopes.Select(scope => scope.Title ?? "").Where(title => title.Length > 0),
-                    registered.Title,
-                ];
+                var titlePath = TitlePathOfRegistered();
                 return new E2E.Reports.TestIdentity(titlePath, Ids.TestId(file, titlePath), file, DeclarationIndex);
             }
         }
