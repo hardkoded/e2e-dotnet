@@ -294,7 +294,7 @@ public static class MobileTools
         ];
     }
 
-    /// <summary>The session a tool call made in the current flow acts on: the only open surface, or the calling attempt's own surface when several are open.</summary>
+    /// <summary>The session a tool call made in the current flow acts on: the only open surface, or the calling attempt's own surface when several are open. A serial group member acts on its group's surface, since its attempt id is the group's id plus <c>:member:…</c>.</summary>
     private static MobileSurface RunningSession(MobileRuntime[] runtimes)
     {
         var running = runtimes.Distinct().SelectMany(runtime => runtime.ActiveSurfaces).ToList();
@@ -312,6 +312,14 @@ public static class MobileTools
 
                 if (own.Count == 0)
                 {
+                    // No surface of the calling attempt is open: a serial group member's
+                    // attempt id is its group's id plus ":member:…", so it acts on its group's surface.
+                    var grouped = running.Where(surface => IsMemberOf(attemptId, surface.AttemptId)).ToList();
+                    if (grouped.Count == 1)
+                    {
+                        return grouped[0];
+                    }
+
                     throw new EngineException(
                         EngineErrorCodes.InvalidState,
                         "no mobile device is open for the calling attempt; device tools act inside a test attempt only",
@@ -334,6 +342,14 @@ public static class MobileTools
                 "no mobile test is running; device tools act inside a test only",
                 retryable: false
             );
+    }
+
+    /// <summary>Whether the attempt id is a member of the attempt id of the surface's group: a serial group's member ids are the group's id plus <c>:member:…</c>.</summary>
+    private static bool IsMemberOf(string attemptId, string groupAttemptId)
+    {
+        return attemptId.Length > groupAttemptId.Length
+            && attemptId.StartsWith(groupAttemptId, StringComparison.Ordinal)
+            && attemptId[groupAttemptId.Length] == ':';
     }
 
     private static JsonObject Schema(JsonObject properties, params string[] required) =>
