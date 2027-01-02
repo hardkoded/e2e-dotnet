@@ -239,6 +239,8 @@ internal static partial class Runner
                 };
             }
 
+            // A member that skipped itself ended with its skip, which is no failure of it or of the run.
+            error = error is SkipException ? null : error;
             memberDone(document, resolved, error, cleanup);
             var attempt = document?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault();
             if (attempt is null)

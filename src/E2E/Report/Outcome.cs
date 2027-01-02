@@ -167,7 +167,10 @@ internal sealed record Outcome(
                     var hideGroupError =
                         member?.Status == AttemptStatus.Passed
                         || (member?.Status == AttemptStatus.Skipped && member.Skip?.Cause != SkipCause.HookFailed);
-                    var ran = member is not null && member.Ran;
+                    var ran =
+                        member is not null
+                        && member.Ran
+                        && (!attempt.CutRetry || attempt.Status == AttemptStatus.Interrupted);
                     return new AttemptView
                     {
                         Id = member?.Id,

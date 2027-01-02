@@ -127,6 +127,12 @@ internal sealed class RawObservedNode
     /// </summary>
     public RawAriaRead? AriaRead { get; set; }
 
+    /// <summary>
+    /// This iframe renders nothing (not displayed, or <c>visibility</c> hides it), so its whole document is out of the accessibility
+    /// tree; set only for iframes of an <c>all</c> read. Upstream's <c>frameHidden</c>.
+    /// </summary>
+    public bool FrameHidden { get; set; }
+
     /// <summary>Unique CSS selector of this iframe element; set only for iframes.</summary>
     public string? FrameSelector { get; set; }
 

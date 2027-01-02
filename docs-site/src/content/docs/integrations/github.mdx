@@ -19,6 +19,8 @@ List the reporter in the `reporters` of `e2e.config.json`. The run fixture calls
 { "reporters": ["E2E.GitHub.GitHubReporter, E2E.GitHub"] }
 ```
 
+When a test is flaky, the job summary ends with a line that links to [debugging flaky tests](/features/debugging/#flaky-tests). The pull request comment does not carry it, and an exploration run has none.
+
 Give the workflow `pull-requests: write`. Pass `GITHUB_TOKEN` to the test step:
 
 ```yaml

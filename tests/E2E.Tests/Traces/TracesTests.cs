@@ -5,6 +5,9 @@
 using System.Runtime.CompilerServices;
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Tests.Core;
+using E2E.Tests.RunEvents;
+using E2E.Tests.ScreenTree;
 
 namespace E2E.Tests.Traces;
 
@@ -12,6 +15,7 @@ namespace E2E.Tests.Traces;
 /// Upstream's <c>describe('traces')</c> (<c>tests/integration/traces.test.ts</c>), driven through a session over an engine that reports
 /// its screens. The port has no runner, so a test's attempts are sessions with the attempt number set.
 /// </summary>
+[Collection(nameof(ConsoleCollection))]
 public sealed class TracesTests : IDisposable
 {
     private readonly List<string> _dirs = [];
@@ -487,6 +491,136 @@ public sealed class TracesTests : IDisposable
         Assert.Equal(["fails", "passes"], await TracedAsync(RecordingMode.On, retries: 0));
         Assert.Equal(["fails"], await TracedAsync(RecordingMode.OnFirstRetry, retries: 1));
         Assert.Equal([], await TracedAsync(RecordingMode.OnFirstRetry, retries: 0));
+    }
+
+    [Fact]
+    public async Task Writes_each_tests_page_once_the_test_is_finished_a_serial_groups_with_its_last_member_where_a_later_test_of_the_same_run_reads_them_and_tells_the_same_again_when_the_run_ends()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var group = new InMemoryScope([], [], "group") { Serial = true };
+            async Task FailsAsync(E2ESession session)
+            {
+                await session.App.OpenAsync();
+                throw new InvalidOperationException("nope");
+            }
+
+            List<(string File, string Text)> during = [];
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineDefinition = new CoreFakeEngine().Engine,
+                    Tests =
+                    [
+                        new("fails first", FailsAsync),
+                        new("fails in a group", FailsAsync) { Scopes = [group] },
+                        new("is skipped after it", _ => Task.CompletedTask) { Scopes = [group] },
+                        new("reads the pages of the tests before it", _ =>
+                        {
+                            during.AddRange(
+                                Directory
+                                    .GetFiles(
+                                        Path.Combine(project.Dir, ".e2e", "results"),
+                                        "trace.md",
+                                        SearchOption.AllDirectories
+                                    )
+                                    .Select(file => (file, File.ReadAllText(file)))
+                            );
+                            return Task.CompletedTask;
+                        }),
+                    ],
+                }
+            );
+
+            Assert.Equal(
+                [
+                    E2E.Reports.ResultStatus.Failed,
+                    E2E.Reports.ResultStatus.Failed,
+                    E2E.Reports.ResultStatus.Skipped,
+                    E2E.Reports.ResultStatus.Passed,
+                ],
+                outcome.Report.Run.Results.Select(result => result.Status)
+            );
+            var told = during
+                .Select(page => (During: page.Text.Split('\n'), After: File.ReadAllText(page.File).Split('\n')))
+                .ToList();
+            Assert.Equal(
+                ["# ✗ fails first", "# ✗ group › fails in a group", "# ✗ group › is skipped after it"],
+                told.Select(page => page.After[0]).Order(StringComparer.Ordinal)
+            );
+            foreach (var page in told)
+            {
+                Assert.EndsWith(
+                    " · written while the run was still going; `report.json` has the whole run once it ends</sub>",
+                    page.During[^2],
+                    StringComparison.Ordinal
+                );
+                Assert.EndsWith(" · the whole run is in `report.json`</sub>", page.After[^2], StringComparison.Ordinal);
+                Assert.Equal(page.During[..^2], page.After[..^2]);
+            }
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Carries_on_when_a_page_cannot_be_written_while_the_run_is_going_one_notice_and_the_test_after_it_still_runs()
+    {
+        var project = RunProject.CreateProject();
+        var original = Console.Error;
+        await using var stderr = new StringWriter();
+        Console.SetError(stderr);
+        try
+        {
+            async Task FailsAsync(E2ESession session)
+            {
+                await session.App.OpenAsync();
+                // Upstream puts a directory where each result's page goes; here the session says where its own goes.
+                Directory.CreateDirectory(Path.Combine(session.TracePath, "in-the-way"));
+
+                throw new InvalidOperationException("nope");
+            }
+
+            using var capture = new NoticeCapture();
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineDefinition = new CoreFakeEngine().Engine,
+                    Tests =
+                    [
+                        new("fails with its page path taken", FailsAsync),
+                        new("fails the same way", FailsAsync),
+                        new("runs after them", session => session.App.OpenAsync()),
+                    ],
+                }
+            );
+
+            Assert.Equal(
+                [E2E.Reports.ResultStatus.Failed, E2E.Reports.ResultStatus.Failed, E2E.Reports.ResultStatus.Passed],
+                outcome.Report.Run.Results.Select(result => result.Status)
+            );
+            Assert.Equal(RunStatus.Failed, outcome.Status);
+            Assert.Equal(1, outcome.ExitCode);
+            Assert.Empty(outcome.Report.Run.Errors);
+            var notice = Assert.Single(capture.Notices);
+            Assert.StartsWith(
+                "a trace page could not be written while the run was going: ",
+                notice.Message,
+                StringComparison.Ordinal
+            );
+            var line = Assert.Single(stderr.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+            Assert.StartsWith("e2e: the trace pages could not be written: ", line, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetError(original);
+            project.Cleanup();
+        }
     }
 
     /// <summary>The titles of the tests a run of 'passes' and 'fails' with <paramref name="retries"/> kept a trace page for under <paramref name="mode"/>.</summary>

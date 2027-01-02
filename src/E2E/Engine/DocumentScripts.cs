@@ -260,7 +260,7 @@ internal static class DocumentScripts
         $$"""
             ((channel) => {
               const publish = (key, value) => Object.defineProperty(globalThis, Symbol.for(key), { value, enumerable: false, configurable: false, writable: false });
-              const on = (kind, receive) => performance.addEventListener(channel + kind, (event) => {
+              const on = (kind, receive) => visualViewport.addEventListener(channel + kind, (event) => {
                 event.preventDefault();
                 receive?.(event.relatedTarget);
               });
@@ -324,8 +324,8 @@ internal static class DocumentScripts
                 if (!(dialog instanceof HTMLDialogElement)) return;
                 number(dialog);
               });
-              const hasOnclick = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
-              const hasCustomFocus = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':custom-focus', { cancelable: true, relatedTarget: el }));
+              const hasOnclick = (el) => !visualViewport.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
+              const hasCustomFocus = (el) => !visualViewport.dispatchEvent(new FocusEvent(channel + ':custom-focus', { cancelable: true, relatedTarget: el }));
               on(':ready', () => {
                 if (!(closedKey in globalThis)) publish({{JsonSerializer.Serialize(ClosedShadowRootsKey)}}, roots);
                 publish({{JsonSerializer.Serialize(HasOnclickKey)}}, hasOnclick);
@@ -349,7 +349,7 @@ internal static class DocumentScripts
     private static string HookFor(string channel, string bridgeChannel) =>
         $$"""
             ((channel, bridgeChannel) => {
-              const { performance, FocusEvent, Element, ShadowRoot, HTMLElement, HTMLDialogElement, EventTarget, Event, Reflect, Object } = globalThis;
+              const { visualViewport, FocusEvent, Element, ShadowRoot, HTMLElement, HTMLDialogElement, EventTarget, Event, Reflect, Object } = globalThis;
               // Main-world marker (.NET-only): an engine Playwright also builds in the main world must not install a record there.
               const hookKey = Symbol.for('closed-root-hook');
               if (!(hookKey in globalThis)) {
@@ -364,7 +364,7 @@ internal static class DocumentScripts
               const htmlProto = HTMLElement.prototype;
               const onclickOf = getOwnPropertyDescriptor(htmlProto, 'onclick').get;
               const heard = (kind, relatedTarget) =>
-                !apply(dispatchEvent, performance, [new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget })]);
+                !apply(dispatchEvent, visualViewport, [new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget })]);
               if (heard(':hooked', null)) return;
               let first;
               let last;
@@ -397,7 +397,7 @@ internal static class DocumentScripts
                   apply(dispatchEvent, bridge, [new FocusEvent(bridgeChannel + ':closed-root', { __proto__: null, relatedTarget: root })]);
                 } catch {}
               };
-              apply(addEventListener, performance, [channel + ':hooked', (event) => {
+              apply(addEventListener, visualViewport, [channel + ':hooked', (event) => {
                 apply(preventDefault, event, []);
                 const wasDelivered = delivered;
                 drain();
@@ -428,13 +428,13 @@ internal static class DocumentScripts
                   i += 1;
                 }
               }]);
-              apply(addEventListener, performance, [channel + ':onclick', (event) => {
+              apply(addEventListener, visualViewport, [channel + ':onclick', (event) => {
                 const target = apply(relatedTargetOf, event, []);
                 try {
                   if (apply(onclickOf, target, []) !== null) apply(preventDefault, event, []);
                 } catch {}
               }]);
-              apply(addEventListener, performance, [channel + ':custom-focus', (event) => {
+              apply(addEventListener, visualViewport, [channel + ':custom-focus', (event) => {
                 const target = apply(relatedTargetOf, event, []);
                 if (target === null) return;
                 try {
@@ -534,7 +534,7 @@ internal static class DocumentScripts
     public static readonly string IsolatedReaderReplay = IsolatedReaderForChannel(IsolatedReaderChannel).Replay;
 
     private static string ReplayFor(string channel) =>
-        "performance.dispatchEvent(new Event("
+        "visualViewport.dispatchEvent(new Event("
         + JsonSerializer.Serialize(channel + ":hooked")
         + ", { cancelable: true }));";
 

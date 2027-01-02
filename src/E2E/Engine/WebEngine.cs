@@ -1282,7 +1282,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         return Uri.TryCreate(url, UriKind.Absolute, out var target)
             && target.Scheme != Uri.UriSchemeFile
             && target.Scheme != "data"
-            && Urls.SiteOf(target.Host) == site;
+            && Urls.SameSite(url, site);
     }
 
     /// <summary>
@@ -3282,6 +3282,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var matching = readApart ? ReadSelector.WithoutLastCapture(expression) : expression;
                 var projection = new ProjectionOptions(_testIdAttribute, frame.Hidden, expression.IncludeHidden)
                 {
+                    FrameUnrendered = frame.Unrendered,
                     OffPage = offPage,
                 };
                 var projected = WebLocators.ProjectExpression(Page, matching, projection);
@@ -3679,19 +3680,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     async (target, frames) =>
                     {
                         var hidden = false;
+                        var unrendered = false;
                         foreach (var frame in frames)
                         {
-                            hidden |=
-                                await budget
-                                    .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
-                                    .ConfigureAwait(false)
-                                    is null;
+                            var shown = await budget
+                                .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
+                                .ConfigureAwait(false);
+                            hidden |= shown is null;
+                            if (shown is null && !unrendered)
+                            {
+                                unrendered = await budget
+                                    .WithinAsync(
+                                        PageWorld.ElementEvaluateAsync<bool>(frame, PageScript.IsUnrenderedFrame)
+                                    )
+                                    .ConfigureAwait(false);
+                            }
                         }
 
-                        var scope = new ObservedScope(
-                            target,
-                            await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false)
-                        );
+                        var geometry = await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false);
+                        var scope = new ObservedScope(target, geometry with { Unrendered = unrendered });
                         var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
                             .ConfigureAwait(false);
                         return [.. found.Select(node => node with { FramePath = probe.Path })];
@@ -3745,6 +3752,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             ILocator? element = null;
             IFrameLocator? scope = null;
             var hidden = false;
+            var unrendered = false;
             var frameElements = new List<ILocator>();
             var parentFrame = Page.MainFrame;
             foreach (var selector in frames)
@@ -3791,6 +3799,23 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         parentFrame = await budget.WithinAsync(owners[0].ContentFrameAsync()).ConfigureAwait(false)
                             ?? parentFrame;
+                        if (!hidden)
+                        {
+                            hidden =
+                                await budget
+                                    .WithinAsync(element.Locator(ShownSelector.Selector).CountAsync())
+                                    .ConfigureAwait(false) == 0;
+                        }
+
+                        // A frame that is not shown may still render, as one with no size does: a role query reads into it.
+                        if (hidden && !unrendered)
+                        {
+                            unrendered = await budget
+                                .WithinAsync(
+                                    PageWorld.ElementEvaluateAsync<bool>(owners[0], PageScript.IsUnrenderedFrame)
+                                )
+                                .ConfigureAwait(false);
+                        }
                     }
                 }
                 finally
@@ -3807,14 +3832,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         "INVALID_LOCATOR",
                         $"the frame selector {selector} matches an element that is not an <iframe>"
                     );
-                }
-
-                if (!hidden)
-                {
-                    hidden =
-                        await budget
-                            .WithinAsync(element.Locator(ShownSelector.Selector).CountAsync())
-                            .ConfigureAwait(false) == 0;
                 }
 
                 frameElements.Add(element);
@@ -3849,7 +3866,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             WebSupport.DisposeQuietly(extra);
                         }
 
-                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
+                        {
+                            Unrendered = unrendered,
+                        };
                     }
 
                     handles.Add(elementHandles[0]);
@@ -3857,7 +3877,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         ?? currentFrame;
                 }
 
-                return await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
+                var geometry = await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
+                return geometry with { Unrendered = unrendered };
             }
             finally
             {
@@ -3973,7 +3994,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             WebRect? Bounds,
             FrameScale? Scale = null,
             IFrame? Frame = null
-        );
+        )
+        {
+            /// <summary>A frame on the way renders nothing (upstream's <c>frameHidden</c>), so a role query matches nothing in it.</summary>
+            public bool Unrendered { get; init; }
+        }
 
         /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
         private static WebRect? IntersectRect(WebRect a, WebRect b)

@@ -884,6 +884,9 @@ internal static partial class Runner
             .ToDictionary(entry => entry.DeclarationIndex, entry => entry.Key);
         var ranUnits = new HashSet<(string SerialId, int Repeat)>();
         var serialGroups = new List<ReportSerialGroup>();
+        var earlyTraces = new EarlyTraces(message =>
+            HostRun.Notice(config.AllSecrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message))
+        );
         try
         {
             // Eager `checkAgentTools` (upstream `runner.ts`): the config's agents with this run's in-memory agents merged over
@@ -1251,6 +1254,19 @@ internal static partial class Runner
                             unitErrors.Clear();
                         }
 
+                        // The group's pages come with its last member: every one of them has its result now.
+                        await WriteEarlyTraceAsync(
+                                group,
+                                results,
+                                first,
+                                config,
+                                resolvedConfig,
+                                plannedAt ?? startedAt,
+                                resultsRoot,
+                                earlyTraces
+                            )
+                            .ConfigureAwait(false);
+
                         errors.AddRange(unitErrors);
                         exitCodes.AddRange(
                             unitErrors.Select(failure =>
@@ -1379,6 +1395,7 @@ internal static partial class Runner
                             {
                                 DeclarationIndex = index,
                                 Repeat = repeat,
+                                Traces = earlyTraces,
                             };
                             IReadOnlyList<Exception> cleanup;
                             // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
@@ -1637,6 +1654,8 @@ internal static partial class Runner
             // No test is left to lose: an exit from here on fails nothing on this target.
             Volatile.Write(ref testsDone, true);
 
+            // The pages written while the run was going say so: written again however the run ended.
+            await EndEarlyTracesAsync(earlyTraces, config).ConfigureAwait(false);
             // A scope still entered ends with the run, before the worker's fixtures its hooks may name.
             exitCodes.AddRange(FailureCodes(await realms.LeaveAsync(realm).ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
@@ -1777,7 +1796,7 @@ internal static partial class Runner
                     .ConfigureAwait(false),
             }
         );
-        await WriteSerialTracePagesAsync(runReport, serialGroups, config, resultsRoot).ConfigureAwait(false);
+        await WriteTracesAsync(runReport, serialGroups, config, resultsRoot).ConfigureAwait(false);
         var wire = ReportWire.Document(
             runReport,
             nodes,
@@ -1827,68 +1846,125 @@ internal static partial class Runner
         );
     }
 
+    // Upstream's `writeTraces` for the pages written while the run was going; a serial member's are written again from the run's report.
+    private static async Task EndEarlyTracesAsync(EarlyTraces earlyTraces, E2EConfig config)
+    {
+        try
+        {
+            await earlyTraces.RewriteAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TracesNotWritten(ex, config);
+        }
+    }
+
     /// <summary>
-    /// Writes the trace page of each member of a serial group whose attempt kept its trace, from the run's report, as upstream's <c>writeTraces</c> does with
-    /// <c>tracedResultIds</c> (a serial member's attempts are its group's). Like the other pages it adds nothing the report lacks, so a page that cannot be written is a line on stderr.
+    /// Writes the trace page of each member of a serial group whose attempt kept its trace, from the run's report, as upstream's
+    /// <c>writeTraces</c> does. Like the other pages it adds nothing the report lacks, so a page that cannot be written is a line on stderr.
     /// </summary>
-    private static async Task WriteSerialTracePagesAsync(
+    private static async Task WriteTracesAsync(
         Report1Document report,
         IReadOnlyList<ReportSerialGroup> serialGroups,
         E2EConfig config,
         string resultsRoot
     )
     {
-        var groups = serialGroups.ToDictionary(group => group.Id, StringComparer.Ordinal);
-        HashSet<string> traced = new(StringComparer.Ordinal);
-        foreach (var result in report.Run.Results)
+        try
         {
-            if (
-                result.SerialGroupId is { } groupId
-                && groups.TryGetValue(groupId, out var group)
-                && group.Attempts.Any(attempt =>
-                    attempt.Trace is { } keep && RecordingModes.Keeps(keep, attempt.Status)
-                )
-            )
-            {
-                _ = traced.Add(result.Id);
-            }
+            await WriteSerialTracePagesAsync(report, serialGroups, config, resultsRoot, running: false)
+                .ConfigureAwait(false);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TracesNotWritten(ex, config);
+        }
+    }
 
+    private static void TracesNotWritten(Exception ex, E2EConfig config) =>
+        E2E.OutputCapture.Error.WriteLine(
+            "e2e: the trace pages could not be written: " + Redactor.For(config.AllSecrets).Redact(ex.Message)
+        );
+
+    // The pages of a serial group that has just finished, so a failure is readable before the run ends (upstream's `writeEarlyTrace`).
+    // A test outside a group has its page from its own session.
+    private static async Task WriteEarlyTraceAsync(
+        ReportSerialGroup group,
+        IReadOnlyList<ReportResult> results,
+        Report1Document? first,
+        E2EConfig config,
+        ResolvedConfig? resolved,
+        DateTimeOffset startedAt,
+        string resultsRoot,
+        EarlyTraces earlyTraces
+    )
+    {
+        try
+        {
+            var report = BuildReport.Build(
+                new BuildReportOptions
+                {
+                    RunId = first?.Run.Id ?? AttemptReport.RunId,
+                    ProjectRoot = config.ProjectRoot,
+                    StartedAt = startedAt,
+                    Config = resolved,
+                    Status = E2E.ReportRunStatus.Passed,
+                    ExitCode = 0,
+                    Results = [.. results.Where(result => result.SerialGroupId == group.Id)],
+                    SerialGroups = [group],
+                    ReportTargets = first?.Run.Targets ?? [],
+                    Redact = Redactor.For(config.AllSecrets).Redact,
+                }
+            );
+            // Kept for a run that ends before its report is built (a caller's cancel); one that builds it writes these pages again from it.
+            await WriteSerialTracePagesAsync(report, [group], config, resultsRoot, running: true, earlyTraces)
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The pages are written again when the run ends, which says what stops them then.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            earlyTraces.Failed(Redactor.For(config.AllSecrets).Redact(ex.Message));
+        }
+    }
+
+    // Writes the page of each member of a serial group whose attempt kept its trace, from the run's report.
+    private static async Task WriteSerialTracePagesAsync(
+        Report1Document report,
+        IReadOnlyList<ReportSerialGroup> serialGroups,
+        E2EConfig config,
+        string resultsRoot,
+        bool running,
+        EarlyTraces? early = null
+    )
+    {
+        var traced = Records.TracedResultIds(report.Run.Results, serialGroups);
         if (traced.Count == 0)
         {
             return;
         }
 
-        var redactor = Redactor.For(config.AllSecrets);
-        try
+        var pages = await TracePages
+            .WriteTracePagesAsync(
+                report,
+                traced,
+                new WriteTracePagesOptions(config.ProjectRoot, resultsRoot, Running: running),
+                Redactor.For(config.AllSecrets).Redact,
+                onPage: early is null ? null : (file, page) => early.Add(file, page)
+            )
+            .ConfigureAwait(false);
+        // Each member's result tells where its page is, as a session's own does.
+        // The sessions' report.json names a member's result by `AttemptReport.ResultId`, so the page is told under that id (the coordinator's own ids differ).
+        foreach (var result in report.Run.Results)
         {
-            var pages = await TracePages
-                .WriteTracePagesAsync(
-                    report,
-                    traced,
-                    new WriteTracePagesOptions(config.ProjectRoot, resultsRoot),
-                    redactor.Redact
-                )
-                .ConfigureAwait(false);
-            // Each member's result tells where its page is, as a session's own does.
-            // The sessions' report.json names a member's result by `AttemptReport.ResultId`, so the page is told under that id (the coordinator's own ids differ).
-            foreach (var result in report.Run.Results)
+            if (pages.TryGetValue(result.Id, out var page))
             {
-                if (pages.TryGetValue(result.Id, out var page))
-                {
-                    ReportFile.SetTrace(
-                        resultsRoot,
-                        AttemptReport.ResultId(result.File, result.TitlePath[^1], result.TargetId, result.Repeat),
-                        page
-                    );
-                }
+                ReportFile.SetTrace(
+                    resultsRoot,
+                    AttemptReport.ResultId(result.File, result.TitlePath[^1], result.TargetId, result.Repeat),
+                    page
+                );
             }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            E2E.OutputCapture.Error.WriteLine(
-                "e2e: the trace pages could not be written: " + redactor.Redact(ex.Message)
-            );
         }
     }
 
@@ -2399,6 +2475,11 @@ internal static partial class Runner
 
         /// <summary>Which run of the test this is under repeat-each, 0 for the first (upstream's <c>pair.repeat</c>).</summary>
         public int Repeat { get; init; }
+
+        /// <summary>The run's trace pages, for a test's own attempts.</summary>
+        public EarlyTraces? Traces { get; init; }
+
+        internal override EarlyTraces? EarlyTraces => Traces;
 
         /// <summary>The member's serial group (upstream's <c>serialId</c>); null for a test outside one.</summary>
         public string? SerialId { get; init; }

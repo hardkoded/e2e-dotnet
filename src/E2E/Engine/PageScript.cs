@@ -47,7 +47,6 @@ internal static class PageScript
         {{ReadSemantics.EscapedAttributeKey}}
         {{ReadSemantics.Prelude}}
         {{ReadSemantics.NodeMode}}
-        {{ReadSemantics.HiddenMode}}
           const refKey = Symbol.for("e2e.observation.ref");
           const elements = new Map();
           let next = seed;
@@ -117,6 +116,7 @@ internal static class PageScript
             if (tagOf(el) === "A" || hasAttribute.call(el, "onclick")) return true;
             return isA(el, HTMLElement) && (el.onclick !== null || hasMainOnclick?.(el) === true);
           });
+          const isFormula = (el) => tagOf(el).toLowerCase() === "math";
           // True when an element reads its own line: it has text of its own,
           // or it offers an action inside an ancestor's line, where its words
           // are what a person aims at.
@@ -126,7 +126,7 @@ internal static class PageScript
           // sentence stays a node of its own while the sentence reads whole.
           // Block-level descendants are nodes of their own and only separate
           // words. An element with no text of its own owns none.
-          const lineTextOf = memoized((el) => ownsLine(el) ? lineRunOf(el).replace(/\s+/g, " ").trim() : "");
+          const lineTextOf = memoized((el) => isFormula(el) ? formulaTextOf(el) : ownsLine(el) ? lineRunOf(el).replace(/\s+/g, " ").trim() : "");
           // True when an element's text is already read in an ancestor's line,
           // so the element has nothing to add on text alone. A line longer
           // than the text bound is cut, so its inline descendants stay listed
@@ -141,7 +141,7 @@ internal static class PageScript
           // or text of its own, so text inside a bare span, a strong or a label is a
           // node a text query can answer with. An SVG element has no innerText to
           // read, so it is not listed by text.
-          const ownsText = (el) => isA(el, HTMLElement) &&
+          const ownsText = (el) => isFormula(el) ? formulaTextOf(el) !== "" : isA(el, HTMLElement) &&
             (isReadInLine(el) && offersAction(el) ? lineTextOf(el) !== "" : directTextOf(el) !== "" && !isReadInLine(el));
           const hasRole = (role) => !!role && role !== "presentation" && role !== "none";
           // Upstream drops a checkbox or radio with no box from the tree unless a label of its own draws it (isDrawnByLabel); the port
@@ -198,12 +198,6 @@ internal static class PageScript
             }
             return found;
           };
-          const isInFlatTree = (el, container) => {
-            for (let current = el; current !== null; current = flatParentOf(current)) {
-              if (current === container) return true;
-            }
-            return false;
-          };
           // Upstream's topModalOf: the innermost modal dialog holding focus, else the one shown last; none when the record never saw one.
           const topModalOf = (dialogs) => {
             if (dialogs.length <= 1) return dialogs[0];
@@ -244,15 +238,6 @@ internal static class PageScript
           // Upstream's walked and emittedOptions: what aria-owns lists under its owner is not listed again where it sits.
           const walked = new Set();
           const emittedOptions = new Set();
-          // Upstream's ownedTargetsOf.
-          const ownedTargetsOf = (owner) => {
-            const owned = [];
-            for (const id of (getAttr(owner, "aria-owns") ?? "").trim().split(/\s+/)) {
-              const target = id === "" ? null : referencedElementOf(owner, id);
-              if (target !== null && owned.indexOf(target) === -1 && !isInFlatTree(document.documentElement, target)) owned.push(target);
-            }
-            return owned;
-          };
           // Upstream's isDroppedAbove: an element under one the tree drops stays where it is. aria-hidden drops it here too.
           const isDroppedAbove = (target) => {
             for (let at = flatParentOf(target); at !== null && at !== document.documentElement; at = flatParentOf(at)) {
@@ -3042,6 +3027,12 @@ internal static class PageScript
     // Whether an element is a frame, the only element a frame locator can enter.
     public const string IsFrameElement = """
         (el) => el.tagName.toUpperCase() === "IFRAME" || el.tagName.toUpperCase() === "FRAME"
+        """;
+
+    // Whether an iframe element renders nothing: not displayed, or visibility hides it (upstream's frameHidden in markFrame). A frame
+    // with no size renders.
+    public const string IsUnrenderedFrame = """
+        (el) => getComputedStyle(el).visibility !== "visible" || (typeof el.checkVisibility === "function" && !el.checkVisibility())
         """;
 
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something

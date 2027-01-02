@@ -278,6 +278,19 @@ public sealed class LineTextTests
         );
     }
 
+    [Fact]
+    public async Task Lists_each_MathML_formula_as_one_node_with_its_text_including_the_clipped_copy_a_KaTeX_formula_reads()
+    {
+        const string clipped = "position:absolute;clip:rect(1px,1px,1px,1px);width:1px;height:1px;overflow:hidden";
+        var nodes = await ObserveAsync(
+            $"""
+            <p>Total due: <math><mi>x</mi><mo>=</mo><mn>42</mn></math></p>
+            <p>Rate: <span><span style="{clipped}"><math><mn>77</mn></math></span><span aria-hidden="true">77</span></span></p>
+            """
+        );
+        Assert.Equal(["paragraph Total due:", "x = 42", "paragraph Rate:", "77"], Lines(nodes));
+    }
+
     /// <summary>
     /// Every node of one observation of <paramref name="body"/> that paints, in document order. The port also lists
     /// hidden and zero-size nodes, flagged as such; upstream's tree leaves them out.

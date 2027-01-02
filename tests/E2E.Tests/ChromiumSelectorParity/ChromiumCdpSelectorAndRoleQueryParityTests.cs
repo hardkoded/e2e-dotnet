@@ -72,6 +72,25 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     private Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression) =>
         _engine.LocateAsync(expression, Timeout, CancellationToken.None);
 
+    [Fact]
+    public async Task Names_an_element_by_its_aria_label_or_content_when_its_aria_labelledby_targets_hold_only_whitespace()
+    {
+        await SetContentAsync(
+            """
+            <span id="blank"> </span><span id="empty"></span>
+            <button aria-labelledby="blank" aria-label="Close" data-testid="close">x</button>
+            <button aria-labelledby="empty blank" data-testid="save">Save</button>
+            """
+        );
+        Assert.Equal(
+            [("close", "Close"), ("save", "Save")],
+            (await LocateNodesAsync(ByRole("button"))).Select(node => (node.TestId!, node.Name!))
+        );
+        // Playwright for .NET's role engine still names this button with the blank text, so only the port's answer is checked.
+        Assert.Equal(["close"], await RawIdsAsync("role=button[name=\"Close\"s]"));
+        Assert.Equal(["close"], await LocatedIdsAsync(ByRole("button", "Close")));
+    }
+
     private async Task<string> PlaywrightTestIdAsync(ILocator locator) =>
         (await locator.GetAttributeAsync("data-testid"))!;
 

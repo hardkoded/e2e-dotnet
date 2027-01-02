@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.Visibility;
 
 namespace E2E.Tests.ReadNodeRoles;
 
@@ -499,6 +500,41 @@ public sealed class RoleMappingTests
         Assert.Equal(("Compact", false), (nodes["radio"].Name, nodes["radio"].States!.Checked));
         Assert.Equal(("src", false), (nodes["treeitem"].Name, nodes["treeitem"].States!.Expanded));
         Assert.Equal("Saves the draft", nodes["tooltip"].Name);
+    }
+
+    [Fact]
+    public async Task Lists_a_glyph_from_before_or_after_as_a_box_but_not_an_empty_overlay_a_transparent_glyph_or_a_glyph_inside_a_listed_link()
+    {
+        var nodes = await VisibilitySupport.ObserveTreeAsync(
+            """
+            <style>
+              span, i { display: inline-block; position: relative; width: 32px; height: 32px }
+              .close::before { content: "\00d7" }
+              .glyph::after { content: "\e001" }
+              .ripple::before { content: ""; position: absolute; inset: 0; background: black; opacity: 0 }
+              .faded::before { content: "\00d7"; opacity: 0 }
+              .card { position: relative; width: 200px; height: 100px }
+              .card i { position: absolute; top: 0; right: 0 }
+            </style>
+            <span class="close"></span>
+            <span class="glyph"></span>
+            <span class="ripple"></span>
+            <span class="faded"></span>
+            <a href="/leave" title="Sign out"><i class="glyph"></i></a>
+            <div class="card"><a href="/dismiss" aria-label="Dismiss"><i class="close"></i></a></div>
+            <div class="card"><a href="/close" aria-label="Close" aria-owns="owned"><i class="close" id="owned"></i></a></div>
+            """
+        );
+        Assert.Equal(["box", "box", "link", "box", "link"], nodes.SelectMany(Shapes));
+
+        // The port also lists a node with no box, flagged as such, where upstream's tree leaves it out and lists what it holds.
+        static IEnumerable<string> Shapes(SemanticNode node)
+        {
+            var children = (node.Children ?? []).SelectMany(Shapes).ToList();
+            return node.Rect is { Width: > 0, Height: > 0 } || children.Count == 0
+                ? [string.Join(' ', children.Prepend(node.Role ?? ""))]
+                : children;
+        }
     }
 
     [Fact]
