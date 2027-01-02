@@ -295,7 +295,7 @@ internal static class Actionability
         }
         catch (Exception cause)
         {
-            if (ElectronErrors.Gone().IsMatch(cause.Message))
+            if (ElectronErrors.NodeGone(cause))
             {
                 throw;
             }

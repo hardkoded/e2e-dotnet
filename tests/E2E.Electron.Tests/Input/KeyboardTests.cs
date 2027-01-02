@@ -68,10 +68,10 @@ public sealed class KeyboardTests
     public async Task Refuses_a_key_the_layout_does_not_have()
     {
         var target = new InputRecorder();
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<TestException>(() =>
             new E2E.Engine.Cdp.Keyboard(target, new HeldInput()).PressAsync("é")
         );
-        Assert.Contains("no key \"é\"", error.Message);
+        Assert.Equal("INVALID_ARGUMENT", error.Code);
         Assert.Empty(target.Events);
     }
 

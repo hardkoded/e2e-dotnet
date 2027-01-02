@@ -4,22 +4,6 @@
 
 namespace E2E.Engine.Cdp;
 
-/// <summary>One of the modifier keys. Upstream's <c>Modifier</c>.</summary>
-public enum Modifier
-{
-    /// <summary>Alt.</summary>
-    Alt,
-
-    /// <summary>Control.</summary>
-    Control,
-
-    /// <summary>Meta.</summary>
-    Meta,
-
-    /// <summary>Shift.</summary>
-    Shift,
-}
-
 /// <summary>A mouse button. Upstream's <c>MouseButton</c>; the wire names are <c>left</c>, <c>right</c> and <c>middle</c>.</summary>
 public enum MouseButton
 {
@@ -47,41 +31,8 @@ public interface IInputTarget
 /// </summary>
 public static class Input
 {
-    internal const int KeypadLocation = 3;
-
     /// <summary>Whether the keyboard has a key by this name: a key code (<c>Enter</c>, <c>Space</c>) or a character of the US layout. Upstream's <c>hasKey</c>.</summary>
-    public static bool HasKey(string key) => Keys.KeyLayout.ContainsKey(PlatformKey(key));
-
-    internal static bool IsModifier(string key) => TryModifier(key, out _);
-
-    internal static bool TryModifier(string key, out Modifier modifier)
-    {
-        switch (key)
-        {
-            case "Alt":
-                modifier = Modifier.Alt;
-                return true;
-            case "Control":
-                modifier = Modifier.Control;
-                return true;
-            case "Meta":
-                modifier = Modifier.Meta;
-                return true;
-            case "Shift":
-                modifier = Modifier.Shift;
-                return true;
-            default:
-                modifier = default;
-                return false;
-        }
-    }
-
-    /// <summary>The <c>Input.*</c> modifiers bit mask.</summary>
-    internal static int ModifiersMask(IReadOnlySet<Modifier> modifiers) =>
-        (modifiers.Contains(Modifier.Alt) ? 1 : 0)
-        | (modifiers.Contains(Modifier.Control) ? 2 : 0)
-        | (modifiers.Contains(Modifier.Meta) ? 4 : 0)
-        | (modifiers.Contains(Modifier.Shift) ? 8 : 0);
+    public static bool HasKey(string key) => Keys.KeyLayout.ContainsKey(Keys.PlatformKey(key));
 
     /// <summary>The <c>Input.dispatchMouseEvent</c> buttons bit mask.</summary>
     internal static int ButtonsMask(IReadOnlySet<MouseButton> buttons) =>
@@ -97,10 +48,6 @@ public static class Input
             MouseButton.Middle => "middle",
             _ => "none",
         };
-
-    /// <summary><c>ControlOrMeta</c> is Meta on macOS and Control elsewhere.</summary>
-    internal static string PlatformKey(string key) =>
-        key == "ControlOrMeta" ? (OperatingSystem.IsMacOS() ? "Meta" : "Control") : key;
 
     /// <summary>Records <paramref name="target"/> as an owner of <paramref name="key"/>.</summary>
     internal static void AddOwner<TKey>(Dictionary<TKey, HashSet<IInputTarget>> map, TKey key, IInputTarget target)
@@ -134,7 +81,7 @@ public static class Input
 
     /// <summary>The modifier a key code is (<c>ShiftRight</c> is <c>Shift</c>), if it is one.</summary>
     internal static Modifier? ModifierOf(string code) =>
-        Keys.KeyLayout.TryGetValue(code, out var description) && TryModifier(description.Key, out var modifier)
+        Keys.KeyLayout.TryGetValue(code, out var description) && Keys.TryModifier(description.Key, out var modifier)
             ? modifier
             : null;
 }
@@ -181,12 +128,12 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
 
     /// <summary>Whether a modifier is held now, by any name it is pressed by (<c>ControlOrMeta</c> too).</summary>
     public bool Holds(string modifier) =>
-        Input.TryModifier(Input.PlatformKey(modifier), out var key) && Modifiers().Contains(key);
+        Keys.TryModifier(Keys.PlatformKey(modifier), out var key) && Modifiers().Contains(key);
 
     /// <summary>Keeps an already-held modifier active on this page for the duration of a chord, even if another window closes.</summary>
     public void PinModifier(string modifier)
     {
-        if (Input.TryModifier(Input.PlatformKey(modifier), out var key))
+        if (Keys.TryModifier(Keys.PlatformKey(modifier), out var key))
         {
             _pinnedModifiers.Add(key);
         }
@@ -195,7 +142,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
     /// <summary>Releases the chord pin placed by <see cref="PinModifier"/>.</summary>
     public void UnpinModifier(string modifier)
     {
-        if (Input.TryModifier(Input.PlatformKey(modifier), out var key))
+        if (Keys.TryModifier(Keys.PlatformKey(modifier), out var key))
         {
             _pinnedModifiers.Remove(key);
         }
@@ -222,7 +169,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
     public async Task DownAsync(string key, bool local = false)
     {
         var description = Describe(key);
-        Modifier? modifier = Input.TryModifier(description.Key, out var parsed) ? parsed : null;
+        Modifier? modifier = Keys.TryModifier(description.Key, out var parsed) ? parsed : null;
         var autoRepeat = shared.Keys.ContainsKey(description.Code) || _localKeys.Contains(description.Code);
         var hadLocalKey = _localKeys.Contains(description.Code);
         var hadLocalMod = modifier is { } m1 && _localModifiers.Contains(m1);
@@ -250,23 +197,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
         try
         {
             await target
-                .Session.SendAsync(
-                    "Input.dispatchKeyEvent",
-                    new
-                    {
-                        type = description.Text.Length == 0 ? "rawKeyDown" : "keyDown",
-                        modifiers = Input.ModifiersMask(modifiers),
-                        windowsVirtualKeyCode = description.KeyCodeWithoutLocation,
-                        code = description.Code,
-                        commands = EditingCommands(description.Code, modifiers),
-                        key = description.Key,
-                        text = description.Text,
-                        unmodifiedText = description.Text,
-                        autoRepeat,
-                        location = description.Location,
-                        isKeypad = description.Location == Input.KeypadLocation,
-                    }
-                )
+                .Session.SendAsync("Input.dispatchKeyEvent", Keys.KeyDownParams(description, modifiers, autoRepeat))
                 .ConfigureAwait(false);
         }
         catch
@@ -307,7 +238,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
     public async Task UpAsync(string key, bool local = false)
     {
         var description = Describe(key);
-        Modifier? modifier = Input.TryModifier(description.Key, out var parsed) ? parsed : null;
+        Modifier? modifier = Keys.TryModifier(description.Key, out var parsed) ? parsed : null;
         if (local)
         {
             _localKeys.Remove(description.Code);
@@ -318,23 +249,11 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
         }
         else
         {
-            Release(description.Code, modifier is { } named && Input.PlatformKey(key) == named.ToString());
+            Release(description.Code, modifier is { } named && Keys.PlatformKey(key) == named.ToString());
         }
 
         await target
-            .Session.SendAsync(
-                "Input.dispatchKeyEvent",
-                new
-                {
-                    type = "keyUp",
-                    modifiers = Input.ModifiersMask(Modifiers()),
-                    key = description.Key,
-                    windowsVirtualKeyCode = description.KeyCodeWithoutLocation,
-                    code = description.Code,
-                    location = description.Location,
-                    isKeypad = description.Location == Input.KeypadLocation,
-                }
-            )
+            .Session.SendAsync("Input.dispatchKeyEvent", Keys.KeyUpParams(description, Modifiers()))
             .ConfigureAwait(false);
     }
 
@@ -344,7 +263,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
     /// </summary>
     public void Forget(string key)
     {
-        if (Keys.KeyLayout.TryGetValue(Input.PlatformKey(key), out var description))
+        if (Keys.KeyLayout.TryGetValue(Keys.PlatformKey(key), out var description))
         {
             Release(description.Code, false);
         }
@@ -356,7 +275,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
         await DownAsync(key, local: true).ConfigureAwait(false);
         var description = Describe(key);
         _localKeys.Remove(description.Code);
-        if (Input.TryModifier(description.Key, out var modifier))
+        if (Keys.TryModifier(description.Key, out var modifier))
         {
             _localModifiers.Remove(modifier);
         }
@@ -420,44 +339,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
         }
     }
 
-    private KeyDescription Describe(string name)
-    {
-        var key = Input.PlatformKey(name);
-        if (!Keys.KeyLayout.TryGetValue(key, out var description))
-        {
-            throw new InvalidOperationException($"the keyboard has no key \"{key}\"");
-        }
-
-        var modifiers = Modifiers();
-        if (modifiers.Contains(Modifier.Shift) && description.Shifted is not null)
-        {
-            description = description.Shifted;
-        }
-
-        // A key pressed with Control, Alt, or Meta held types nothing.
-        var onlyShift = modifiers.Count == 1 && modifiers.Contains(Modifier.Shift);
-        return modifiers.Count > 0 && !onlyShift ? description with { Text = "" } : description;
-    }
-
-    /// <summary>The editing commands macOS runs for this key with the held modifiers; text insertion is left to the event's <c>text</c>.</summary>
-    private static string[] EditingCommands(string code, IReadOnlySet<Modifier> modifiers)
-    {
-        if (!OperatingSystem.IsMacOS())
-        {
-            return [];
-        }
-
-        var chord = string.Join(
-            "+",
-            new[] { Modifier.Shift, Modifier.Control, Modifier.Alt, Modifier.Meta }
-                .Where(modifiers.Contains)
-                .Select(modifier => modifier.ToString())
-                .Append(code)
-        );
-        return Keys.MacEditingCommands.TryGetValue(chord, out var commands)
-            ? [.. commands.Where(command => !command.StartsWith("insert", StringComparison.Ordinal))]
-            : [];
-    }
+    private KeyDescription Describe(string name) => Keys.DescribeKey(name, Modifiers(), anyCharacter: false);
 }
 
 /// <summary>
@@ -504,7 +386,7 @@ public sealed class Mouse(IInputTarget target, Keyboard keyboard, HeldInput shar
                     buttons = Input.ButtonsMask(HeldButtons()),
                     x,
                     y,
-                    modifiers = Input.ModifiersMask(keyboard.Modifiers()),
+                    modifiers = Keys.ModifiersMask(keyboard.Modifiers()),
                 }
             )
             .ConfigureAwait(false);
@@ -541,7 +423,7 @@ public sealed class Mouse(IInputTarget target, Keyboard keyboard, HeldInput shar
                         buttons = Input.ButtonsMask(HeldButtons()),
                         x = _x,
                         y = _y,
-                        modifiers = Input.ModifiersMask(keyboard.Modifiers()),
+                        modifiers = Keys.ModifiersMask(keyboard.Modifiers()),
                         clickCount,
                     }
                 )
@@ -604,7 +486,7 @@ public sealed class Mouse(IInputTarget target, Keyboard keyboard, HeldInput shar
                     buttons = Input.ButtonsMask(HeldButtons()),
                     x = _x,
                     y = _y,
-                    modifiers = Input.ModifiersMask(keyboard.Modifiers()),
+                    modifiers = Keys.ModifiersMask(keyboard.Modifiers()),
                     clickCount,
                 }
             )
@@ -635,7 +517,7 @@ public sealed class Mouse(IInputTarget target, Keyboard keyboard, HeldInput shar
                     x = _x,
                     y = _y,
                     buttons = Input.ButtonsMask(HeldButtons()),
-                    modifiers = Input.ModifiersMask(keyboard.Modifiers()),
+                    modifiers = Keys.ModifiersMask(keyboard.Modifiers()),
                     deltaX,
                     deltaY,
                 }
@@ -689,7 +571,7 @@ public sealed class Touchscreen(IInputTarget target, Keyboard keyboard)
         {
             ["type"] = type,
             ["touchPoints"] = touchPoints,
-            ["modifiers"] = Input.ModifiersMask(keyboard.Modifiers()),
+            ["modifiers"] = Keys.ModifiersMask(keyboard.Modifiers()),
         };
         if (at is { } milliseconds)
         {

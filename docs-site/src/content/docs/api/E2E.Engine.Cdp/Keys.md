@@ -43,19 +43,3 @@ public static IReadOnlyDictionary<string, KeyDescription> KeyLayout { get; }
 Every key the keyboard has, by each name it is pressed by. Upstream's `KEY_LAYOUT`.
 
 **Value:** [IReadOnlyDictionary&lt;string, KeyDescription&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
-
-<a id="E2E_Engine_Cdp_Keys_MacEditingCommands_"></a>
-<a id="E2E_Engine_Cdp_Keys_MacEditingCommands"></a>
-
-### MacEditingCommands
-
-
-```csharp
-public static IReadOnlyDictionary<string, string[]> MacEditingCommands { get; }
-```
-
-
-Editing commands macOS Chromium only runs when the key event names them; `insert*` commands are left to `text`.
-Upstream's `MAC_EDITING_COMMANDS`.
-
-**Value:** [IReadOnlyDictionary&lt;string, string\[\]&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)

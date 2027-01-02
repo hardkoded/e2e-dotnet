@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.RegularExpressions;
+using E2E.Engine.Cdp;
 
 namespace E2E.Electron;
 
@@ -10,57 +10,32 @@ namespace E2E.Electron;
 /// The engine errors the Electron surface raises, and the translation of a protocol failure into them. Port of upstream's
 /// <c>errors.ts</c>. .NET-only holder name: C# has no free functions.
 /// </summary>
-internal static partial class ElectronErrors
+internal static class ElectronErrors
 {
-    /// <summary>Upstream's <c>stale</c>.</summary>
-    public static EngineException Stale(string message, Exception? cause = null) =>
-        new(EngineErrorCodes.NodeStale, message, true, cause);
+    /// <summary>Upstream's <c>stale</c>, re-exported from the shared CDP errors.</summary>
+    public static EngineException Stale(string message, Exception? cause = null) => Errors.Stale(message, cause);
 
-    /// <summary>Upstream's <c>notActionable</c>.</summary>
-    public static EngineException NotActionable(string message) => new(EngineErrorCodes.NotActionable, message, false);
+    /// <summary>Upstream's <c>notActionable</c>, re-exported.</summary>
+    public static EngineException NotActionable(string message) => Errors.NotActionable(message);
 
     /// <summary>Upstream's <c>invalidState</c>.</summary>
     public static EngineException InvalidState(string message) => new(EngineErrorCodes.InvalidState, message, false);
 
-    /// <summary>Upstream's <c>unsupported</c>.</summary>
-    public static EngineException Unsupported(string message) =>
-        new(EngineErrorCodes.UnsupportedCapability, message, false);
+    /// <summary>Upstream's <c>unsupported</c>, re-exported.</summary>
+    public static EngineException Unsupported(string message) => Errors.Unsupported(message);
 
-    /// <summary>Upstream's <c>lostFocus</c>.</summary>
-    public static EngineException LostFocus() =>
-        NotActionable(
-            "the element did not keep keyboard focus (the app moved it), so the input would reach another element"
-        );
+    /// <summary>Upstream's <c>lostFocus</c>, re-exported.</summary>
+    public static EngineException LostFocus() => Errors.LostFocus();
 
-    /// <summary>Protocol failures that mean the node, or the document it was in, is gone. Upstream's <c>GONE</c>.</summary>
-    [GeneratedRegex(
-        "No node found|Could not find node|Node is detached|No node with given id|Cannot find context with specified id|Execution context was destroyed|Inspected target navigated or closed|Cannot find object with id|Could not find object with given id|Node is not an element|does not belong to the document|frame was detached",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        2000
-    )]
-    public static partial Regex Gone();
-
-    /// <summary>Protocol failures that mean the document's context went away, as when its window closes or it navigates. Upstream's <c>TORN_DOWN</c>.</summary>
-    [GeneratedRegex(
-        "Cannot find context with specified id|Execution context was destroyed|Inspected target navigated or closed|frame was detached",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        2000
-    )]
-    private static partial Regex TornDownPattern();
+    /// <summary>Whether a failure means the node, or the document it was in, is gone. Upstream's <c>nodeGone</c>.</summary>
+    public static bool NodeGone(Exception cause) =>
+        Errors.GONE.IsMatch(cause.Message) || Errors.NAVIGATION_RACE.IsMatch(cause.Message);
 
     /// <summary>Whether a failure means the document's context went away, which its window closing and its navigating both do. Upstream's <c>tornDown</c>.</summary>
-    public static bool TornDown(Exception cause) => TornDownPattern().IsMatch(cause.Message);
-
-    /// <summary>Failures that mean the window, or the whole app, closed. Upstream's <c>CLOSED</c>.</summary>
-    [GeneratedRegex(
-        "session detached|connection closed|Target closed|No target with given id|Session with given id not found|No session with given id",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        2000
-    )]
-    private static partial Regex Closed();
+    public static bool TornDown(Exception cause) => Errors.NAVIGATION_RACE.IsMatch(cause.Message);
 
     /// <summary>Whether a failure means the window, or the whole app, closed. Upstream's <c>closedWindow</c>.</summary>
-    public static bool ClosedWindow(Exception cause) => Closed().IsMatch(cause.Message);
+    public static bool ClosedWindow(Exception cause) => Errors.CLOSED.IsMatch(cause.Message);
 
     /// <summary>
     /// Translates a failure into the engine error taxonomy. <paramref name="committed"/> says input may already have reached the app: then a
@@ -75,7 +50,7 @@ internal static partial class ElectronErrors
 
         var message = cause.Message;
         var firstLine = FirstLine(message);
-        if (Closed().IsMatch(message))
+        if (ClosedWindow(cause))
         {
             // A window that closes because of the input (a "Close" or "Sign out" button) is a committed action, as a node that goes away is.
             return committed
@@ -93,7 +68,7 @@ internal static partial class ElectronErrors
                 );
         }
 
-        if (Gone().IsMatch(message))
+        if (NodeGone(cause))
         {
             return committed
                 ? new EngineException(
