@@ -1383,9 +1383,17 @@ public sealed class Locator
         return ActAsync(
             "locator.dragTo",
             async (deadline, token) =>
-                new LocatorAction.DragTo(
-                    (await target.ResolveDropTargetAsync(deadline, token).ConfigureAwait(false)).Ref
-                ),
+            {
+                try
+                {
+                    var drop = await target.ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false);
+                    return new LocatorAction.DragTo(drop.Ref);
+                }
+                catch (TestException cause)
+                {
+                    throw target.HintHiddenDropTarget(cause);
+                }
+            },
             options,
             null,
             null,
@@ -2232,23 +2240,21 @@ public sealed class Locator
     internal Task<SemanticNode> ResolveExactlyOneAsync(Deadline deadline, CancellationToken token) =>
         _screen.Engine.ResolveExactlyOneAsync(Query, deadline, token);
 
-    // A drop zone the press shows matches no role query before it (upstream's hintHiddenDropTarget).
-    private async Task<SemanticNode> ResolveDropTargetAsync(Deadline deadline, CancellationToken token)
+    // A drop zone the press shows matches no role query before it: says how to locate one. Upstream's hintHiddenDropTarget.
+    private E2EException HintHiddenDropTarget(TestException cause)
     {
-        try
+        if (cause.Code != "LOCATOR_NOT_FOUND" || Query.ExpressionHints().Role is null)
         {
-            return await ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false);
+            return cause;
         }
-        catch (TestException cause) when (cause.Code == "LOCATOR_NOT_FOUND" && Query.ExpressionHints().Role is not null)
-        {
-            var message = TextRules.WithHint(
-                cause.Message,
-                "a role query never matches a hidden element, so locate a drop target that stays hidden until the source is pressed with getByTestId() or screen.locator()"
-            );
-            throw cause.InnerException is { } inner
-                ? new TestException(cause.Code, message, inner) { Details = cause.Details }
-                : new TestException(cause.Code, message) { Details = cause.Details };
-        }
+
+        var message = TextRules.WithHint(
+            cause.Message,
+            "a role query never matches a hidden element, so locate a drop target that stays hidden until the source is pressed with getByTestId() or screen.locator()"
+        );
+        return cause.InnerException is { } inner
+            ? new TestException(cause.Code, message, inner) { Details = cause.Details }
+            : new TestException(cause.Code, message) { Details = cause.Details };
     }
 
     private static string StateName(WaitForState state) =>

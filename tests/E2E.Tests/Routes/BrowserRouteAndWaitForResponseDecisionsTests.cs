@@ -1199,13 +1199,21 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
-    public Task Keeps_waiting_after_a_tap_on_a_still_loading_page_when_the_link_navigation_replaces_the_one_its_click_handler_started() =>
+    public Task Partial_keeps_waiting_after_a_tap_on_a_still_loading_page_when_the_link_navigation_replaces_the_one_its_click_handler_started() =>
         WithRoutesAsync(async routes =>
         {
+            var linkAborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            routes.Page.RequestFailed += (_, request) =>
+            {
+                if (request.Failure == "net::ERR_ABORTED")
+                {
+                    linkAborted.TrySetResult();
+                }
+            };
             await routes.Context.RouteAsync("**/next", async route =>
             {
-                // Held long enough that a tap that gave up on the aborted request would return on the old page.
-                await Task.Delay(500);
+                // Answered only once the navigation it replaces has been aborted.
+                await linkAborted.Task;
                 await route.FulfillAsync(
                     new RouteFulfillResponse { ContentType = "text/html", Body = "<title>Next</title>" }
                 );
@@ -1237,6 +1245,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             }
             finally
             {
+                linkAborted.TrySetResult();
                 routes.Site.CloseAllConnections();
             }
         });

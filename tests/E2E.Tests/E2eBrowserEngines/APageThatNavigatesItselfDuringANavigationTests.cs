@@ -110,14 +110,23 @@ public sealed class APageThatNavigatesItselfDuringANavigationTests : IAsyncLifet
                 Cwd = Directory.CreateTempSubdirectory("e2e-replaced-").FullName,
             }
         );
-        await client.Screen.NavigateAsync("/page");
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (_gate is null && DateTime.UtcNow < deadline)
+        try
         {
-            await Task.Delay(20);
+            await client.Screen.NavigateAsync("/page");
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (_gate is null && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+
+            Assert.NotNull(_gate);
+        }
+        catch
+        {
+            await client.DisposeAsync();
+            throw;
         }
 
-        Assert.NotNull(_gate);
         return client;
     }
 
