@@ -73,28 +73,105 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
     }
 
     [Fact]
-    public async Task Resumes_an_endless_css_animation_where_it_was_once_masks_are_removed_still_under_the_pages_animation_play_state()
+    public async Task Resumes_an_endless_CSS_animation_where_it_was_once_masks_are_removed_still_under_the_pages_animation_play_state_and_without_an_animationend()
     {
-        await chromium.Page.SetContentAsync(
+        var page = chromium.Page;
+        await page.SetContentAsync(
             """
             <style>
-              #marquee { display: inline-block; animation: scroll 100s linear infinite }
+              #marquee { display: inline-block }
+              #ticker.live #marquee { animation: scroll 100s linear infinite }
               #ticker.paused #marquee { animation-play-state: paused }
               @keyframes scroll { from { transform: translateX(100px) } to { transform: translateX(-100px) } }
-            </style>
-            <div id="ticker"><span id="marquee">news</span></div>
+            </style><div id="ticker"><span id="marquee">news</span></div>
             """
         );
-        await chromium.Page.EvaluateAsync(
-            "() => { document.getElementById('marquee').getAnimations()[0].currentTime = 50000; }"
+        await page.EvaluateAsync(
+            """
+            () => {
+              const element = document.getElementById('marquee');
+              const events = [];
+              Object.assign(window, { marqueeEvents: events });
+              for (const type of ['animationstart', 'animationend', 'animationcancel']) element.addEventListener(type, (event) => events.push(event.type));
+              document.getElementById('ticker').classList.add('live');
+              element.getAnimations()[0].currentTime = 50000;
+            }
+            """
         );
-        await chromium.Page.EvaluateAsync(Masks.PlaceMasks);
-        await chromium.Page.EvaluateAsync(Masks.RemoveMasks);
-        var time = await chromium.Page.EvaluateAsync<double>(MarqueeTime);
-        Assert.True(time >= 50000, $"time {time}");
-        Assert.Equal("running", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
-        await chromium.Page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
-        Assert.Equal("paused", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
+        async Task EventsAsync(string expected)
+        {
+            await page.WaitForFunctionAsync(
+                "(expected) => window.marqueeEvents.join() === expected",
+                expected,
+                new() { Timeout = 5_000 }
+            );
+        }
+
+        await EventsAsync("animationstart");
+        await page.EvaluateAsync(Masks.PlaceMasks);
+        await EventsAsync("animationstart,animationcancel");
+        await page.EvaluateAsync(Masks.RemoveMasks);
+        var time = await page.EvaluateAsync<double>(MarqueeTime);
+        // Within floating point: the time is set back through startTime, and no frame may have passed since.
+        Assert.True(time >= 50000 - 1e-6, $"time {time}");
+        await page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
+        Assert.Equal("paused", await page.EvaluateAsync<string>(MarqueePlayState));
+    }
+
+    [Fact]
+    public async Task Leaves_an_endless_CSS_animation_the_page_removed_hid_paused_or_sped_up_while_masks_were_placed_as_the_page_left_it()
+    {
+        var page = chromium.Page;
+        await page.SetContentAsync(
+            """
+            <style>
+              .marquee { display: inline-block; animation: scroll 100s linear infinite }
+              .marquee.done { animation: none }
+              .marquee.paused { animation-play-state: paused }
+              .closed { display: none }
+              #badge { display: contents }
+              @keyframes scroll { from { transform: translateX(100px) } to { transform: translateX(-100px) } }
+            </style><span class="marquee" id="loading">loading</span><span class="marquee" id="news">news</span><span class="marquee" id="ticker">ticker</span><span class="marquee" id="feed">feed</span><div id="panel"><span class="marquee" id="spinner">spinner</span><span class="marquee" id="badge">new</span></div>
+            """
+        );
+        await page.WaitForFunctionAsync(
+            "() => document.getAnimations().map((animation) => animation.pending).join() === 'false,false,false,false,false,false'",
+            null,
+            new() { Timeout = 5_000 }
+        );
+        await page.EvaluateAsync(
+            """
+            () => {
+              const [, , ticker, feed] = document.getAnimations();
+              feed.currentTime = 50000;
+              Object.assign(window, { ticker, feed });
+            }
+            """
+        );
+        await page.EvaluateAsync(Masks.PlaceMasks);
+        await page.EvaluateAsync(
+            """
+            () => {
+              document.getElementById('loading').classList.add('done');
+              document.getElementById('news').classList.add('paused');
+              document.getElementById('panel').classList.add('closed');
+              const { ticker, feed } = window;
+              ticker.pause();
+              feed.playbackRate = 2;
+            }
+            """
+        );
+        await page.EvaluateAsync(
+            "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        );
+        await page.EvaluateAsync(Masks.RemoveMasks);
+        Assert.Equal(
+            ["news paused", "ticker paused", "feed running"],
+            await page.EvaluateAsync<string[]>(
+                "() => document.getAnimations().map((animation) => animation.effect.target.id + ' ' + animation.playState)"
+            )
+        );
+        Assert.True(await page.EvaluateAsync<double>("() => Number(window.feed.currentTime)") < 60000);
     }
 
     [Fact]

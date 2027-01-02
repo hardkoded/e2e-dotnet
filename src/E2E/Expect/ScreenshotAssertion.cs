@@ -246,6 +246,8 @@ internal static partial class ScreenshotAssertion
         RgbaImage? latest = null;
         ImageComparison? latestComparison = null;
         string? missing = null;
+        string? latestMoved = null;
+        string? moved = null;
         RgbaImage? previous = null;
         (RgbaImage, RgbaImage)? unsettled = null;
         RgbaImage? settled = null;
@@ -270,6 +272,7 @@ internal static partial class ScreenshotAssertion
                         : ImageOps.CompareImages(expected, current, run.Call.Tolerance);
                     latest = current;
                     latestComparison = comparison;
+                    latestMoved = capture.Moved;
                     if (comparison is ImageComparison.Match)
                     {
                         return true;
@@ -294,6 +297,7 @@ internal static partial class ScreenshotAssertion
                     }
 
                     unsettled = (before, current);
+                    moved = capture.Moved;
                     return false;
                 },
                 cause =>
@@ -320,7 +324,7 @@ internal static partial class ScreenshotAssertion
                         && latestComparison is { } comparison and not ImageComparison.Match
                     )
                     {
-                        return Mismatch(run, subject, expected, latest, comparison, cause);
+                        return Mismatch(run, subject, expected, latest, comparison, latestMoved, cause);
                     }
 
                     var images = new List<string>();
@@ -347,7 +351,8 @@ internal static partial class ScreenshotAssertion
                                 + " before the timeout and needs two the same; give it a longer timeout"
                             : "the screen never held still: no two of "
                                 + Number(captures)
-                                + " screenshots in a row were the same";
+                                + " screenshots in a row were the same"
+                                + (moved is null ? "" : "; " + moved);
                     return Failure(
                         run,
                         subject,
@@ -495,6 +500,7 @@ internal static partial class ScreenshotAssertion
         RgbaImage expected,
         RgbaImage actual,
         ImageComparison comparison,
+        string? moved,
         Exception? cause
     )
     {
@@ -528,7 +534,9 @@ internal static partial class ScreenshotAssertion
             subject,
             string.Join(
                 '\n',
-                new[] { observed + "; run with E2E_UPDATE_SNAPSHOTS=1 to keep this run's" }.Concat(images)
+                new[] { observed + "; " + (moved ?? "run with E2E_UPDATE_SNAPSHOTS=1 to keep this run's") }.Concat(
+                    images
+                )
             ),
             observed,
             cause

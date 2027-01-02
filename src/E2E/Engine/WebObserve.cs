@@ -28,6 +28,34 @@ internal static class WebObserve
 
     private static readonly string LetGo = $"() => ({Masks.RemoveMasks})()";
 
+    // The most a child frame's web fonts are waited for. Upstream's FONTS_TIMEOUT_MS.
+    private static readonly TimeSpan FontsTimeout = TimeSpan.FromMilliseconds(5_000);
+
+    // Upstream's FONTS_LOADING: the layout read starts the loads that styles asked for and the page has not begun.
+    private const string FontsLoading = """
+        () => {
+          document.documentElement?.getBoundingClientRect();
+          return [...document.fonts].some((face) => face.status === 'loading');
+        }
+        """;
+
+    // Upstream's FONTS_SETTLED, with the bound of upstream's `frameFontsLoaded`: a font that never loads does not keep the page waiting.
+    private const string FontsSettled = """
+        async (waitMs) => {
+          const fonts = document.fonts;
+          const loading = () => {
+            document.documentElement?.getBoundingClientRect();
+            return [...fonts].filter((face) => face.status === 'loading');
+          };
+          const loaded = async () => {
+            for (let faces = loading(); faces.length > 0; faces = loading()) {
+              await Promise.all(faces.map((face) => face.loaded.catch(() => undefined)));
+            }
+          };
+          await Promise.race([fonts.ready, loaded(), new Promise((resolve) => setTimeout(resolve, waitMs))]);
+        }
+        """;
+
     // Upstream's TOO_LARGE: what Firefox answers for a full page past its screenshot size.
     private static readonly Regex TooLarge = new(
         @"Cannot take screenshot larger than (\d+)",
@@ -41,6 +69,121 @@ internal static class WebObserve
     /// holds the page still.
     /// </summary>
     public static bool UsesPageHold(IPage page) => PageWorld.UsesEngineWorld(page);
+
+    /// <summary>
+    /// Waits for the web fonts the page's child frames are loading, since Playwright's screenshot waits for the main frame's only. A frame too
+    /// busy to answer, or a font that never loads, is captured as it is. Upstream's <c>settleFonts</c>, its child-frame half.
+    /// </summary>
+    public static async Task SettleFrameFontsAsync(IPage page, OperationBudget budget)
+    {
+        var children = page.Frames.Where(frame => frame.ParentFrame is not null).ToList();
+        if (children.Count == 0)
+        {
+            return;
+        }
+
+        var half = TimeSpan.FromTicks(Math.Max(1, budget.Left.Ticks / 2));
+        var probe = TimeSpan.FromTicks(Math.Min(FrameTimeout.Ticks, half.Ticks));
+        var wait = TimeSpan.FromTicks(Math.Max(TimeSpan.TicksPerMillisecond, Math.Min(FontsTimeout.Ticks, half.Ticks)));
+        await budget
+            .WithinAsync(Task.WhenAll(children.Select(frame => FrameFontsLoadedAsync(frame, probe, wait))))
+            .ConfigureAwait(false);
+    }
+
+    // Upstream's `frameFontsLoaded`, bounded as a whole by `wait`.
+    [SlopwatchSuppress("SW003", "A frame whose fonts cannot be waited for is captured as it is, as upstream's")]
+    private static async Task FrameFontsLoadedAsync(IFrame frame, TimeSpan probe, TimeSpan wait)
+    {
+        async Task WaitAsync()
+        {
+            if (await PageWorld.FrameEvaluateAsync<bool>(frame, FontsLoading).WaitAsync(probe).ConfigureAwait(false))
+            {
+                await PageWorld.FrameRunAsync(frame, FontsSettled, wait.TotalMilliseconds).ConfigureAwait(false);
+            }
+        }
+
+        try
+        {
+            await WaitAsync().WaitAsync(wait).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Captured as it is.
+        }
+    }
+
+    /// <summary>
+    /// How far a page overflows to the left of where it starts, as a right-to-left one does, in CSS pixels: Chromium's whole-page image starts
+    /// that far left of the viewport at rest. Zero on the other browsers, whose whole-page image starts at the viewport. Upstream's
+    /// <c>leftOverflow</c>.
+    /// </summary>
+    public static async Task<double> LeftOverflowAsync(IPage page, OperationBudget budget)
+    {
+        if (!PageWorld.UsesEngineWorld(page))
+        {
+            return 0;
+        }
+
+        var session = await budget.WithinAsync(page.Context.NewCDPSessionAsync(page)).ConfigureAwait(false);
+        try
+        {
+            var metrics = (
+                await budget.WithinAsync(session.SendAsync("Page.getLayoutMetrics")).ConfigureAwait(false)
+            )!.Value;
+            var visual = metrics.GetProperty("cssVisualViewport");
+            var layout = metrics.GetProperty("cssLayoutViewport");
+            return layout.GetProperty("pageX").GetDouble() - visual.GetProperty("pageX").GetDouble() >= 1
+                ? metrics.GetProperty("cssContentSize").GetProperty("width").GetDouble()
+                    - visual.GetProperty("clientWidth").GetDouble()
+                : 0;
+        }
+        finally
+        {
+            await FrameUpright.DetachQuietlyAsync(session).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="options"/> of a viewport capture, or, on a page that overflows to the left, options that take the part the viewport
+    /// shows out of the whole page: Playwright measures a viewport capture from the page's left edge, which such a page does not show.
+    /// </summary>
+    public static async Task<PageScreenshotOptions> ShownRegionAsync(
+        IPage page,
+        PageScreenshotOptions options,
+        OperationBudget budget
+    )
+    {
+        if (options.FullPage == true || options.Clip is not null)
+        {
+            return options;
+        }
+
+        var overflow = await LeftOverflowAsync(page, budget).ConfigureAwait(false);
+        if (overflow <= 0)
+        {
+            return options;
+        }
+
+        var shown = await budget
+            .WithinAsync(
+                PageWorld.PageEvaluateAsync<BoundingBox>(
+                    page,
+                    "() => ({ x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight })"
+                )
+            )
+            .ConfigureAwait(false);
+        return new PageScreenshotOptions(options)
+        {
+            FullPage = true,
+            Clip = new Clip
+            {
+                X = (float)(shown.X + overflow),
+                Y = (float)shown.Y,
+                Width = (float)shown.Width,
+                Height = (float)shown.Height,
+            },
+        };
+    }
 
     /// <summary>
     /// Holds every readable frame of the page still for a screenshot, caret hidden and animations stopped. The main frame's failure is the
@@ -117,6 +260,7 @@ internal static class WebObserve
         double? deviceScaleFactor = null
     )
     {
+        await SettleFrameFontsAsync(page, budget).ConfigureAwait(false);
         var pageHold = UsesPageHold(page);
         var held = pageHold ? await HoldStillAsync(page, budget).ConfigureAwait(false) : [];
         Point? scroll = null;
@@ -136,23 +280,23 @@ internal static class WebObserve
                 FullPage = fullPage,
                 Timeout = Math.Max(1, Math.Min(budget.PlaywrightTimeout, PixelCaptureTimeoutMs)),
             };
-            scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
+            if (fullPage)
+            {
+                var scrolled = await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false);
+                var overflow = await LeftOverflowAsync(page, budget).ConfigureAwait(false);
+                scroll = new Point(scrolled.X + overflow, scrolled.Y);
+            }
+
+            options = await ShownRegionAsync(page, options, budget).ConfigureAwait(false);
             Task<byte[]> Shoot() =>
                 budget.WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options));
             png = pageHold
                 ? await Shoot().ConfigureAwait(false)
                 : await ScreenshotCaret.WithHiddenCaretAsync(page, Shoot).ConfigureAwait(false);
         }
-        catch (PlaywrightException ex) when (fullPage && TooLarge.Match(ex.Message) is { Success: true } limit)
+        catch (PlaywrightException ex) when (fullPage && PastPaintedSize(ex) is { } refused)
         {
-            throw new EngineException(
-                EngineErrorCodes.UnsupportedCapability,
-                "the page is past the "
-                    + limit.Groups[1].Value
-                    + " pixels on a side the browser paints in one full-page screenshot",
-                retryable: false,
-                ex
-            );
+            throw refused;
         }
         finally
         {
@@ -173,6 +317,19 @@ internal static class WebObserve
 
         return new EngineScreenshot(png, ratio, scroll);
     }
+
+    /// <summary>A browser's refusal to paint a whole page that large, as the contract's <c>UNSUPPORTED_CAPABILITY</c>; null for any other failure.</summary>
+    public static EngineException? PastPaintedSize(PlaywrightException cause) =>
+        TooLarge.Match(cause.Message) is { Success: true } limit
+            ? new EngineException(
+                EngineErrorCodes.UnsupportedCapability,
+                "the page is past the "
+                    + limit.Groups[1].Value
+                    + " pixels on a side the browser paints in one full-page screenshot; capture a clip of the page",
+                retryable: false,
+                cause
+            )
+            : null;
 
     /// <summary>How far the page is scrolled, in CSS pixels. Upstream's <c>pageScroll</c>.</summary>
     private static async Task<Point> PageScrollAsync(IPage page) =>
