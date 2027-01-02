@@ -1038,14 +1038,8 @@ public sealed class RenderMarkdownReportTests
         var body = Render(Page(ReportRunStatus.Interrupted, [member], serialGroups: [group]));
 
         Assert.Contains("**ASSERTION_FAILED** at step 1 of 1: `screen.tap tap Next`", body);
-        if (status == AttemptStatus.Interrupted)
-        {
-            Assert.DoesNotContain("INTERRUPTED", body);
-        }
-        else
-        {
-            Assert.Contains("then **INTERRUPTED**", body);
-        }
+        // A cut retry that was not interrupted never reached the member, so the attempts line leaves it out too (e2e-inc/e2e#4431).
+        Assert.DoesNotContain("INTERRUPTED", body);
     }
 
     [Fact]

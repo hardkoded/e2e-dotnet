@@ -769,6 +769,9 @@ public abstract class E2EFixture
     /// <summary>The video a session this fixture launches records, given by the group attempt that plans it (upstream's <c>recordings.video</c>); null plans it from <see cref="Video"/>.</summary>
     internal virtual VideoRecording? GivenVideo => null;
 
+    /// <summary>The trace pages of the run this fixture's tests are in; null where no run ends to write them again.</summary>
+    internal virtual EarlyTraces? EarlyTraces => null;
+
     /// <summary>The report segments of the directory the attempt writes its artifacts to, when the host names it (a serial group's attempt); null names it from the attempt.</summary>
     internal virtual IReadOnlyList<string>? ArtifactDirSegments => null;
 
@@ -1316,6 +1319,7 @@ public abstract class E2EFixture
                         Trace = Trace,
                         Video = Video,
                         VideoRecording = GivenVideo,
+                        EarlyTraces = EarlyTraces,
                         Shared = Shared,
                         MemberId = SerialMemberId,
                         ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,

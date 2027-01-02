@@ -89,6 +89,50 @@ public sealed class SerialVerdictAttemptTests
         Assert.Equal([1200L, 300L], result.Attempts.Select(attempt => attempt.DurationMs));
     }
 
+    [Fact]
+    public void Keeps_a_failed_retry_launch_in_the_group_history_without_counting_it_as_a_member_failure()
+    {
+        var failed = SerialAttempt(0, Reports.AttemptStatus.Failed, 1250);
+        var error = new Reports.ReportError
+        {
+            Category = Reports.ErrorCategory.Test,
+            Code = "ASSERTION_FAILED",
+            Message = "cart failed",
+        };
+        failed = failed with
+        {
+            Members = [failed.Members[0] with { Status = Reports.AttemptStatus.Failed, Error = error }],
+        };
+        var retry = SerialAttempt(1, Reports.AttemptStatus.Failed, 0);
+        var launch = error with { Message = "launch failed" };
+        retry = retry with
+        {
+            CutRetry = true,
+            Members = [retry.Members[0] with { Status = Reports.AttemptStatus.Failed, Error = launch }],
+        };
+
+        var result = SerialOutcome(
+            [failed, retry, SerialAttempt(2, Reports.AttemptStatus.Passed, 40)],
+            Reports.ResultStatus.Flaky
+        );
+
+        Assert.Same(launch, result.Attempts[1].Error);
+        Assert.Equal(1, result.FailedAttempts);
+        Assert.Same(error, result.LastFailed?.Error);
+        Assert.Null(
+            FailureText.AttemptsLine(
+                new Reports.ReportResult
+                {
+                    Id = "result-1",
+                    TestId = "test-1",
+                    Status = Reports.ResultStatus.Flaky,
+                    Attempts = [],
+                },
+                result
+            )
+        );
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

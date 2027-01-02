@@ -120,6 +120,7 @@ public sealed class ReportRunTests
         var summary = d.Written["/summary.md"];
         Assert.Contains("### 🔴 e2e: 1 failed", summary, StringComparison.Ordinal);
         Assert.DoesNotContain("<!-- e2e-github", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("debugging/#flaky-tests", summary, StringComparison.Ordinal);
         Assert.Equal(
             ["GET /user", "GET /repos/octo/app/issues/41/comments", "POST /repos/octo/app/issues/41/comments"],
             d.Calls.Select(call => call.Route)
@@ -210,6 +211,12 @@ public sealed class ReportRunTests
         await d.Report(Finished(rerun, firstPass));
 
         Assert.Contains("### 🟢 e2e: 1 flaky, 1 passed", d.PostedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("debugging/#flaky-tests", d.PostedBody, StringComparison.Ordinal);
+        Assert.Contains(
+            "1 test marked flaky. Reproduce locally with repeated `dotnet test --filter` runs, or see [debugging flaky tests](https://www.hardkoded.com/e2e-dotnet/features/debugging/#flaky-tests).",
+            d.Written["/summary.md"],
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

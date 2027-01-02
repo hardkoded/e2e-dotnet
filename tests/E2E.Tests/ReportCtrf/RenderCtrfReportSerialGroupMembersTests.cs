@@ -239,6 +239,52 @@ public sealed class RenderCtrfReportSerialGroupMembersTests
     }
 
     [Fact]
+    public void Counts_only_actual_member_retries_when_a_serial_retry_failed_to_launch()
+    {
+        var error = Failed("card declined");
+        var first = GroupAttempt(
+            "first",
+            [Member("test-1"), Member("test-2", status: P.AttemptStatus.Failed, error: error)],
+            status: P.AttemptStatus.Failed
+        );
+        var launch = error with { Phase = P.ErrorPhase.Launch, Message = "could not launch" };
+        var cut = GroupAttempt(
+            "cut",
+            [
+                Member("test-1", "cut-1", P.AttemptStatus.Failed, 0, error: launch),
+                Member(
+                    "test-2",
+                    "cut-2",
+                    P.AttemptStatus.Skipped,
+                    0,
+                    skip: new P.SkipInfo { Cause = P.SkipCause.SerialPredecessorFailed, Reason = "could not launch" }
+                ),
+            ],
+            index: 1,
+            status: P.AttemptStatus.Failed
+        ) with
+        {
+            Error = launch,
+            CutRetry = true,
+        };
+        var last = GroupAttempt("last", [Member("test-1", "last-1"), Member("test-2", "last-2")], index: 2);
+        var serial = Group([first, cut, last], P.ResultStatus.Flaky);
+
+        var document = Render(DocOf(serial, MemberResults(serial, P.ResultStatus.Flaky, P.ResultStatus.Flaky)));
+
+        var tests = document["results"]!["tests"]!.AsArray();
+        var adds = tests[0]!;
+        var pays = tests[1]!;
+        LacksFields(adds, "flaky");
+        Matches(adds, """{ "retries": 1, "retryAttempts": [{ "status": "passed" }] }""");
+        Matches(
+            pays,
+            """{ "flaky": true, "retries": 1, "retryAttempts": [{ "status": "failed", "message": "card declined" }] }"""
+        );
+        Matches(document["results"]!["summary"], """{ "flaky": 1 }""");
+    }
+
+    [Fact]
     public void Never_counts_a_member_flaky_when_it_failed_on_its_last_attempt_too()
     {
         var first = GroupAttempt(

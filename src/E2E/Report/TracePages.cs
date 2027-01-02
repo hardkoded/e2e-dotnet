@@ -11,7 +11,13 @@ namespace E2E;
 /// <param name="ProjectRoot">Where the paths it returns start.</param>
 /// <param name="ResultsRoot"><c>&lt;output&gt;/results</c>: the artifact paths are relative to it, and each page goes in its test's directory there.</param>
 /// <param name="CacheDir">The replay cache directory, where a step's entry file is; null when a custom store holds the cache.</param>
-internal sealed record WriteTracePagesOptions(string ProjectRoot, string ResultsRoot, string? CacheDir = null);
+/// <param name="Running">Whether the run is still going, which each page's last line says.</param>
+internal sealed record WriteTracePagesOptions(
+    string ProjectRoot,
+    string ResultsRoot,
+    string? CacheDir = null,
+    bool Running = false
+);
 
 /// <summary>
 /// The traces a run keeps (upstream's <c>report/traces.ts</c>): one markdown page per test whose <c>trace</c> mode kept one, as
@@ -27,14 +33,16 @@ internal static class TracePages
     /// <summary>
     /// Writes the page of every result in <paramref name="traced"/> (result ids) into its test's directory,
     /// <c>&lt;results&gt;/&lt;test&gt;/trace.md</c>, and returns where each went, as a path from the project root. The text goes
-    /// through <paramref name="redact"/> before it is written.
+    /// through <paramref name="redact"/> before it is written, and <paramref name="onPage"/> hears, before the write, each page's file and its redacted text as it reads once the run has ended.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A stale page that cannot be removed does not fail the run")]
     public static async Task<IReadOnlyDictionary<string, string>> WriteTracePagesAsync(
         Report1Document report,
         IReadOnlySet<string> traced,
         WriteTracePagesOptions options,
         Func<string, string>? redact = null,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Action<string, string>? onPage = null
     )
     {
         string Relative(string absolute)
@@ -99,15 +107,22 @@ internal static class TracePages
                         ?? options.ResultsRoot.Replace('\\', '/'),
                     PageDir = dir,
                     ReadArtifact = ReadArtifact,
+                    Running = options.Running,
                     CacheDir = options.CacheDir is null
                         ? null
                         : Source.ProjectRelativePath(options.ProjectRoot, options.CacheDir)
                             ?? options.CacheDir.Replace('\\', '/'),
                 }
             );
-            await WriteReport
-                .WriteTextReportAsync(file, redact?.Invoke(page) ?? page, cancellationToken)
-                .ConfigureAwait(false);
+            var written = redact?.Invoke(page) ?? page;
+            if (onPage is not null)
+            {
+                // Redacted now, while the values the page's session knows are still held. The footer is replaced first: a secret may redact it.
+                var ended = FailureText.Ended(page);
+                onPage(file, redact?.Invoke(ended) ?? ended);
+            }
+
+            await WriteReport.WriteTextReportAsync(file, written, cancellationToken).ConfigureAwait(false);
             pages[result.Id] = Relative(file);
         }
 

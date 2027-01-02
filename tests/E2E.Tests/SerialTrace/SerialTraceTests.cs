@@ -74,4 +74,72 @@ public sealed class SerialTraceTests
             project.Cleanup();
         }
     }
+
+    [Fact]
+    public async Task Ends_the_pages_of_a_finished_serial_group_when_the_caller_cancels_a_later_test()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            using var cancel = new CancellationTokenSource();
+            var scope = new InMemoryScope([], [], "wizard") { Serial = true };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                RunProject.RunExistingAsync(
+                    project,
+                    new RunProjectOptions
+                    {
+                        EngineDefinition = new CoreFakeEngine().Engine,
+                        Config = """{ "trace": "on" }""",
+                        Tests =
+                        [
+                            new("first step", _ => Task.CompletedTask) { Scopes = [scope] },
+                            new("cancels", _ => cancel.CancelAsync()),
+                            new("never runs", _ => Task.CompletedTask),
+                        ],
+                    },
+                    cancel.Token
+                )
+            );
+
+            var pages = Directory
+                .GetFiles(project.Dir, "trace.md", SearchOption.AllDirectories)
+                .Select(File.ReadAllText)
+                .ToList();
+            Assert.Contains(pages, page => page.Contains("first step", StringComparison.Ordinal));
+            Assert.All(pages, page => Assert.DoesNotContain("the run was still going", page, StringComparison.Ordinal));
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Ends_a_page_whose_last_line_a_secret_redacts()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineDefinition = new CoreFakeEngine().Engine,
+                    Config = """{ "trace": "on", "secrets": { "file": "report.json" } }""",
+                    Tests = [new("passes", _ => Task.CompletedTask)],
+                }
+            );
+
+            Assert.Empty(outcome.Report.Run.Errors);
+            var page = File.ReadAllText(
+                Assert.Single(Directory.GetFiles(project.Dir, "trace.md", SearchOption.AllDirectories))
+            );
+            Assert.DoesNotContain("report.json", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("the run was still going", page, StringComparison.Ordinal);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
 }

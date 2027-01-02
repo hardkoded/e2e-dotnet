@@ -85,6 +85,7 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly Lazy<Task<IReadOnlyList<Exception>>> _ending;
     private Func<Task<IReadOnlyList<Exception>>>? _hostedClose;
     private SessionEvents? _events;
+    private EarlyTraces? _earlyTraces;
     private AttemptGuestSessions? _guests;
 
     // Takes the release of the session's shared secrets, for an attempt that keeps them shared until its own end. Upstream's `holdSecrets`.
@@ -1285,6 +1286,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _holdSecrets = options.HoldSecrets,
                     _config = options.Config,
                     _events = events,
+                    _earlyTraces = options.EarlyTraces,
                     _testTimeout = options.TestTimeout,
                     _attemptTimeout = attemptTimeout,
                     _newAttemptTimeout = NewAttemptTimeout,
@@ -3024,6 +3026,10 @@ public sealed class E2ESession : IAsyncDisposable
         return null;
     }
 
+    // Tells report.json of a page the run writes again once it ended, as the first write may have failed. Static, so it keeps no session alive.
+    private static Action TraceTold(string projectRoot, string resultsRoot, string resultId, string file) =>
+        () => ReportFile.SetTrace(resultsRoot, resultId, Path.GetRelativePath(projectRoot, file).Replace('\\', '/'));
+
     // The page is a courtesy as well: one that cannot be written must not hide the test's own result.
     private async Task WriteTracePageAsync()
     {
@@ -3113,17 +3119,37 @@ public sealed class E2ESession : IAsyncDisposable
             _events?.Finished(report.Run.Results[0], trace.ResultsRoot, redact);
             if (traced)
             {
-                var pages = await TracePages
-                    .WriteTracePagesAsync(
-                        report,
-                        new HashSet<string>(StringComparer.Ordinal) { id },
-                        new WriteTracePagesOptions(_scope.ProjectRoot!, trace.ResultsRoot, trace.CacheDir),
-                        redact
-                    )
-                    .ConfigureAwait(false);
-                foreach (var (resultId, page) in pages)
+                var early = _earlyTraces;
+                var resultsRoot = trace.ResultsRoot;
+                var projectRoot = _scope.ProjectRoot!;
+                try
                 {
-                    ReportFile.SetTrace(trace.ResultsRoot, resultId, page);
+                    var pages = await TracePages
+                        .WriteTracePagesAsync(
+                            report,
+                            new HashSet<string>(StringComparer.Ordinal) { id },
+                            new WriteTracePagesOptions(
+                                projectRoot,
+                                resultsRoot,
+                                trace.CacheDir,
+                                Running: early is not null
+                            ),
+                            redact,
+                            onPage: early is null
+                                ? null
+                                : (file, page) => early.Add(file, page, TraceTold(projectRoot, resultsRoot, id, file))
+                        )
+                        .ConfigureAwait(false);
+                    foreach (var (resultId, page) in pages)
+                    {
+                        ReportFile.SetTrace(resultsRoot, resultId, page);
+                    }
+                }
+#pragma warning disable CA1031 // The page is written again when the run ends, which says what stops it then.
+                catch (Exception ex) when (early is not null && ex is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    early.Failed(_scope.Redactor.Redact(ex.Message));
                 }
             }
 
@@ -3756,6 +3782,8 @@ internal sealed record E2ESessionOptions
 
     /// <summary>The video this session records, in place of what the target's mode says. Upstream's <c>video</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal VideoRecording? VideoRecording { get; init; }
+
+    internal EarlyTraces? EarlyTraces { get; init; }
 
     /// <summary>Whether this attempt fails on the app's uncaught errors, and its session reports none: only a session's handle knows, so the check runs after it opens (upstream's <c>failOnAppError</c>).</summary>
     internal bool FailOnAppError { get; init; }
