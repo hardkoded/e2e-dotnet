@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 
@@ -164,19 +166,39 @@ public sealed class PollExpectation<T>
         PollValueAsync("toMatch", value => value.ToMatch(expected), cancellationToken);
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeGreaterThan</c>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeGreaterThanAsync(double expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeGreaterThan", value => value.ToBeGreaterThan(expected), cancellationToken);
 
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeGreaterThan</c>.</summary>
+    public Task ToBeGreaterThanAsync(BigInteger expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeGreaterThan", value => value.ToBeGreaterThan(expected), cancellationToken);
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeGreaterThanOrEqual</c>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeGreaterThanOrEqualAsync(double expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeGreaterThanOrEqual", value => value.ToBeGreaterThanOrEqual(expected), cancellationToken);
 
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeGreaterThanOrEqual</c>.</summary>
+    public Task ToBeGreaterThanOrEqualAsync(BigInteger expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeGreaterThanOrEqual", value => value.ToBeGreaterThanOrEqual(expected), cancellationToken);
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeLessThan</c>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeLessThanAsync(double expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeLessThan", value => value.ToBeLessThan(expected), cancellationToken);
 
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeLessThan</c>.</summary>
+    public Task ToBeLessThanAsync(BigInteger expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeLessThan", value => value.ToBeLessThan(expected), cancellationToken);
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeLessThanOrEqual</c>.</summary>
+    [OverloadResolutionPriority(1)]
     public Task ToBeLessThanOrEqualAsync(double expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeLessThanOrEqual", value => value.ToBeLessThanOrEqual(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeLessThanOrEqual</c>.</summary>
+    public Task ToBeLessThanOrEqualAsync(BigInteger expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeLessThanOrEqual", value => value.ToBeLessThanOrEqual(expected), cancellationToken);
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeOK</c>, on a read that returns a <see cref="Response"/> or a <see cref="WebResponse"/>.</summary>

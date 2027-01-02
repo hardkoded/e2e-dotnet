@@ -94,7 +94,7 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | `ToBeInstanceOf` | Instance of a type, `ToBeInstanceOf<TClass>()` or `ToBeInstanceOf(typeof(TClass))` |
 | `ToThrow` | Calls the function (an `Action` or a `Func<T>`) once and requires it to throw |
 | `ToMatch` | String substring or `Regex` match |
-| `ToBeGreaterThan`, `ToBeGreaterThanOrEqual`, `ToBeLessThan`, `ToBeLessThanOrEqual` | Numeric bound holds |
+| `ToBeGreaterThan`, `ToBeGreaterThanOrEqual`, `ToBeLessThan`, `ToBeLessThanOrEqual` | Numeric bound holds. The bound is a `double` or a `BigInteger` |
 | `ToBeCloseTo` | Within `10 ** -digits / 2` of the expected number; `digits` defaults to 2 |
 | `ToBeOK` | A `Response` (from `request`) or a `WebResponse` (from `WaitForResponseAsync` or a route's `FetchAsync`) whose status is 2xx. The failure names the status and the URL's origin and path, never its credentials, query, or fragment, and the body is never read. Any other value fails with `toBeOK requires a response`, negated too |
 

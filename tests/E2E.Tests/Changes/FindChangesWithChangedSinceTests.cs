@@ -123,6 +123,32 @@ public sealed class FindChangesWithChangedSinceTests : IDisposable
     }
 
     [Fact]
+    public async Task Measures_from_the_top_of_a_linked_worktree_in_its_git_hook_and_from_the_working_directory_when_GIT_DIR_names_a_repository_elsewhere()
+    {
+        var (dir, _) = FeatureRepo();
+        var worktree = Path.Combine(TempDir(), "linked");
+        GitRepo.RunGit(dir, "worktree", "add", "--quiet", "-b", "linked", worktree);
+        var gitDir = GitRepo.RunGit(worktree, "rev-parse", "--absolute-git-dir");
+        var outside = Path.Combine(TempDir(), "outside");
+        Directory.CreateDirectory(outside);
+        var before = Environment.GetEnvironmentVariable("GIT_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("GIT_DIR", gitDir);
+            var lookup = await LookUp(Path.Combine(worktree, "src"));
+            Assert.Equal(Paths.OnDiskPath(worktree), lookup.Root);
+            Assert.Equal(["src/app.ts", "tests/new.e2e.ts"], lookup.Files);
+
+            Environment.SetEnvironmentVariable("GIT_DIR", Path.Combine(dir, ".git"));
+            Assert.Equal(Paths.OnDiskPath(outside), (await LookUp(outside)).Root);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_DIR", before);
+        }
+    }
+
+    [Fact]
     public async Task Measures_from_the_merge_base_of_the_ref_and_HEAD_at_the_repository_root_and_sorted()
     {
         var (dir, baseCommit) = FeatureRepo();

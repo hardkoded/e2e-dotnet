@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using E2E.Engine;
@@ -53,6 +54,17 @@ public sealed class SdkTypesTests
 
         Assert.True(options.Explore);
         Assert.Equal((10, 6, VisionMode.Only), (options.MaxSteps, options.MaxModelCalls, options.Vision));
+    }
+
+    // "expect(10n).toBeGreaterThan(5n)" and the three lines after it (e2e-inc/e2e#4665). "@ts-expect-error an ordering bound is a
+    // number or a bigint" has no check here: a string bound does not compile.
+    [Fact]
+    public void Takes_a_number_or_a_bigint_as_an_ordering_bound()
+    {
+        Expect.That(new BigInteger(10)).ToBeGreaterThan(new BigInteger(5));
+        Expect.That(10).ToBeGreaterThanOrEqual(new BigInteger(10));
+        Expect.That(new BigInteger(1)).ToBeLessThan(new BigInteger(2));
+        Expect.That(new BigInteger(1)).Not.ToBeLessThanOrEqual(new BigInteger(0));
     }
 
     // "@ts-expect-error the screen presenter stays internal" and "failure causes stay internal".

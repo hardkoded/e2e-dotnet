@@ -13,6 +13,8 @@ namespace E2E.Tests.ReportParts;
 /// The run-level blocks of <c>report/build.ts</c>. Upstream reaches them only through whole runs (the runner's integration tests), which
 /// the port has none of, so these tests call them directly; they are .NET-only.
 /// </summary>
+// One test sets GIT_DIR, which every git call of the process reads.
+[Collection(Changes.ProcessPathCollection.Name)]
 public sealed class ReportPartsTests
 {
     [Fact]
