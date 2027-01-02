@@ -3678,19 +3678,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     async (target, frames) =>
                     {
                         var hidden = false;
+                        var unrendered = false;
                         foreach (var frame in frames)
                         {
-                            hidden |=
-                                await budget
-                                    .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
-                                    .ConfigureAwait(false)
-                                    is null;
+                            var shown = await budget
+                                .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
+                                .ConfigureAwait(false);
+                            hidden |= shown is null;
+                            if (shown is null && !unrendered)
+                            {
+                                unrendered = await budget
+                                    .WithinAsync(
+                                        PageWorld.ElementEvaluateAsync<bool>(frame, PageScript.IsUnrenderedFrame)
+                                    )
+                                    .ConfigureAwait(false);
+                            }
                         }
 
-                        var scope = new ObservedScope(
-                            target,
-                            await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false)
-                        );
+                        var geometry = await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false);
+                        var scope = new ObservedScope(target, geometry with { Unrendered = unrendered });
                         var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
                             .ConfigureAwait(false);
                         return [.. found.Select(node => node with { FramePath = probe.Path })];
