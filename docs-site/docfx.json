@@ -8,6 +8,7 @@
           "files": [
             "src/E2E/E2E.csproj",
             "src/E2E.Decision/E2E.Decision.csproj",
+            "src/E2E.VideoReview/E2E.VideoReview.csproj",
             "src/E2E.Desktop/E2E.Desktop.csproj",
             "src/E2E.Electron/E2E.Electron.csproj",
             "src/E2E.Mobile/E2E.Mobile.csproj",

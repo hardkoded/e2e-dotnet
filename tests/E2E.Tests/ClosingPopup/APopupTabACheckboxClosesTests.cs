@@ -51,6 +51,7 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
             ("label text", popup => popup.GetByText("Done").CheckAsync()),
             ("span in a label", popup => popup.GetByText("Span done").CheckAsync()),
             ("radio", popup => popup.GetByRole("radio", "Radio done").CheckAsync()),
+            ("click stopped on its way", popup => popup.GetByRole("checkbox", "Stopped click").CheckAsync()),
         ];
         foreach (var (label, change) in changes)
         {
@@ -83,13 +84,23 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
 
         await using var session = await StartSessionAsync(_site, browser: browser);
         await session.Screen.NavigateAsync("/opener");
-        foreach (var box in new[] { "Refuse", "Refuse now", "Revert", "Revert on window", "Send own change" })
+        string[] names = ["Refuse", "Refuse now", "Revert", "Revert on window", "Send own change", "Revert later"];
+        (string Name, Func<WindowScreen, Locator> Box)[] boxes =
+        [
+            .. names.Select(name => (name, (Func<WindowScreen, Locator>)(popup => popup.GetByRole("checkbox", name)))),
+            ("Accept behind", popup => popup.GetByText("Accept behind")),
+        ];
+        foreach (var (name, box) in boxes)
         {
             var popup = await OpenAsync(session, "Open");
-            Assert.True(
-                "ACTION_FAILED" == await FailureCodeAsync(() => popup.GetByRole("checkbox", box).CheckAsync()),
-                box
-            );
+            Assert.True("ACTION_FAILED" == await FailureCodeAsync(() => box(popup).CheckAsync()), name);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (await ScreenCountAsync(session) != 1 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.True(1 == await ScreenCountAsync(session), name);
         }
     }
 

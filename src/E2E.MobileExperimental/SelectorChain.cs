@@ -328,7 +328,7 @@ internal static partial class SelectorChains
             : throw new FormatException($"{name} is true or false, not {value}");
     }
 
-    private static Regex ParsePattern(string value)
+    private static JavaScriptRegExp ParsePattern(string value)
     {
         var slashed = Slashed().Match(value);
         var pattern = (slashed.Success ? slashed.Groups[1].Value : Quoted(value))
@@ -352,7 +352,11 @@ internal static partial class SelectorChains
 
         try
         {
-            return new Regex(FromJavaScript(pattern, flags), options, s_patternTimeout);
+            return new JavaScriptRegExp(
+                new Regex(FromJavaScript(pattern, flags), options, s_patternTimeout),
+                flags.Contains('i', StringComparison.Ordinal),
+                flags.Contains('u', StringComparison.Ordinal)
+            );
         }
         catch (ArgumentException cause)
         {
@@ -410,7 +414,7 @@ internal static partial class SelectorChains
         IReadOnlyList<string> texts =
             term.Key == "role" ? RolesOf(nodes, position, platform) : [TextOf(node, term.Key)];
         return texts.Any(text =>
-            term.ComparedText is { } equals ? Normalize(text) == equals : term.Pattern!.IsMatch(text)
+            term.ComparedText is { } equals ? Normalize(text) == equals : term.Pattern!.Test(text)
         );
     }
 
@@ -593,6 +597,20 @@ internal static partial class SelectorChains
     [GeneratedRegex(@"\A(?:android|androidx|com)\.")]
     private static partial Regex AndroidClass();
 
+    /// <summary>
+    /// .NET-only: upstream's <c>RegExp</c>. Under <c>i</c> JavaScript compares the canonical form of each
+    /// character, a backreference's too, so the text is matched in that form.
+    /// </summary>
+    private sealed record JavaScriptRegExp(Regex Source, bool IgnoreCase, bool Unicode)
+    {
+        public bool Test(string text) => Source.IsMatch(IgnoreCase ? SelectorFolds.Canonicalize(text, Unicode) : text);
+    }
+
     // Upstream's `Term`: a text compared whole, a pattern, or a flag.
-    private sealed record Term(string Key, string? ComparedText = null, Regex? Pattern = null, bool? Is = null);
+    private sealed record Term(
+        string Key,
+        string? ComparedText = null,
+        JavaScriptRegExp? Pattern = null,
+        bool? Is = null
+    );
 }

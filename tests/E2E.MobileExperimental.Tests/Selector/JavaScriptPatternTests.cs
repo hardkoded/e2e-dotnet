@@ -102,6 +102,35 @@ public sealed class JavaScriptPatternTests
     [InlineData(@"label~=/^[\p{gc=Lu}\d]+$/iu", "a1", true)]
     [InlineData(@"label~=/^\P{L}$/u", "\U0001F600", true)]
     [InlineData(@"label~=/^[^\p{Lu}]$/iu", "a", false)]
+    // A backreference under i compares as JavaScript folds case (#4958).
+    [InlineData(@"label~=/^(k)\1$/i", "k\u212A", false)]
+    [InlineData(@"label~=/^(k)\1$/iu", "k\u212A", true)]
+    [InlineData(@"label~=/^(s)\1$/i", "s\u017F", false)]
+    [InlineData(@"label~=/^(?<x>s)\k<x>$/iu", "s\u017F", true)]
+    [InlineData(@"label~=/^(\u{10400})\1$/iu", "\U00010400\U00010428", true)]
+    // Each repetition clears the captures inside it, and an optional one that matches empty is dropped (#4958).
+    [InlineData(@"label~=/^(?:(a)|b)+\1$/", "ab", true)]
+    [InlineData(@"label~=/^(?:(a)|b)+\1$/", "aba", false)]
+    [InlineData(@"label~=/^(?:(a)|b){2}\1$/", "ab", true)]
+    [InlineData(@"label~=/^(?:(a)|b)*?\1$/", "ab", true)]
+    [InlineData(@"label~=/^(?:(a)|b*)*\1$/", "a", false)]
+    [InlineData(@"label~=/^(?:(a)|b*)*\1$/", "aa", true)]
+    [InlineData(@"label~=/^(?:(a)|b*){1,3}\1$/", "aa", true)]
+    [InlineData(@"label~=/^(a\1){2}$/", "aa", true)]
+    [InlineData(@"label~=/^(?:(?:(a)|b)+c)+\1$/", "acbc", true)]
+    [InlineData(@"label~=/(?<=^\1(?:(a)|b){2})$/", "ba", true)]
+    [InlineData(@"label~=/(?<=^\1(?:(a)|b){2})$/", "ab", false)]
+    [InlineData(@"label~=/^x(a){0}\1$/", "x", true)]
+    [InlineData(@"label~=/^x(?:(a)){0}\1$/", "x", true)]
+    // A script and a binary property under u (#4958).
+    [InlineData(@"label~=/^\p{Script=Greek}+$/u", "αβ", true)]
+    [InlineData(@"label~=/^\p{sc=Grek}$/u", "a", false)]
+    [InlineData(@"label~=/^\p{Script=Arabic}$/u", "،", false)]
+    [InlineData(@"label~=/^\p{Script_Extensions=Arab}$/u", "،", true)]
+    [InlineData(@"label~=/^\p{Emoji}$/u", "\U0001F600", true)]
+    [InlineData(@"label~=/^\P{Alpha}$/u", "1", true)]
+    [InlineData(@"label~=/^[^\p{scx=Latin}\p{White_Space}]$/u", "a", false)]
+    [InlineData(@"label~=/^\p{Lowercase}$/iu", "A", true)]
     public void Reads_a_pattern_as_JavaScript_does(string selector, string label, bool matches) =>
         Assert.Equal(matches, Found(selector, label).Any());
 

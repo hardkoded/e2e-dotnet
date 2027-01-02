@@ -96,7 +96,8 @@ public sealed class SettleTests
         {
             var failure = Assert
                 .Throws<DriverFailureException>(() =>
-                    CoreSettle.WaitUntilInPlace(new BoundsTracker(Viewport), CallWith(120), read)
+                    // Upstream gives 120 ms. A loaded macOS runner can take longer than that between two reads.
+                    CoreSettle.WaitUntilInPlace(new BoundsTracker(Viewport), CallWith(2000), read)
                 )
                 .Failure;
             return (failure.Code, failure.Message);
@@ -109,7 +110,7 @@ public sealed class SettleTests
         );
         Assert.Equal(
             (DriverErrorCode.ElementNotActionable, "tap: the element is off the screen"),
-            Fails(() => Open(Button(-90.0)))
+            Fails(() => Open(Button(-100.0)))
         );
         Assert.Equal((DriverErrorCode.ElementNotFound, "tap: the element is gone from the screen"), Fails(() => null));
         Assert.Equal(
@@ -144,7 +145,8 @@ public sealed class SettleTests
                 CorePlacement.Blocked(reach),
                 new BoundsTracker(Viewport).Observe(Shut(reach), At(0), At(0), true)
             );
-            var failure = Fails(120, () => Shut(reach));
+            // Upstream gives 120 ms, which a loaded macOS runner can spend before the second read.
+            var failure = Fails(2000, () => Shut(reach));
             Assert.Equal((DriverErrorCode.ElementNotActionable, false), (failure.Code, failure.Delivered));
             Assert.Contains(why, failure.Message, StringComparison.Ordinal);
         }

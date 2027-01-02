@@ -25,6 +25,9 @@ internal readonly record struct TextPattern(TextMatch Match, bool Exact);
 /// </param>
 internal sealed record ProjectionOptions(string TestIdAttribute, bool FrameHidden, bool IncludeHidden = false)
 {
+    /// <summary>True when a frame along the chain renders nothing, so a role query matches nothing in it (upstream's <c>frameHidden</c>).</summary>
+    public bool FrameUnrendered { get; init; }
+
     // .NET-only: leaves our main-world engines out of the projection, so Playwright runs it in its utility world, which reads no getter the
     // page or a named form control defines. Closed shadow roots are still searched, through the bridge that hands the utility world the
     // roots the page attaches (upstream's Chromium engine matches in an isolated world and reaches closed roots over CDP).
@@ -534,18 +537,16 @@ internal static partial class WebLocators
     /// hidden, and the engine's hold of a terminal query to the batch-read state agrees with it.
     /// </summary>
     private static ILocator VisibleQueryToPw(PwScope scope, LocatorExpression query, ProjectionOptions options) =>
-        NarrowedToVisible(QueryToPw(scope, query, options), query, options.FrameHidden, options.IncludeHidden);
+        NarrowedToVisible(QueryToPw(scope, query, options), query, options);
 
     /// <summary>The visibility narrowing above, on a locator already built for <paramref name="query"/>; identity unless the query keeps shown nodes alone.</summary>
-    private static ILocator NarrowedToVisible(
-        ILocator located,
-        LocatorExpression query,
-        bool frameHidden,
-        bool includeHidden
-    )
+    private static ILocator NarrowedToVisible(ILocator located, LocatorExpression query, ProjectionOptions options)
     {
         // A role query matches a hidden node only when the expression asks for it (IncludeHidden, .NET-only: toBeAttached and waitFor).
-        if (frameHidden && (query.Visible || (query.Kind == "role" && !includeHidden)))
+        if (
+            (query.Visible && options.FrameHidden)
+            || (query.Kind == "role" && !options.IncludeHidden && options.FrameUnrendered)
+        )
         {
             return located.Locator(NothingSelector);
         }

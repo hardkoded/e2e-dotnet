@@ -108,6 +108,32 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
     /// <summary>The open attempt, or the launch failure, reported once as a run error, that left the pass without one.</summary>
     private Task<(ISuiteAttemptSession? Attempt, Exception? Failure)>? _opened;
 
+    /// <summary>
+    /// <paramref name="cause"/> with <paramref name="message"/> and the same category, code and retry claim, since a .NET message cannot be
+    /// appended to.
+    /// </summary>
+    private static Exception Telling(Exception cause, string message)
+    {
+        var (category, code, _, _) = ErrorSerializer.Classify(cause);
+        return cause switch
+        {
+            AgentException agent => new AgentException(code, message, agent.Blocked, cause),
+            // Its own code and claims, so it classifies as before: a busy host stays a retryable ENGINE_FAILURE.
+            EngineException engine => new EngineException(engine.Code, message, cause)
+            {
+                Mapped = engine.Mapped,
+                Retryable = engine.Retryable,
+            },
+            _ => category switch
+            {
+                "infrastructure" => new InfrastructureException(code, message, cause),
+                "configuration" => new ConfigurationException(code, message, cause),
+                "interrupted" => new OperationCanceledException(message, cause),
+                _ => new TestException(code, message, cause),
+            },
+        };
+    }
+
     /// <summary>Runs one suite hook with the worker fixtures it names, within <paramref name="timeout"/>.</summary>
     public async Task RunAsync(SuiteHook hook, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -285,6 +311,20 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                     if (messages.Length > 0)
                     {
                         ex = new TestException("TEST_TIMEOUT", ex.Message + "\n" + string.Join("\n", messages));
+                    }
+                }
+                else
+                {
+                    string[] told;
+                    lock (retryMessages)
+                    {
+                        told = [.. retryMessages];
+                    }
+
+                    // What the hook's work told beside a failure that is not its timeout, such as an upload left undeleted.
+                    if (told.Length > 0 && ex is not SkipException)
+                    {
+                        ex = Telling(ex, ex.Message + "\n" + string.Join("\n", told));
                     }
                 }
 

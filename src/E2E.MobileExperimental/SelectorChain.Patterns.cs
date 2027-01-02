@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace E2E.MobileExperimental;
 
@@ -13,6 +14,12 @@ internal static partial class SelectorChains
     private const int MaxCodePoint = 0x10FFFF;
 
     private const int AstralStart = 0x10000;
+
+    /// <summary>The longest source a pattern with rewritten repetitions may take.</summary>
+    private const int MaxTranslatedLength = 1_000_000;
+
+    [GeneratedRegex(@"\\[1-9k]")]
+    private static partial Regex Reference();
 
     /// <summary>ECMAScript's <c>\d</c> and <c>\D</c>.</summary>
     private static readonly (int Lo, int Hi)[] s_digit = [(0x30, 0x39)];
@@ -62,8 +69,11 @@ internal static partial class SelectorChains
         var names = CaptureNames(pattern);
         var captured = 0;
         var named = names.Exists(name => name is not null);
-        // Whether each open group takes a quantifier: a lookbehind takes none, nor a lookahead under u.
-        var quantifiable = new Stack<bool>();
+        // What a group captured is seen by a backreference alone.
+        var referenced = names.Count > 0 && Reference().IsMatch(pattern);
+        var repeated = 0;
+        // The open groups. A lookbehind takes no quantifier, nor does a lookahead under u.
+        var groups = new Stack<OpenGroup>();
 
         var translated = new StringBuilder(pattern.Length + 16);
         for (var at = 0; at < pattern.Length; at++)
@@ -76,14 +86,14 @@ internal static partial class SelectorChains
                 {
                     var (group, point) = DecimalEscape(pattern, ref at, unicode, names.Count);
                     translated.Append(
-                        group is { } number ? Backreference(number, ignoreCase) : Literal(point, ignoreCase, unicode)
+                        group is { } number ? Backreference(number) : Literal(point, ignoreCase, unicode)
                     );
                     continue;
                 }
 
                 if (escaped == 'k' && (unicode || named))
                 {
-                    translated.Append(Backreference(NamedReference(pattern, ref at, names), ignoreCase));
+                    translated.Append(Backreference(NamedReference(pattern, ref at, names)));
                     continue;
                 }
 
@@ -147,16 +157,42 @@ internal static partial class SelectorChains
 
             if (c == '(')
             {
+                var before = captured;
                 var opening = GroupAt(pattern, ref at, ref captured);
                 var lookbehind = opening is "(?<=" or "(?<!";
-                quantifiable.Push(!lookbehind && !(unicode && opening is "(?=" or "(?!"));
+                var lookahead = opening is "(?=" or "(?!";
+                var backward = lookbehind || (!lookahead && groups.TryPeek(out var outer) && outer.Backward);
+                groups.Push(new(translated.Length, before, !lookbehind && !(unicode && lookahead), backward));
                 translated.Append(opening);
                 continue;
             }
 
-            if (c == ')' && quantifiable.TryPop(out var takes) && !takes)
+            if (c == ')' && groups.TryPop(out var open))
             {
-                Reject(pattern, at + 1);
+                if (!open.Quantifiable)
+                {
+                    Reject(pattern, at + 1);
+                }
+
+                translated.Append(c);
+                if (referenced && captured > open.CapturedBefore && QuantifierAt(pattern, at + 1))
+                {
+                    var backwards = groups.TryPeek(out var enclosing) && enclosing.Backward;
+                    Repeat(
+                        translated,
+                        open.Start,
+                        QuantifierFrom(pattern, ref at),
+                        (open.CapturedBefore + 1, captured),
+                        ++repeated,
+                        backwards
+                    );
+                    if (QuantifierAt(pattern, at + 1))
+                    {
+                        throw new ArgumentException("a quantifier takes no quantifier");
+                    }
+                }
+
+                continue;
             }
 
             if (c == '{' && QuantifierAt(pattern, at))
@@ -299,13 +335,104 @@ internal static partial class SelectorChains
 
     /// <summary>
     /// A reference to the group <paramref name="number"/>, which matches empty while the group has not captured,
-    /// as in JavaScript. Under <c>i</c> the two texts are compared as .NET folds case.
+    /// as in JavaScript. Under <c>i</c> the text it compares is already canonical (<see cref="JavaScriptRegExp"/>).
     /// </summary>
-    private static string Backreference(int number, bool ignoreCase)
+    private static string Backreference(int number)
     {
         var name = CaptureName(number);
-        var reference = $@"\k<{name}>";
-        return $"(?:(?({name}){(ignoreCase ? $"(?i:{reference})" : reference)}))";
+        return $@"(?:(?({name})\k<{name}>))";
+    }
+
+    /// <summary>
+    /// JavaScript clears the captures of a quantified atom at each repetition, and drops a repetition past the
+    /// minimum that matches empty. .NET does neither, so the atom that starts at <paramref name="start"/> is written
+    /// to capture empty in each of its groups before it runs, which a reference reads as it reads no capture, and
+    /// each optional repetition must end elsewhere than it began. Inside a lookbehind .NET runs right to left, so
+    /// what runs first is written last.
+    /// </summary>
+    private static void Repeat(
+        StringBuilder translated,
+        int start,
+        (int Min, int? Max, bool Lazy) quantifier,
+        (int First, int Last) captures,
+        int number,
+        bool backward
+    )
+    {
+        var atom = translated.ToString(start, translated.Length - start);
+        translated.Length = start;
+        var empty = string.Concat(
+            Enumerable.Range(captures.First, captures.Last - captures.First + 1).Select(n => $"(?<{CaptureName(n)}>)")
+        );
+        var from = string.Create(CultureInfo.InvariantCulture, $"r{number}");
+        var (min, max, lazy) = quantifier;
+
+        var mandatory = backward ? $"(?:{atom}{empty})" : $"(?:{empty}{atom})";
+        var required = min == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $"{mandatory}{{{min}}}");
+        var optional = "";
+        if (max != min)
+        {
+            var progressing = backward
+                ? $@"(?:(?<!\A\k<{from}>){atom}{empty}(?<=(?<{from}>[\s\S]*)))"
+                : $@"(?:(?=(?<{from}>[\s\S]*)){empty}{atom}(?!\k<{from}>\z))";
+            var bounds = max is { } most ? string.Create(CultureInfo.InvariantCulture, $"{{0,{most - min}}}") : "*";
+            optional = progressing + bounds + (lazy ? "?" : "");
+        }
+
+        // A group repeated no times is still one a reference may name.
+        var none = max == 0 ? $"(?:{atom}){{0}}" : "";
+        translated.Append(backward ? optional + required : required + optional).Append(none);
+
+        // An atom with a minimum is written twice, so nested ones grow by doubling, and siblings add up.
+        if (translated.Length > MaxTranslatedLength)
+        {
+            throw new ArgumentException("the pattern nests repeated groups too deeply beside a backreference");
+        }
+    }
+
+    /// <summary>The quantifier after <paramref name="at"/>, which is left on its last character.</summary>
+    private static (int Min, int? Max, bool Lazy) QuantifierFrom(string pattern, ref int at)
+    {
+        at++;
+        (int Min, int? Max) bounds;
+        switch (pattern[at])
+        {
+            case '*':
+                bounds = (0, null);
+                break;
+            case '+':
+                bounds = (1, null);
+                break;
+            case '?':
+                bounds = (0, 1);
+                break;
+            default:
+                var close = pattern.IndexOf('}', at);
+                var counts = pattern[(at + 1)..close].Split(',');
+                var min = Count(counts[0]);
+                bounds = (
+                    min,
+                    counts.Length == 1 ? min
+                    : counts[1].Length == 0 ? null
+                    : Count(counts[1])
+                );
+                at = close;
+                break;
+        }
+
+        if (bounds.Max < bounds.Min)
+        {
+            throw new ArgumentException("a quantifier's numbers are out of order");
+        }
+
+        var lazy = at + 1 < pattern.Length && pattern[at + 1] == '?';
+        at += lazy ? 1 : 0;
+        return (bounds.Min, bounds.Max, lazy);
+
+        static int Count(string digits) =>
+            int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+                ? count
+                : throw new ArgumentException($"{digits} is more repetitions than a quantifier takes");
     }
 
     /// <summary>The number of the group a <c>\k&lt;name&gt;</c> at <paramref name="at"/> names.</summary>
@@ -996,4 +1123,6 @@ internal static partial class SelectorChains
 
         return result.ToArray();
     }
+
+    private readonly record struct OpenGroup(int Start, int CapturedBefore, bool Quantifiable, bool Backward);
 }

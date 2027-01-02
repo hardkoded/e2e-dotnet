@@ -17,6 +17,8 @@ public delegate void MainConsole(string type, string text, LogLocation? location
 /// </summary>
 public sealed class MainProcess
 {
+    private const string NodeConsole = "node:internal/console/";
+
     private readonly Connection _connection;
     private readonly object _gate = new();
     private Task<string>? _module;
@@ -45,6 +47,12 @@ public sealed class MainProcess
                     return;
                 }
 
+                // Node's own console prints through these too, at another level: only the app's call is logged.
+                if (PrintedByNode(@event))
+                {
+                    return;
+                }
+
                 var type = @event.GetProperty("type").GetString() ?? "log";
                 var args = @event.TryGetProperty("args", out var list)
                     ? list.EnumerateArray()
@@ -66,6 +74,13 @@ public sealed class MainProcess
             throw;
         }
     }
+
+    private static bool PrintedByNode(JsonElement @event) =>
+        @event.TryGetProperty("stackTrace", out var stack)
+        && stack.TryGetProperty("callFrames", out var frames)
+        && frames.GetArrayLength() > 0
+        && frames[0].TryGetProperty("url", out var url)
+        && url.GetString()?.StartsWith(NodeConsole, StringComparison.Ordinal) == true;
 
     /// <summary>Registers a runtime binding in the main process: <paramref name="handler"/> gets each payload the app sends to it. Upstream's <c>bind</c>.</summary>
     public async Task BindAsync(string name, Action<string> handler)
@@ -99,7 +114,7 @@ public sealed class MainProcess
         Evaluate.CheckJsonArgument(arg, "app.evaluate");
         var objectId = await ElectronModuleAsync().ConfigureAwait(false);
         return await Evaluate
-            .CallForPlainDataAsync(_connection.Root, objectId, function, arg, [new { objectId }])
+            .CallForPlainDataAsync(_connection.Root, "app.evaluate", objectId, function, arg, [new { objectId }])
             .ConfigureAwait(false);
     }
 

@@ -104,12 +104,25 @@ public sealed class ThroughTheElementTargetTests
     }
 
     [Fact]
-    public async Task Checks_an_ARIA_checkbox()
+    public async Task Checks_an_ARIA_checkbox_and_switches_whose_state_ElementInternals_holds()
     {
         await RunAsync(
             """
             <div role="checkbox" id="box" aria-checked="false" tabindex="0"
               onclick="this.setAttribute('aria-checked', String(this.getAttribute('aria-checked') !== 'true'))">Notify</div>
+            <x-switch id="internal" tabindex="0" style="display:block;width:40px;height:20px">Internal</x-switch>
+            <x-switch id="held" role="switch" data-on tabindex="0" style="display:block;width:40px;height:20px">Held</x-switch>
+            <script>
+              customElements.define('x-switch', class extends HTMLElement {
+                constructor() {
+                  super();
+                  const internals = this.attachInternals();
+                  internals.role = 'switch';
+                  internals.ariaChecked = String(this.hasAttribute('data-on'));
+                  this.addEventListener('click', () => { internals.ariaChecked = String(internals.ariaChecked !== 'true'); this.dataset.state = internals.ariaChecked; });
+                }
+              });
+            </script>
             """,
             async session =>
             {
@@ -124,6 +137,29 @@ public sealed class ThroughTheElementTargetTests
                         session,
                         "() => document.getElementById('box').getAttribute('aria-checked')"
                     )
+                );
+                await session.PerformAsync(
+                    await BySelectorAsync(session, "#internal"),
+                    new LocatorAction.Check(),
+                    CancellationToken.None
+                );
+                await session.PerformAsync(
+                    await BySelectorAsync(session, "#internal"),
+                    new LocatorAction.Check(),
+                    CancellationToken.None
+                );
+                Assert.Equal(
+                    "true",
+                    await EvaluateAsync<string>(session, "() => document.getElementById('internal').dataset.state")
+                );
+                await session.PerformAsync(
+                    await BySelectorAsync(session, "#held"),
+                    new LocatorAction.Uncheck(),
+                    CancellationToken.None
+                );
+                Assert.Equal(
+                    "false",
+                    await EvaluateAsync<string>(session, "() => document.getElementById('held').dataset.state")
                 );
             }
         );
@@ -398,4 +434,15 @@ public sealed class ThroughTheElementTargetTests
             }
         );
     }
+
+    // Upstream names the element by selector: an observation lists no role for one ElementInternals alone gives it.
+    private static async Task<SemanticNode> BySelectorAsync(IEngineSession session, string selector) =>
+        Assert.Single(
+            await session.LocateAsync(
+                WebLocators.SelectorNode(selector),
+                TimeSpan.FromSeconds(5),
+                OperationContext.Test,
+                CancellationToken.None
+            )
+        );
 }

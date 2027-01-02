@@ -186,30 +186,40 @@ public partial class App
         if (_session.App.HasOpen)
         {
             return RunStepAsync("app.open", options?.Restart == true ? "{ restart: true }" : "", () =>
-                OpenAppAsync(options, cancellationToken)
-            );
+            {
+                if (options?.Restart == true)
+                {
+                    _ = E2E.Recordings.RecordedPageEnding(_session);
+                }
+
+                return OpenAppAsync(options, cancellationToken);
+            });
         }
 
         if (options?.Restart == true)
         {
-            return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
-                    ? _session.App.OpenAppAsync(
-                        OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
-                        Options.WithoutTimeout(options)
-                    )
-                : string.IsNullOrWhiteSpace(_baseUrl)
-                    ? Task.FromException(
-                        new TestException(
-                            "APP_URL_REQUIRED",
-                            "app.open({ restart: true }) needs an app URL; the target declares no app.url"
+            return RunStepAsync("app.open", "{ restart: true }", () =>
+            {
+                _ = E2E.Recordings.RecordedPageEnding(_session);
+                return string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
+                        ? _session.App.OpenAppAsync(
+                            OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
+                            Options.WithoutTimeout(options)
                         )
-                    )
-                : SteerAsync(
-                    "app.open",
-                    (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
-                    Token(cancellationToken),
-                    options
-                ));
+                    : string.IsNullOrWhiteSpace(_baseUrl)
+                        ? Task.FromException(
+                            new TestException(
+                                "APP_URL_REQUIRED",
+                                "app.open({ restart: true }) needs an app URL; the target declares no app.url"
+                            )
+                        )
+                    : SteerAsync(
+                        "app.open",
+                        (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
+                        Token(cancellationToken),
+                        options
+                    );
+            });
         }
 
         if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
@@ -441,8 +451,10 @@ public partial class App
     public Task CloseAsync(CancellationToken cancellationToken = default)
     {
         return RunStepAsync("app.close", "", () =>
-            _session.App.CloseAppAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
-        );
+        {
+            _ = E2E.Recordings.RecordedPageEnding(_session);
+            return _session.App.CloseAppAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)));
+        });
     }
 
     /// <summary>
@@ -453,12 +465,14 @@ public partial class App
     public Task RestartAsync(CancellationToken cancellationToken = default)
     {
         return RunStepAsync("app.restart", "", () =>
-            SteerAsync(
+        {
+            _ = E2E.Recordings.RecordedPageEnding(_session);
+            return SteerAsync(
                 "app.restart",
                 (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
                 Token(cancellationToken)
-            )
-        );
+            );
+        });
     }
 
     /// <summary>
@@ -768,6 +782,11 @@ public partial class App
         var seen = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
         for (var current = cause; current is not null && seen.Add(current); current = current.InnerException)
         {
+            if (current is Engine.NavigationError { Replacement: not null })
+            {
+                return "net::ERR_ABORTED: the page replaced it with its own navigation";
+            }
+
             if (BrowserErrorText().Match(current.Message) is { Success: true } match)
             {
                 return match.Groups["reason"].Value;

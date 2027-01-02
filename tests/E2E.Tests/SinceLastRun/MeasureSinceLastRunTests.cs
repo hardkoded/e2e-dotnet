@@ -11,6 +11,8 @@ namespace E2E.Tests.SinceLastRun;
 /// Upstream's <c>describe('measureSinceLastRun')</c> (<c>tests/unit/since-last-run.test.ts</c>): what <c>--since-last-run</c> records and
 /// measures, in real throwaway git repositories.
 /// </summary>
+// One test sets GIT_DIR, which every git call of the process reads.
+[Collection(Changes.ProcessPathCollection.Name)]
 public sealed class MeasureSinceLastRunTests : TempDirTests
 {
     [Fact]
@@ -77,6 +79,35 @@ public sealed class MeasureSinceLastRunTests : TempDirTests
         var twoTargets = await DigestFor(Target("plain", false), Target("strict", true));
         Assert.NotEqual(baseline, twoTargets);
         Assert.NotEqual(strict, twoTargets);
+    }
+
+    [Fact]
+    public async Task Records_the_whole_repository_from_a_git_hook_of_a_linked_worktree_where_git_sets_GIT_DIR_alone()
+    {
+        var dir = TempDir();
+        GitRepo.InitRepo(dir);
+        GitRepo.CommitFiles(
+            dir,
+            new Dictionary<string, string> { ["apps/web/page.ts"] = "page\n", ["shared.ts"] = "shared\n" }
+        );
+        var worktree = Path.Combine(TempDir(), "linked");
+        GitRepo.RunGit(dir, "worktree", "add", "--quiet", "-b", "linked", worktree);
+        var gitDir = GitRepo.RunGit(worktree, "rev-parse", "--absolute-git-dir");
+        var before = Environment.GetEnvironmentVariable("GIT_DIR");
+        Environment.SetEnvironmentVariable("GIT_DIR", gitDir);
+        try
+        {
+            var project = Path.Combine(worktree, "apps", "web");
+            var first = await MeasureAsync(project);
+            Assert.Equal(["apps/web/page.ts", "file.txt", "shared.ts"], FilesIn(dir, first.Tree));
+
+            File.WriteAllText(Path.Combine(worktree, "shared.ts"), "edited\n");
+            Assert.NotEqual(first.Tree, (await MeasureAsync(project)).Tree);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_DIR", before);
+        }
     }
 
     [Fact]

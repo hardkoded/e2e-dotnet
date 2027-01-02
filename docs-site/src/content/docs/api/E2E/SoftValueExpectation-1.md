@@ -165,6 +165,24 @@ The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
+<a id="E2E_SoftValueExpectation_1_ToBeGreaterThan_System_Numerics_BigInteger_"></a>
+
+### ToBeGreaterThan(BigInteger)
+
+
+```csharp
+public void ToBeGreaterThan(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+
 <a id="E2E_SoftValueExpectation_1_ToBeGreaterThanOrEqual_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeGreaterThanOrEqual_System_Double_"></a>
 
@@ -183,6 +201,24 @@ The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToBeGreaterThanOrEqual_System_Numerics_BigInteger_"></a>
+
+### ToBeGreaterThanOrEqual(BigInteger)
+
+
+```csharp
+public void ToBeGreaterThanOrEqual(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 
 <a id="E2E_SoftValueExpectation_1_ToBeInstanceOf_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeInstanceOf_System_Type_"></a>
@@ -240,6 +276,24 @@ The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
+<a id="E2E_SoftValueExpectation_1_ToBeLessThan_System_Numerics_BigInteger_"></a>
+
+### ToBeLessThan(BigInteger)
+
+
+```csharp
+public void ToBeLessThan(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+
 <a id="E2E_SoftValueExpectation_1_ToBeLessThanOrEqual_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeLessThanOrEqual_System_Double_"></a>
 
@@ -258,6 +312,24 @@ The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToBeLessThanOrEqual_System_Numerics_BigInteger_"></a>
+
+### ToBeLessThanOrEqual(BigInteger)
+
+
+```csharp
+public void ToBeLessThanOrEqual(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 
 <a id="E2E_SoftValueExpectation_1_ToBeNull_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeNull"></a>

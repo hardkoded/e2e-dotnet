@@ -10,11 +10,11 @@ namespace E2E.Tests.Clock;
 
 /// <summary>
 /// Upstream's frame-channel tests of <c>describe('running clock')</c> (<c>packages/web/tests/unit/clock.test.ts</c>, e2e-inc/e2e#3954).
-/// The port runs Playwright's clock rather than upstream's in-page <c>clockControl</c>, so these run the same cases through the
+/// The port runs Playwright's clock rather than upstream's in-page <c>clockControl</c> (which it ships only as the fallback,
+/// <see cref="ClockScript"/>), so these run the same cases through the
 /// engine's main-world listener: while the clock runs, a <c>:frame</c> request is answered with one clock frame and dispatched back as
 /// <c>:framed</c>, even when the page replaced <c>Event</c> or <c>Event.prototype.preventDefault</c>; a <c>:cancel</c> drops the
-/// pending frame. Upstream's other test of the describe (its native alarm ordering) belongs to <c>clockControl</c>, which the port
-/// does not own.
+/// pending frame. Upstream's test of its native alarm ordering is not ported.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class RunningClockTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
@@ -193,6 +193,73 @@ public sealed class RunningClockTests(ChromiumPage chromium) : IClassFixture<Chr
                 """
             );
             Assert.True(heard);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    // Upstream runs `clockControl` in a Node `vm` context; here a `with` block over a plain object stands in for it.
+    [Fact]
+    public async Task Keeps_time_and_timers_past_page_wrappers_of_performance_now_and_mark_and_on_the_document_a_popup_loads_into_the_window_of_its_first_blank_document()
+    {
+        var page = await chromium.NewPageAsync();
+        try
+        {
+            // Bounded: a clock that loses its message channel never settles runFor.
+            var running = page.EvaluateAsync<string>(
+                """
+                async (source) => {
+                  let real = 1100;
+                  class PagePerformance extends EventTarget {
+                    #origin;
+                    constructor(origin) { super(); this.#origin = origin; }
+                    get timeOrigin() { return this.#origin; }
+                    now() { return real - this.#origin; }
+                    mark(name, options) { return { name, startTime: options?.startTime }; }
+                  }
+                  let current = new PagePerformance(1000);
+                  const channels = [];
+                  const context = {
+                    AbortController, AbortSignal, Date, DOMException, Error, Event, EventTarget, Intl, Map, Math, Number, Object, Promise, Proxy, Reflect, String, Symbol,
+                    MessageChannel: class extends MessageChannel { constructor() { super(); channels.push(this); } },
+                    document: {},
+                    get performance() { return current; },
+                    setTimeout: window.setTimeout.bind(window),
+                    clearTimeout: window.clearTimeout.bind(window),
+                    requestAnimationFrame: () => 0,
+                    cancelAnimationFrame: () => undefined,
+                  };
+                  context.window = context;
+                  context.globalThis = context;
+                  const run = new Function("context", "code", "with (context) { return eval(code); }");
+                  const evaluate = (code) => run(context, code);
+                  evaluate(`
+                    const nativeNow = performance.now.bind(performance);
+                    performance.now = () => nativeNow();
+                    performance.mark = function (...args) { return Object.getPrototypeOf(performance).mark.apply(this, args); };
+                  `);
+                  evaluate(`(${source})({ method: "install", ms: 5000 });`);
+                  real = 1150;
+                  const read = () => evaluate("[Date.now(), performance.now()]");
+                  const seen = [read(), evaluate(`performance.mark("opened").startTime`)];
+                  context.document = {};
+                  current = new PagePerformance(1040);
+                  channels[0].port1.close();
+                  real = 1200;
+                  seen.push(read());
+                  evaluate(`globalThis.reminder = "scheduled"; setTimeout(() => { reminder = "due"; }, 1000);`);
+                  await evaluate("__pwClock.controller.runFor(2000)");
+                  seen.push([context.reminder, read()]);
+                  return JSON.stringify(seen);
+                }
+                """,
+                ClockScript.Control
+            );
+
+            var result = await running.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal("""[[5050,50],50,[5100,100],["due",[7100,2100]]]""", result);
         }
         finally
         {

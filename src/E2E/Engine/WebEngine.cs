@@ -1282,7 +1282,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         return Uri.TryCreate(url, UriKind.Absolute, out var target)
             && target.Scheme != Uri.UriSchemeFile
             && target.Scheme != "data"
-            && Urls.SiteOf(target.Host) == site;
+            && Urls.SameSite(url, site);
     }
 
     /// <summary>
@@ -2735,16 +2735,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                 await budget
                                                     .WithinAsync(
                                                         NavigationError.RaiseAsync(
-                                                            UnlessDocumentFailsAsync(Page, resolved, page =>
-                                                                page.GotoAsync(
-                                                                    resolved,
-                                                                    new PageGotoOptions
-                                                                    {
-                                                                        WaitUntil = until,
-                                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                                    }
-                                                                )
-                                                            ),
+                                                            () =>
+                                                                UnlessDocumentFailsAsync(Page, resolved, page =>
+                                                                    page.GotoAsync(
+                                                                        resolved,
+                                                                        new PageGotoOptions
+                                                                        {
+                                                                            WaitUntil = until,
+                                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                                        }
+                                                                    )
+                                                                ),
+                                                            Page,
                                                             resolved,
                                                             budget
                                                         )
@@ -3280,6 +3282,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var matching = readApart ? ReadSelector.WithoutLastCapture(expression) : expression;
                 var projection = new ProjectionOptions(_testIdAttribute, frame.Hidden, expression.IncludeHidden)
                 {
+                    FrameUnrendered = frame.Unrendered,
                     OffPage = offPage,
                 };
                 var projected = WebLocators.ProjectExpression(Page, matching, projection);
@@ -3677,19 +3680,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     async (target, frames) =>
                     {
                         var hidden = false;
+                        var unrendered = false;
                         foreach (var frame in frames)
                         {
-                            hidden |=
-                                await budget
-                                    .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
-                                    .ConfigureAwait(false)
-                                    is null;
+                            var shown = await budget
+                                .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
+                                .ConfigureAwait(false);
+                            hidden |= shown is null;
+                            if (shown is null && !unrendered)
+                            {
+                                unrendered = await budget
+                                    .WithinAsync(
+                                        PageWorld.ElementEvaluateAsync<bool>(frame, PageScript.IsUnrenderedFrame)
+                                    )
+                                    .ConfigureAwait(false);
+                            }
                         }
 
-                        var scope = new ObservedScope(
-                            target,
-                            await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false)
-                        );
+                        var geometry = await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false);
+                        var scope = new ObservedScope(target, geometry with { Unrendered = unrendered });
                         var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
                             .ConfigureAwait(false);
                         return [.. found.Select(node => node with { FramePath = probe.Path })];
@@ -3743,6 +3752,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             ILocator? element = null;
             IFrameLocator? scope = null;
             var hidden = false;
+            var unrendered = false;
             var frameElements = new List<ILocator>();
             var parentFrame = Page.MainFrame;
             foreach (var selector in frames)
@@ -3789,6 +3799,23 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         parentFrame = await budget.WithinAsync(owners[0].ContentFrameAsync()).ConfigureAwait(false)
                             ?? parentFrame;
+                        if (!hidden)
+                        {
+                            hidden =
+                                await budget
+                                    .WithinAsync(element.Locator(ShownSelector.Selector).CountAsync())
+                                    .ConfigureAwait(false) == 0;
+                        }
+
+                        // A frame that is not shown may still render, as one with no size does: a role query reads into it.
+                        if (hidden && !unrendered)
+                        {
+                            unrendered = await budget
+                                .WithinAsync(
+                                    PageWorld.ElementEvaluateAsync<bool>(owners[0], PageScript.IsUnrenderedFrame)
+                                )
+                                .ConfigureAwait(false);
+                        }
                     }
                 }
                 finally
@@ -3805,14 +3832,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         "INVALID_LOCATOR",
                         $"the frame selector {selector} matches an element that is not an <iframe>"
                     );
-                }
-
-                if (!hidden)
-                {
-                    hidden =
-                        await budget
-                            .WithinAsync(element.Locator(ShownSelector.Selector).CountAsync())
-                            .ConfigureAwait(false) == 0;
                 }
 
                 frameElements.Add(element);
@@ -3847,7 +3866,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             WebSupport.DisposeQuietly(extra);
                         }
 
-                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
+                        {
+                            Unrendered = unrendered,
+                        };
                     }
 
                     handles.Add(elementHandles[0]);
@@ -3855,7 +3877,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         ?? currentFrame;
                 }
 
-                return await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
+                var geometry = await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
+                return geometry with { Unrendered = unrendered };
             }
             finally
             {
@@ -3971,7 +3994,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             WebRect? Bounds,
             FrameScale? Scale = null,
             IFrame? Frame = null
-        );
+        )
+        {
+            /// <summary>A frame on the way renders nothing (upstream's <c>frameHidden</c>), so a role query matches nothing in it.</summary>
+            public bool Unrendered { get; init; }
+        }
 
         /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
         private static WebRect? IntersectRect(WebRect a, WebRect b)
@@ -6458,16 +6485,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 await budget
                                     .WithinAsync(
                                         NavigationError.RaiseAsync(
-                                            UnlessDocumentFailsAsync(Page, url, page =>
-                                                page.GotoAsync(
-                                                    url,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = until,
-                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                    }
-                                                )
-                                            ),
+                                            () =>
+                                                UnlessDocumentFailsAsync(Page, url, page =>
+                                                    page.GotoAsync(
+                                                        url,
+                                                        new PageGotoOptions
+                                                        {
+                                                            WaitUntil = until,
+                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                        }
+                                                    )
+                                                ),
+                                            Page,
                                             url,
                                             budget
                                         )
@@ -6546,23 +6575,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                         NavigationError.RaiseAsync(
                                             // A replaced page whose history did not come back has no document to reload: it loads the
                                             // crashed one's URL.
-                                            crashedUrl is null
-                                            || page.Url == crashedUrl
-                                                ? page.ReloadAsync(
-                                                    new PageReloadOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                    }
-                                                )
-                                                : page.GotoAsync(
-                                                    crashedUrl,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                    }
-                                                ),
+                                            () =>
+                                                crashedUrl is null || page.Url == crashedUrl
+                                                    ? page.ReloadAsync(
+                                                        new PageReloadOptions
+                                                        {
+                                                            WaitUntil = WaitUntilState.Load,
+                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                        }
+                                                    )
+                                                    : page.GotoAsync(
+                                                        crashedUrl,
+                                                        new PageGotoOptions
+                                                        {
+                                                            WaitUntil = WaitUntilState.Load,
+                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                        }
+                                                    ),
+                                            page,
                                             crashedUrl ?? page.Url,
                                             budget
                                         )
@@ -10225,6 +10255,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         await PageWorld.FocusCustomAsync(element, resetSelection: true).ConfigureAwait(false);
                         await budget.WithinAsync(Page.Keyboard.PressAsync(press.Key)).ConfigureAwait(false);
                     }
+                    else if (
+                        await PageWorld
+                            .ElementEvaluateAsync<bool>(element, PageScript.IsPartOfFocusedEditor)
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        await budget.WithinAsync(Page.Keyboard.PressAsync(press.Key)).ConfigureAwait(false);
+                    }
                     else
                     {
                         await element
@@ -10279,7 +10317,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
                     else
                     {
+                        var hadFocus = await PageWorld
+                            .ElementEvaluateAsync<bool>(element, PageScript.CaretToEndBeforeFocus)
+                            .ConfigureAwait(false);
                         await element.FocusAsync().ConfigureAwait(false);
+                        if (!hadFocus)
+                        {
+                            await CaretToEndAfterFocusAsync(element).ConfigureAwait(false);
+                        }
                     }
 
                     break;
@@ -10332,6 +10377,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
+                await RefuseSelectFillAsync(element, ex).ConfigureAwait(false);
                 failure = ex;
             }
             finally
@@ -10368,6 +10414,50 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
+        // The focus already happened: a handler that navigated, closed the page or replaced the element leaves no caret to move (upstream's
+        // focus does both in one page call).
+        private static async Task CaretToEndAfterFocusAsync(IElementHandle element)
+        {
+            try
+            {
+                await PageWorld
+                    .ElementEvaluateAsync<JsonElement?>(element, PageScript.CaretToEndAfterFocus)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is EngineException { Code: EngineErrorCodes.NodeStale }
+                    || (
+                        WebErrors.IsPlaywright(ex)
+                        && (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex) || WebErrors.IsTargetClosed(ex))
+                    )
+                )
+            {
+                return;
+            }
+        }
+
+        // Upstream's checkEditable points a fill of a <select> at selectOption. Playwright refuses it without the hint.
+        private static async Task RefuseSelectFillAsync(IElementHandle element, Exception failure)
+        {
+            if (!failure.Message.Contains("Element is not an <input>", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var isSelect = await PageWorld
+                .ElementEvaluateAsync<bool>(element, "(node) => node instanceof HTMLSelectElement")
+                .ConfigureAwait(false);
+            if (isSelect)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    "Element is not an <input>, <textarea> or [contenteditable] element: it is a <select>, so select one of its options instead",
+                    retryable: false,
+                    failure
+                );
+            }
+        }
+
         /// <summary>
         /// Refuses a fill or clear of an editor that moves focus to a control or field inside or outside it, before any input is sent
         /// (upstream's <c>lostFocus</c>). Playwright would report success, or write into the field that took focus.
@@ -10375,6 +10465,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private static async Task RequireFocusInHostAsync(IElementHandle element, OperationBudget budget)
         {
             budget.ThrowIfExpired();
+            var isPart = await budget
+                .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsEditorPart))
+                .ConfigureAwait(false);
             var check = PageWorld.ElementEvaluateAsync<bool>(element, PageScript.FocusInHost);
             await budget.WithinAsync(check).ConfigureAwait(false);
             if (!await check.ConfigureAwait(false))
@@ -10383,6 +10476,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     EngineErrorCodes.NotActionable,
                     "the element did not keep keyboard focus (the app moved it), so the input would reach another element",
                     retryable: false
+                );
+            }
+
+            // An editor that rebuilt its content as it took focus leaves this part detached, and Playwright would fill the whole editor
+            // (upstream's live() in fill): the locator finds the rebuilt part again.
+            if (isPart && !await ConnectedAsync(element).ConfigureAwait(false))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the editor rebuilt its content as it took focus; locate the part again",
+                    retryable: true
                 );
             }
 
@@ -12646,6 +12750,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary>Waits until the file input takes files: enabled and not inert. Upstream's <c>waitReady(step, 'checkFileInput')</c>.</summary>
+        private static async Task WaitForFileInputAsync(IElementHandle element, OperationBudget budget)
+        {
+            while (true)
+            {
+                var reason = await PageWorld
+                    .ElementEvaluateAsync<string?>(element, PageScript.FileInputBlocked)
+                    .ConfigureAwait(false);
+                if (reason is null)
+                {
+                    return;
+                }
+
+                if (budget.PollWindowLeft <= TimeSpan.Zero)
+                {
+                    throw WebTouch.NotActionable("the element cannot take the action: " + reason);
+                }
+
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(false);
+            }
+        }
+
         private async Task UploadAsync(
             IElementHandle element,
             OperationBudget budget,
@@ -12659,6 +12785,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsFileInput).ConfigureAwait(false))
             {
                 budget.ThrowIfExpired();
+                await WaitForFileInputAsync(element, budget).ConfigureAwait(false);
                 if (preferAttach && await attach().ConfigureAwait(false))
                 {
                     return;
@@ -13694,20 +13821,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     if (state.ValueKind == System.Text.Json.JsonValueKind.String)
                     {
-                        throw state.GetString() == "detached"
-                            ? new EngineException(
+                        if (state.GetString() == "detached")
+                        {
+                            throw new EngineException(
                                 EngineErrorCodes.NodeStale,
                                 verb + ": element is not attached to the DOM",
                                 retryable: true
-                            )
-                            : new EngineException(
+                            );
+                        }
+
+                        var known = await PageWorld.CheckedInAxTreeAsync(control!).ConfigureAwait(false);
+                        return known is { } stated
+                            ? (stated, null)
+                            : throw new EngineException(
                                 EngineErrorCodes.NotActionable,
                                 verb + ": Not a checkbox or radio button",
                                 retryable: false
                             );
                     }
 
-                    return (state.GetProperty("checked").GetBoolean(), state.GetProperty("radio").GetString());
+                    var now = state.GetProperty("checked").GetBoolean();
+                    if (state.TryGetProperty("unstated", out var unstated) && unstated.GetBoolean())
+                    {
+                        now = await PageWorld.CheckedInAxTreeAsync(control!).ConfigureAwait(false) ?? false;
+                    }
+
+                    return (now, state.GetProperty("radio").GetString());
                 }
 
                 var (initialChecked, radio) = await ReadAsync().ConfigureAwait(false);

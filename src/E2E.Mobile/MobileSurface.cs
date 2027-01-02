@@ -1075,7 +1075,7 @@ internal sealed partial class MobileSurface
                 "clear app state",
                 async _ =>
                 {
-                    await Track(IosState.ClearIosAppGroupsAsync(cleared, options, _runtime.StateRunner))
+                    await Track(IosState.ClearIosPreferencesAndAppGroupsAsync(cleared, options, _runtime.StateRunner))
                         .ConfigureAwait(false);
                     return true;
                 },

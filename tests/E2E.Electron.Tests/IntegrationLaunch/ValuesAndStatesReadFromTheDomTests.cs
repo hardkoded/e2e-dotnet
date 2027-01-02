@@ -19,32 +19,31 @@ public sealed class ValuesAndStatesReadFromTheDomTests : IAsyncDisposable
 
     // A window the app opens while it starts can be running before the engine is attached, and is not held: one opened later is.
     [Fact]
-    public async Task Reads_a_closed_shadow_root_a_new_windows_first_document_attached_before_any_of_its_other_scripts_ran()
+    public async Task Finds_taps_and_checks_controls_in_a_closed_shadow_root_that_the_first_script_of_a_new_window_attached()
     {
-        const string page =
-            """<head><script>document.documentElement.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' }).innerHTML = '<button>Early</button>';</script></head><body><button>Late</button></body>""";
-        var launched = _apps.AppWith(
-            "app.whenReady().then(() => new BrowserWindow({ show: false }).loadURL('data:text/html,<title>First</title>'));"
-        );
-        await launched.LaunchAsync();
-        var first = launched.Windows.Require();
-        // DataUrl answers a quoted literal for an app's source; evaluate takes the address itself.
-        var url = "data:text/html," + Uri.EscapeDataString(page);
-        await launched.App.EvaluateAsync(
-            "({ BrowserWindow }, url) => { void new BrowserWindow({ show: false }).loadURL(url); void new BrowserWindow({ show: false }).loadURL(url); }",
-            url
-        );
-        await Reading.PollAsync(() => Task.FromResult(launched.Windows.Open().Count), 3);
-        foreach (var window in launched.Windows.Open().Where(opened => opened != first))
-        {
-            var read = await ElectronLocate.ReadWindowAsync(
-                new DevTools(),
-                window,
-                ReadMode.Tree,
-                Reading.Context(window)
+        static string Page(string title) =>
+            PublicApp.DataUrl(
+                $$"""<head><script>document.documentElement.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' }).innerHTML = '<button onclick="document.title += \' tapped\'">Early</button><input id="agree" type="checkbox" style="position: absolute; width: 0; height: 0; margin: 0; opacity: 0"><label for="agree">Agree</label>';</script><title>{{title}}</title></head><body><button>Late</button></body>"""
             );
-            var names = Reading.Walk(read.Root).Where(node => node.Role == "button").Select(node => node.Name ?? "");
-            Assert.Equal(["Early", "Late"], names.Order(StringComparer.Ordinal).ToArray());
+        await using var app = await PublicApp.OneWindowAsync("<title>First</title>");
+
+        await app.ElectronApp.EvaluateAsync(
+            "({ BrowserWindow }, urls) => { for (const url of urls) void new BrowserWindow({ show: false }).loadURL(url); }",
+            new[] { Page("Second"), Page("Third") }
+        );
+
+        foreach (var title in (string[])["Second", "Third"])
+        {
+            var screen = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = title });
+
+            await DomReads.PollUntilAsync(
+                async () => string.Join(",", (await screen.GetByRole("button").AllTextContentsAsync()).Order()),
+                names => names == "Early,Late"
+            );
+            await screen.GetByRole("button", "Early").TapAsync();
+            await Expect.That(screen).ToHaveTitleAsync($"{title} tapped");
+            await screen.GetByRole("checkbox", "Agree").CheckAsync();
+            await Expect.That(screen.GetByRole("checkbox", "Agree")).ToBeCheckedAsync();
         }
     }
 

@@ -164,7 +164,11 @@ internal static class AttemptReport
                     : null,
             Status = status,
             DurationMs = durationMs,
-            Error = serialized is null ? null : ReportError.Of(serialized, errorPhase),
+            // A test's own skip is its outcome, not its error, as upstream records it; `Skip` above tells the reason.
+            Error =
+                serialized is null || (status == AttemptStatus.Skipped && error is SkipException)
+                    ? null
+                    : ReportError.Of(serialized, errorPhase),
             Steps = steps,
             Failure = failed ? evidence : null,
             Artifacts =

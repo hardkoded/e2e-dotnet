@@ -463,9 +463,19 @@ internal class TouchNodeOps : DevTools
         params object?[] args
     )
     {
-        if (name is NodeOps.CheckEnabled or NodeOps.CheckStable or NodeOps.CheckControlEnabled)
+        if (name is NodeOps.CheckEnabled or NodeOps.CheckControlEnabled)
         {
             return Task.FromResult(JsonSerializer.SerializeToElement(new { ok = true }));
+        }
+
+        if (name == NodeOps.StableBox)
+        {
+            return Task.FromResult(Answers.StableBox(InView(backendNodeId)));
+        }
+
+        if (name == NodeOps.ProbeActionable)
+        {
+            return Task.FromResult(Answers.Probed(Hit, InView(backendNodeId)));
         }
 
         if (name == NodeOps.HitTest)
@@ -480,17 +490,67 @@ internal class TouchNodeOps : DevTools
         if (name == NodeOps.ScrollIntoView)
         {
             OnCentre();
-            return Task.FromResult(default(JsonElement));
         }
 
         return Task.FromResult(default(JsonElement));
     }
+
+    private Box? InView(int backendNodeId) => ShownFor is not null ? ShownFor(backendNodeId) : Shown();
 
     public override Task<Box?> VisibleBoxAsync(PageTarget page, int backendNodeId) =>
         Task.FromResult(ShownFor is not null ? ShownFor(backendNodeId) : Shown());
 
     public override Task<int> BackendNodeOfAsync(PageTarget page, string id) =>
         Task.FromResult(BackendNode?.Invoke(id) ?? 8);
+}
+
+/// <summary>What the page side answers a pointer action's probes with. Port of upstream's <c>probed</c> of <c>unit/touch.test.ts</c>.</summary>
+internal static class Answers
+{
+    public static JsonElement StableBox(Box? box) =>
+        JsonSerializer.SerializeToElement(
+            new
+            {
+                box = box is { } at
+                    ? new
+                    {
+                        x = at.X,
+                        y = at.Y,
+                        width = at.Width,
+                        height = at.Height,
+                    }
+                    : null,
+                moving = false,
+            }
+        );
+
+    public static JsonElement Probed(Func<double, double, global::E2E.Engine.InPage.Readiness> hit, Box? box)
+    {
+        if (box is not { } at)
+        {
+            return JsonSerializer.SerializeToElement(
+                new
+                {
+                    ok = false,
+                    reason = "it is outside the viewport",
+                    outside = true,
+                }
+            );
+        }
+
+        var point = new { x = at.X + (at.Width / 2), y = at.Y + (at.Height / 2) };
+        var tested = hit(point.x, point.y);
+        return tested.Ok
+            ? JsonSerializer.SerializeToElement(new { ok = true, point })
+            : JsonSerializer.SerializeToElement(
+                new
+                {
+                    ok = false,
+                    reason = tested.Reason,
+                    covered = true,
+                }
+            );
+    }
 }
 
 /// <summary>Helpers the touch unit tests repeat, as upstream's <c>unit/touch.test.ts</c> does.</summary>

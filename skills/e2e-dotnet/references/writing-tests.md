@@ -564,7 +564,8 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
 `ToHaveCountAsync`, `ToHaveAttributeAsync`, `ToHaveClassAsync`, and more. `aria-disabled` counts
 only on a role that supports it, such as `button`, `link`, `textbox`, or
-`option`, so a `<div>`, a `<li>`, or an `<a>` without `href` stays enabled. `.Not` inverts a
+`option`, so a `<div>`, a `<li>`, or an `<a>` without `href` stays enabled. The
+`aria-disabled` chain follows slots. `.Not` inverts a
 matcher. A negated matcher passes on the first read that satisfies the
 negation, and fails when none does before the timeout. A negative
 `ToHaveCountAsync` count (and a negative `ToHaveLength`) is

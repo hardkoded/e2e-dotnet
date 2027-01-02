@@ -31,6 +31,7 @@ Configure a model in `e2e.config.json` (`agents.<name>.model`), or pass one in c
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | `AWS_ACCESS_KEY_ID=<id>` | value | The `bedrock` provider signs its requests (SigV4) with them when no bearer token is set. The session token is optional. .NET-only |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | `AWS_REGION=eu-west-1` | value | The `bedrock` region, in this order; default `us-east-1`. .NET-only |
 | [`E2E_OAUTH_CREDENTIALS`](#e2e_oauth_credentials) | `E2E_OAUTH_CREDENTIALS="$(cat oauth.json)"` | value | The stored subscription logins as JSON |
+| `E2E_FFMPEG_PATH` | `E2E_FFMPEG_PATH=/usr/local/bin/ffmpeg` | value | The absolute path of the `ffmpeg` the Electron engine encodes recordings with, and that the experimental [`ToPassVideoReviewAsync`](/features/video/#video-review-experimental) requires, with `libx264`, `libvpx-vp9` and `ffprobe` in the same directory |
 | `OPENCODE_API_KEY` | `OPENCODE_API_KEY=<key>` | value | Replaces the stored `opencode-console` login |
 | `XDG_CONFIG_HOME` | `XDG_CONFIG_HOME=~/.config` | value | Directory of the stored logins, `$XDG_CONFIG_HOME/e2e/oauth.json`; default `~/.config/e2e/oauth.json` |
 | `CODEX_PATH` | `CODEX_PATH=/opt/codex` | value | The Codex binary the `codex` coding-agent preset starts. `agent.env` wins over it. .NET-only (see [Your coding agent](/features/acp/)) |

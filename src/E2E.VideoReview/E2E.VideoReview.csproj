@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.Experimental.VideoReview</RootNamespace>
+    <AssemblyName>E2E.VideoReview</AssemblyName>
+    <Description>Experimental: review a recorded action against a reference recording with a model that reads video (toPassVideoReview), for the community .NET port of the e2e agentic testing framework. Not an official TesterArmy product.</Description>
+    <PackageId>E2E.VideoReview</PackageId>
+    <PackageTags>e2e;testing;video;assertion;llm;experimental</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../E2E/E2E.csproj" />
+    <PackageReference Include="Vercel.AI" Version="0.11.0" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="E2E.Tests" />
+  </ItemGroup>
+</Project>

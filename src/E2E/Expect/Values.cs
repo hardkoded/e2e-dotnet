@@ -5,6 +5,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 
@@ -427,20 +428,38 @@ public sealed class ValueExpectation<T>
     }
 
     /// <summary>Requires a numeric lower bound.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeGreaterThan(double expected) =>
-        Compare("toBeGreaterThan", expected, actual => actual > expected, "greater than");
+        Compare("toBeGreaterThan", expected, order => order > 0, "greater than");
+
+    /// <summary>Requires a numeric lower bound, as a <see cref="BigInteger"/> compared exactly.</summary>
+    public void ToBeGreaterThan(BigInteger expected) =>
+        Compare("toBeGreaterThan", expected, order => order > 0, "greater than");
 
     /// <summary>Requires a numeric lower bound, inclusive.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeGreaterThanOrEqual(double expected) =>
-        Compare("toBeGreaterThanOrEqual", expected, actual => actual >= expected, "greater than or equal to");
+        Compare("toBeGreaterThanOrEqual", expected, order => order >= 0, "greater than or equal to");
+
+    /// <summary>Requires a numeric lower bound, inclusive, as a <see cref="BigInteger"/> compared exactly.</summary>
+    public void ToBeGreaterThanOrEqual(BigInteger expected) =>
+        Compare("toBeGreaterThanOrEqual", expected, order => order >= 0, "greater than or equal to");
 
     /// <summary>Requires a numeric upper bound.</summary>
-    public void ToBeLessThan(double expected) =>
-        Compare("toBeLessThan", expected, actual => actual < expected, "less than");
+    [OverloadResolutionPriority(1)]
+    public void ToBeLessThan(double expected) => Compare("toBeLessThan", expected, order => order < 0, "less than");
+
+    /// <summary>Requires a numeric upper bound, as a <see cref="BigInteger"/> compared exactly.</summary>
+    public void ToBeLessThan(BigInteger expected) => Compare("toBeLessThan", expected, order => order < 0, "less than");
 
     /// <summary>Requires a numeric upper bound, inclusive.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeLessThanOrEqual(double expected) =>
-        Compare("toBeLessThanOrEqual", expected, actual => actual <= expected, "less than or equal to");
+        Compare("toBeLessThanOrEqual", expected, order => order <= 0, "less than or equal to");
+
+    /// <summary>Requires a numeric upper bound, inclusive, as a <see cref="BigInteger"/> compared exactly.</summary>
+    public void ToBeLessThanOrEqual(BigInteger expected) =>
+        Compare("toBeLessThanOrEqual", expected, order => order <= 0, "less than or equal to");
 
     /// <summary>
     /// Jest's rule: the difference must be under half a unit of the last kept digit, <c>10 ** -digits / 2</c>, so <c>ToBeCloseTo(60)</c>
@@ -575,14 +594,71 @@ public sealed class ValueExpectation<T>
     }
 
     /// <summary>The one body of the four ordering matchers: a number on the left, a phrase for the message.</summary>
-    private void Compare(string name, double expected, Func<double, bool> holds, string phrase)
+    private void Compare(string name, double expected, Func<int, bool> holds, string phrase)
     {
         var actual = NumberOf(name, allowBigInt: true);
+        // A BigInteger value is compared without rounding it, as JavaScript compares a bigint with a number.
+        var order =
+            _actual is BigInteger big ? -OrderOf(expected, big)
+            : double.IsNaN(actual) || double.IsNaN(expected) ? null
+            : (int?)actual.CompareTo(expected);
+        Ordered(order, holds, phrase, ValueFormat.Number(expected));
+    }
+
+    private void Compare(string name, BigInteger expected, Func<int, bool> holds, string phrase)
+    {
+        _ = NumberOf(name, allowBigInt: true);
+        Ordered(OrderOf(_actual!, expected), holds, phrase, expected.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private void Ordered(int? order, Func<int, bool> holds, string phrase, string bound)
+    {
+        // A float prints as a number does; an integer or a decimal prints every digit.
+        var shown = _actual is float or double
+            ? ValueFormat.Number(Convert.ToDouble(_actual, CultureInfo.InvariantCulture))
+            : Convert.ToString(_actual, CultureInfo.InvariantCulture);
         Check(
-            holds(actual),
-            () => $"expected {ValueFormat.Number(actual)} to be {phrase} {ValueFormat.Number(expected)}",
-            () => $"expected {ValueFormat.Number(actual)} not to be {phrase} {ValueFormat.Number(expected)}"
+            order is { } sign && holds(sign),
+            () => $"expected {shown} to be {phrase} {bound}",
+            () => $"expected {shown} not to be {phrase} {bound}"
         );
+    }
+
+    // JavaScript compares a number with a bigint mathematically, without rounding either; NaN is on no side of one.
+    private static int? OrderOf(object actual, BigInteger bound)
+    {
+        switch (actual)
+        {
+            case BigInteger big:
+                return big.CompareTo(bound);
+            case float or double:
+                var number = Convert.ToDouble(actual, CultureInfo.InvariantCulture);
+                if (double.IsNaN(number))
+                {
+                    return null;
+                }
+
+                if (double.IsInfinity(number))
+                {
+                    return Math.Sign(number);
+                }
+
+                var floor = Math.Floor(number);
+                var whole = new BigInteger(floor).CompareTo(bound);
+                return whole != 0 ? whole
+                    : number > floor ? 1
+                    : 0;
+            case decimal exact:
+                var below = decimal.Floor(exact);
+                var order = new BigInteger(below).CompareTo(bound);
+                return order != 0 ? order
+                    : exact > below ? 1
+                    : 0;
+            default:
+                return BigInteger
+                    .Parse(Convert.ToString(actual, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture)
+                    .CompareTo(bound);
+        }
     }
 
     private double NumberOf(string name, bool allowBigInt = false)

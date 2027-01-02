@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Electron.Tests.IntegrationLaunch;
+
 namespace E2E.Electron.Tests.AgentTyping;
 
 /// <summary>
@@ -119,5 +121,62 @@ public sealed class TheAgentTypingIntoTheFocusedElementTests
         );
 
         await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("abcde");
+    }
+
+    [Fact]
+    public async Task Replaces_the_text_of_a_field_whose_app_takes_Ctrl_A_for_itself_of_an_editor_that_keeps_its_text_outside_the_focused_textarea_and_of_a_field_in_a_frame_and_clears_no_field_the_shortcut_moves_focus_to()
+    {
+        var typing = new TypingAgent();
+        await using var app = await AgentTypingApp.OpenAsync(
+            """
+            <title>Page</title>
+                  <input id="name" aria-label="Name" value="old">
+                  <div id="editor"><textarea id="keys" aria-label="Editor keys"></textarea><pre id="model">old text</pre></div>
+                  <iframe srcdoc="<input value=old>"></iframe>
+                  <input id="search" aria-label="Search" value="query">
+                  <input id="draft" aria-label="Draft" value="Keep this draft">
+                  <script>
+                    const all = (event) => (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a';
+                    document.addEventListener('keydown', (event) => { if (all(event)) event.preventDefault(); });
+                    const keys = document.getElementById('keys');
+                    const model = document.getElementById('model');
+                    let selected = false;
+                    keys.addEventListener('keydown', (event) => {
+                      if (all(event)) selected = true;
+                      else if (event.key === 'Delete' && selected) { model.textContent = ''; selected = false; }
+                    });
+                    keys.addEventListener('input', () => { model.textContent += keys.value; keys.value = ''; selected = false; });
+                    document.getElementById('search').addEventListener('keydown', (event) => { if (all(event)) document.getElementById('draft').focus(); });
+                  </script>
+            """,
+            typing.Model
+        );
+        const string framed = "() => document.querySelector('iframe')?.contentDocument?.querySelector('input')?.value";
+        var members = app.Screen.Members<ElectronScreenMembers>();
+        async Task<string?> FramedValueAsync()
+        {
+            var value = await members.EvaluateAsync(framed, null);
+            return value?.ToString();
+        }
+
+        await DomReads.PollUntilAsync(() => FramedValueAsync(), value => value == "old");
+
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("name"), "new", replace: true));
+        Assert.Contains(Typed, await app.TypeIntoAsync(typing, Focus("keys"), "new", replace: true));
+        Assert.Contains(
+            Typed,
+            await app.TypeIntoAsync(
+                typing,
+                "() => document.querySelector('iframe')?.contentDocument?.querySelector('input')?.focus()",
+                "new",
+                replace: true
+            )
+        );
+        Assert.Contains("ACTION_FAILED", await app.TypeIntoAsync(typing, Focus("search"), "new", replace: true));
+
+        await Expect.That(app.Screen.GetByRole("textbox", "Name")).ToHaveValueAsync("new");
+        await Expect.That(members.Locator("#model")).ToHaveTextAsync("new");
+        Assert.Equal("new", await FramedValueAsync());
+        await Expect.That(app.Screen.GetByRole("textbox", "Draft")).ToHaveValueAsync("Keep this draft");
     }
 }

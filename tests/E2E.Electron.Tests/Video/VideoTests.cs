@@ -192,6 +192,97 @@ public sealed class VideoTests : IDisposable
         Assert.True(frames[^1].Blue > 180);
     }
 
+    [Fact]
+    public async Task Records_a_window_larger_than_the_first_one_as_a_new_video_at_its_own_size()
+    {
+        await using var context = await PublicApp.LaunchAsync(
+            $$"""
+            require('electron').Menu.setApplicationMenu(null);
+            app.whenReady().then(async () => {
+              await new BrowserWindow({ show: {{s_shown}}, width: 200, height: 120, useContentSize: true }).loadURL({{Page(
+                "Small",
+                "rgb(255,0,0)"
+            )}});
+              await new BrowserWindow({ show: {{s_shown}}, width: 400, height: 300, useContentSize: true }).loadURL({{Page(
+                "Large",
+                "rgb(0,0,255)"
+            )}});
+            });
+            """
+        );
+        await context.App.OpenAsync();
+        var large = await context.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Large" });
+
+        await context.Screen.StartRecordingAsync();
+        await RecordAsync(400);
+        await large.ActivateAsync();
+        await RecordAsync(400);
+        var videos = await context.Screen.StopRecordingAsync();
+        var ffmpeg = await FfmpegAsync();
+        var sizes = new List<string>();
+        foreach (var video in videos)
+        {
+            sizes.Add(await SizeOfAsync(ffmpeg, Assert.IsType<RecordedVideoFile>(video).Path));
+        }
+
+        Assert.Equal(["200x120", "400x300"], sizes);
+    }
+
+    [Fact]
+    public async Task Keeps_one_video_when_the_next_window_is_only_a_little_larger()
+    {
+        await using var context = await PublicApp.LaunchAsync(
+            $$"""
+            require('electron').Menu.setApplicationMenu(null);
+            app.whenReady().then(async () => {
+              await new BrowserWindow({ show: {{s_shown}}, width: 400, height: 300, useContentSize: true }).loadURL({{Page(
+                "First",
+                "rgb(255,0,0)"
+            )}});
+              await new BrowserWindow({ show: {{s_shown}}, width: 440, height: 330, useContentSize: true }).loadURL({{Page(
+                "Second",
+                "rgb(0,0,255)"
+            )}});
+            });
+            """
+        );
+        await context.App.OpenAsync();
+        var second = await context.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Second" });
+
+        await context.Screen.StartRecordingAsync();
+        await RecordAsync(400);
+        await second.ActivateAsync();
+        await RecordAsync(400);
+
+        Assert.Single(await context.Screen.StopRecordingAsync());
+    }
+
+    /// <summary>The size of a video's picture, as ffmpeg reports it.</summary>
+    private static async Task<string> SizeOfAsync(string ffmpeg, string file)
+    {
+        var info = new ProcessStartInfo(ffmpeg)
+        {
+            ArgumentList = { "-i", file },
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        using var process = Process.Start(info)!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            var stderr = await process.StandardError.ReadToEndAsync(deadline.Token);
+            await process.WaitForExitAsync(deadline.Token);
+            return System.Text.RegularExpressions.Regex.Match(stderr, @"Video:.*?, (\d+x\d+)").Groups[1].Value;
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
     /// <summary>Upstream names it "records a window the app never showed" where no window is shown (macOS).</summary>
     [Fact]
     public async Task Records_a_window_the_app_showed_and_then_hid()

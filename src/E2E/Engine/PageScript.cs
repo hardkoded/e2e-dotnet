@@ -3,11 +3,31 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Engine.InPage;
 
 namespace E2E.Engine;
 
 internal static class PageScript
 {
+    // How much CSS zoom the frames above a document apply to it, which WebKit's elementFromPoint expects in its point (upstream's deepAt).
+    // Upstream reads currentCSSZoom; WebKit does not have it, so there the zoom of the frame elements is read, as far as the page can.
+    private const string InheritedZoom = """
+          const inheritedZoom = (doc) => {
+            const root = doc.documentElement;
+            let zoom = 1;
+            if (root !== null && root.currentCSSZoom !== undefined) {
+              zoom = root.currentCSSZoom / (parseFloat(getComputedStyle(root).zoom) || 1);
+            } else {
+              for (let frame = doc.defaultView; frame?.frameElement; frame = frame.parent) {
+                for (let at = frame.frameElement; at !== null; at = at.parentElement ?? at.getRootNode().host ?? null) {
+                  zoom *= parseFloat(at.ownerDocument.defaultView.getComputedStyle(at).zoom) || 1;
+                }
+              }
+            }
+            return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+          };
+        """;
+
     // Each element keeps its ref under a registry symbol for the life of the
     // document, so a ref the model saw stays valid in the next observation.
     // The host passes the next free number, so refs never repeat across
@@ -27,7 +47,6 @@ internal static class PageScript
         {{ReadSemantics.EscapedAttributeKey}}
         {{ReadSemantics.Prelude}}
         {{ReadSemantics.NodeMode}}
-        {{ReadSemantics.HiddenMode}}
           const refKey = Symbol.for("e2e.observation.ref");
           const elements = new Map();
           let next = seed;
@@ -97,6 +116,7 @@ internal static class PageScript
             if (tagOf(el) === "A" || hasAttribute.call(el, "onclick")) return true;
             return isA(el, HTMLElement) && (el.onclick !== null || hasMainOnclick?.(el) === true);
           });
+          const isFormula = (el) => tagOf(el).toLowerCase() === "math";
           // True when an element reads its own line: it has text of its own,
           // or it offers an action inside an ancestor's line, where its words
           // are what a person aims at.
@@ -106,7 +126,7 @@ internal static class PageScript
           // sentence stays a node of its own while the sentence reads whole.
           // Block-level descendants are nodes of their own and only separate
           // words. An element with no text of its own owns none.
-          const lineTextOf = memoized((el) => ownsLine(el) ? lineRunOf(el).replace(/\s+/g, " ").trim() : "");
+          const lineTextOf = memoized((el) => isFormula(el) ? formulaTextOf(el) : ownsLine(el) ? lineRunOf(el).replace(/\s+/g, " ").trim() : "");
           // True when an element's text is already read in an ancestor's line,
           // so the element has nothing to add on text alone. A line longer
           // than the text bound is cut, so its inline descendants stay listed
@@ -121,7 +141,7 @@ internal static class PageScript
           // or text of its own, so text inside a bare span, a strong or a label is a
           // node a text query can answer with. An SVG element has no innerText to
           // read, so it is not listed by text.
-          const ownsText = (el) => isA(el, HTMLElement) &&
+          const ownsText = (el) => isFormula(el) ? formulaTextOf(el) !== "" : isA(el, HTMLElement) &&
             (isReadInLine(el) && offersAction(el) ? lineTextOf(el) !== "" : directTextOf(el) !== "" && !isReadInLine(el));
           const hasRole = (role) => !!role && role !== "presentation" && role !== "none";
           // Upstream drops a checkbox or radio with no box from the tree unless a label of its own draws it (isDrawnByLabel); the port
@@ -178,12 +198,6 @@ internal static class PageScript
             }
             return found;
           };
-          const isInFlatTree = (el, container) => {
-            for (let current = el; current !== null; current = flatParentOf(current)) {
-              if (current === container) return true;
-            }
-            return false;
-          };
           // Upstream's topModalOf: the innermost modal dialog holding focus, else the one shown last; none when the record never saw one.
           const topModalOf = (dialogs) => {
             if (dialogs.length <= 1) return dialogs[0];
@@ -224,15 +238,6 @@ internal static class PageScript
           // Upstream's walked and emittedOptions: what aria-owns lists under its owner is not listed again where it sits.
           const walked = new Set();
           const emittedOptions = new Set();
-          // Upstream's ownedTargetsOf.
-          const ownedTargetsOf = (owner) => {
-            const owned = [];
-            for (const id of (getAttr(owner, "aria-owns") ?? "").trim().split(/\s+/)) {
-              const target = id === "" ? null : referencedElementOf(owner, id);
-              if (target !== null && owned.indexOf(target) === -1 && !isInFlatTree(document.documentElement, target)) owned.push(target);
-            }
-            return owned;
-          };
           // Upstream's isDroppedAbove: an element under one the tree drops stays where it is. aria-hidden drops it here too.
           const isDroppedAbove = (target) => {
             for (let at = flatParentOf(target); at !== null && at !== document.documentElement; at = flatParentOf(at)) {
@@ -460,8 +465,9 @@ internal static class PageScript
     // The container a scroll toward args.edge moves (upstream's scrollContainer in scroll-to.ts): the element that scrolls along the edge's
     // axis from `start` (itself, or its nearest ancestor across slots and open and closed shadow roots), or for the screen the page, else what is
     // under the viewport's center; null when nothing does. Run with the :root element, a located node, or an element handle as `start`.
-    public const string ScrollContainer = """
+    public const string ScrollContainer = $$"""
         (start, args) => {
+          {{InheritedZoom}}
           // A node out of the document has no ancestor that scrolls; the page is not its container.
           if (!start.isConnected) throw new Error(args.detached);
           const vertical = args.edge === "top" || args.edge === "bottom";
@@ -490,8 +496,10 @@ internal static class PageScript
             if (room < 1) return false;
             if (element === scrolling) return viewportScrolls();
             if (element === doc.body && bodyGivesOverflow) return false;
+            // Upstream's overflowScrolls (node-ops.ts): Firefox computes a textarea's default overflow as visible, and scrolls it all the same.
             const overflow = overflowOf(view.getComputedStyle(element));
-            return overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+            return overflow === "auto" || overflow === "scroll" || overflow === "overlay"
+              || (element.localName === "textarea" && overflow !== "hidden" && overflow !== "clip");
           };
           // A closed shadow root hides its slots from `assignedSlot`; the registry of closed roots finds them.
           const slotOf = (element) => {
@@ -514,8 +522,9 @@ internal static class PageScript
           if (args.fromCenter && scrolls(scrolling)) return scrolling;
           if (args.fromCenter) {
             // The element under the viewport's center, inside open and closed shadow roots. A frame there is not entered: its document is not this one.
-            const x = view.innerWidth / 2;
-            const y = view.innerHeight / 2;
+            const scale = inheritedZoom(doc);
+            const x = (view.innerWidth / 2) * scale;
+            const y = (view.innerHeight / 2) * scale;
             from = doc.elementFromPoint(x, y);
             while (from !== null) {
               const root = from.shadowRoot ?? closedRoots?.get(from);
@@ -586,16 +595,20 @@ internal static class PageScript
     /// is under <c>at</c>, and picks a start in the page's own document, with no fallback. Upstream's <c>scrollExtent</c> in
     /// <c>web/src/support.ts</c>.
     /// </summary>
-    public const string ScrollExtent = """
+    public const string ScrollExtent = $$"""
         ({ direction, at, closedRootsKey, touch, page = false }) => {
+          {{InheritedZoom}}
           const vertical = direction === "up" || direction === "down";
           const axis = vertical ? "overflowY" : "overflowX";
           const closedRoots = globalThis[Symbol.for(closedRootsKey)];
           const hitAt = (point) => {
-            let node = document.elementFromPoint(point.x, point.y);
+            const scale = inheritedZoom(document);
+            const x = point.x * scale;
+            const y = point.y * scale;
+            let node = document.elementFromPoint(x, y);
             while (node !== null) {
               const root = node.shadowRoot ?? closedRoots?.get(node);
-              const inner = root?.elementFromPoint(point.x, point.y) ?? null;
+              const inner = root?.elementFromPoint(x, y) ?? null;
               if (inner === null || inner === node) break;
               node = inner;
             }
@@ -709,6 +722,7 @@ internal static class PageScript
     /// </summary>
     public const string TouchProbe = $$"""
         async (element, args) => {
+          {{InheritedZoom}}
           const op = args.op;
           const doc = element.ownerDocument;
           const view = doc.defaultView ?? window;
@@ -860,8 +874,11 @@ internal static class PageScript
             const box = el.getBoundingClientRect();
             return box.width > 0 && box.height > 0;
           };
-          const deepAt = (x, y) => {
+          const deepAt = (clientX, clientY) => {
             if (typeof doc.elementFromPoint !== "function") return null;
+            const scale = inheritedZoom(doc);
+            const x = clientX * scale;
+            const y = clientY * scale;
             let hit = doc.elementFromPoint(x, y);
             let depth = 0;
             while (hit !== null && depth < 32) {
@@ -1437,7 +1454,8 @@ internal static class PageScript
             const range = vertical ? at.scrollHeight - at.clientHeight : at.scrollWidth - at.clientWidth;
             if (range < 1) return false;
             const style = view.getComputedStyle(at);
-            return /auto|scroll|overlay/.test(vertical ? style.overflowY : style.overflowX);
+            const overflow = vertical ? style.overflowY : style.overflowX;
+            return /auto|scroll|overlay/.test(overflow) || (at.localName === "textarea" && overflow !== "hidden" && overflow !== "clip");
           };
           const wheelAim = (aimed, box, vertical) => {
             if (element === doc.scrollingElement || !scrollsAlong(element, vertical)) return aimed;
@@ -1649,8 +1667,9 @@ internal static class PageScript
     /// <c>startsHtmlDrag</c> in <c>web/src/chromium/in-page/node-ops.ts</c>: an element under the point (or above it) is draggable or has
     /// <c>-webkit-user-drag: element</c>, or it holds a selection that is not collapsed. Runs on the drag's source element.
     /// </summary>
-    public const string StartsHtmlDrag = """
+    public const string StartsHtmlDrag = $$"""
         (element, args) => {
+          {{InheritedZoom}}
           const doc = element.ownerDocument;
           const view = doc.defaultView ?? window;
           const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
@@ -1661,8 +1680,11 @@ internal static class PageScript
             const parent = at.parentNode;
             return parent !== null && parent.nodeType === 11 && "host" in parent ? parent.host : null;
           };
-          const deepAt = (x, y) => {
+          const deepAt = (clientX, clientY) => {
             if (typeof doc.elementFromPoint !== "function") return null;
+            const scale = inheritedZoom(doc);
+            const x = clientX * scale;
+            const y = clientY * scale;
             let hit = doc.elementFromPoint(x, y);
             let depth = 0;
             while (hit !== null && depth < 32) {
@@ -1818,8 +1840,9 @@ internal static class PageScript
     /// it or an ancestor is animating, and can scroll it into view on an alignment. Upstream's <c>FRAME_BOX</c> in <c>web/src/chromium/page.ts</c>.
     /// Runs on the iframe element handle in its parent document.
     /// </summary>
-    public const string FramePoint = """
+    public const string FramePoint = $$"""
         (el, args) => {
+          {{InheritedZoom}}
           const x = args.x;
           const y = args.y;
           const hitTest = args.hitTest === true;
@@ -2004,10 +2027,13 @@ internal static class PageScript
           };
           const checkHit = (point) => {
             if (typeof el.checkVisibility === "function" && !el.checkVisibility({ visibilityProperty: true })) return false;
-            let at = document.elementFromPoint(point.x, point.y);
+            const scale = inheritedZoom(document);
+            const x = point.x * scale;
+            const y = point.y * scale;
+            let at = document.elementFromPoint(x, y);
             for (let depth = 0; at !== null && depth < 32; depth += 1) {
               const shadow = at.shadowRoot ?? closedRoots?.get(at);
-              const found = shadow?.elementFromPoint(point.x, point.y) ?? null;
+              const found = shadow?.elementFromPoint(x, y) ?? null;
               if (found === null || found === at) break;
               at = found;
             }
@@ -2206,7 +2232,10 @@ internal static class PageScript
             ["checkbox", "menuitemcheckbox", "menuitemradio", "option", "radio", "switch", "treeitem"].includes(token)) ??
             (control instanceof HTMLOptionElement ? "option" : "");
           if (role === "") return "uncheckable";
-          return { checked: (attr(control, "aria-checked") ?? "").toLowerCase() === "true", radio: role === "radio" ? "aria" : null };
+          const aria = (attr(control, "aria-checked") ?? "").toLowerCase();
+          const radio = role === "radio" ? "aria" : null;
+          // A role that states neither leaves the state to the accessibility tree, which knows one set through ElementInternals.
+          return { checked: aria === "true", radio, unstated: !["true", "false", "mixed"].includes(aria) };
         }
         """;
 
@@ -2239,31 +2268,96 @@ internal static class PageScript
         }
         """;
 
-    // Reports the state a native checkbox or radio ends in, from the trusted change event it fires, before its page closes (upstream's
-    // watchChange, actions.ts). Returns null for any other control. The entry's promise resolves with the box's checked state, or null at `ms`
-    // or when stopped. The event is listened for on the window, or on the shadow root of a box inside one, with the timers the page's clock keeps.
+    // Reports the state a native checkbox or radio ends in, before its page closes (upstream's reportChecked, node-ops.ts). Returns null for
+    // any other control. The entry's promise resolves with the box's checked state, or null at `ms` or when stopped. Only the change of a
+    // trusted click that reached the box while its page was open counts, and the box is read after the app's own change listeners: the
+    // report listener moves behind them as the event arrives, so an app that reverts the box is seen. The timers are the ones the page's
+    // clock keeps.
     public const string WatchChange = """
         (control, ms) => {
           if (!(control instanceof HTMLInputElement)) return null;
           const input = control;
           const root = input.getRootNode();
-          const scope = root instanceof ShadowRoot ? root : window;
+          const last = root instanceof ShadowRoot ? root : window;
           const timers = window.__pwClock?.builtins ?? window;
           let resolve = () => undefined;
           const promise = new Promise((r) => {
             resolve = r;
           });
+          let landedOpen = false;
+          let timer;
           const done = (state) => {
-            scope.removeEventListener("change", changed);
             timers.clearTimeout(timer);
+            window.removeEventListener("click", clicked, true);
+            input.removeEventListener("click", clicked, true);
+            last.removeEventListener("change", arriving, true);
+            last.removeEventListener("change", changed);
             resolve(state);
           };
-          const changed = (event) => {
-            if (event.isTrusted && event.target === input) done(Reflect.get(HTMLInputElement.prototype, "checked", input) === true);
+          const clicked = (event) => {
+            if (event.composedPath().includes(input)) landedOpen = event.isTrusted && !window.closed;
           };
-          scope.addEventListener("change", changed);
-          const timer = timers.setTimeout(() => done(null), ms);
+          const changed = (event) => {
+            if (!landedOpen || !event.isTrusted || event.target !== input) return;
+            done(Reflect.get(HTMLInputElement.prototype, "checked", input) === true);
+          };
+          const arriving = (event) => {
+            if (!event.isTrusted || event.target !== input) return;
+            last.removeEventListener("change", changed);
+            last.addEventListener("change", changed);
+          };
+          window.addEventListener("click", clicked, true);
+          input.addEventListener("click", clicked, true);
+          last.addEventListener("change", arriving, true);
+          timer = timers.setTimeout(() => done(null), Math.min(Math.max(1, ms), 2 ** 31 - 1));
           return { promise, stop: () => done(null) };
+        }
+        """;
+
+    // The caret half of upstream's focus (node-ops.ts) that runs before it: a text field or textarea that does not hold focus gets its caret
+    // at the end, so typing appends and a focus handler that selects the content still wins. Answers whether it held focus already.
+    public const string CaretToEndBeforeFocus = """
+        (target) => {
+          const root = Node.prototype.getRootNode.call(target);
+          if ((root instanceof Document || root instanceof ShadowRoot) && root.activeElement === target) return true;
+          if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== null) {
+            const end = target.value.length;
+            if (target.selectionStart !== end || target.selectionEnd !== end) target.setSelectionRange(end, end);
+          }
+          return false;
+        }
+        """;
+
+    // The half that runs after it: a contenteditable element that took focus gets its caret after its last editable content, unless the app
+    // selected some of it.
+    public const string CaretToEndAfterFocus = """
+        (target) => {
+          const root = Node.prototype.getRootNode.call(target);
+          if (!(root instanceof Document || root instanceof ShadowRoot) || root.activeElement !== target) return;
+          if (!(target instanceof HTMLElement && target.isContentEditable) || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+          const doc = target.ownerDocument;
+          const selection = doc.getSelection();
+          const anchor = selection?.anchorNode ?? null;
+          if (selection === null || (!selection.isCollapsed && anchor !== null && target.contains(anchor))) return;
+          const walker = doc.createTreeWalker(target, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+            acceptNode: (at) => {
+              if (at.parentElement?.isContentEditable !== true) return NodeFilter.FILTER_REJECT;
+              if (at.nodeType === Node.TEXT_NODE) return /\S/.test(at.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+              return at.tagName === "BR" || !at.isContentEditable ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+            },
+          });
+          let last = null;
+          for (let at = walker.nextNode(); at !== null; at = walker.nextNode()) last = at;
+          const parent = last?.parentNode ?? null;
+          if (last === null || parent === null) {
+            selection.selectAllChildren(target);
+            selection.collapseToEnd();
+          } else if (last.nodeType === Node.TEXT_NODE) {
+            selection.collapse(last, last.data.length);
+          } else {
+            const index = [...parent.childNodes].indexOf(last);
+            selection.collapse(parent, last.tagName === "BR" ? index : index + 1);
+          }
         }
         """;
 
@@ -2338,6 +2432,15 @@ internal static class PageScript
           const borderLeft = Number.parseInt(ownStyle.borderLeftWidth || '', 10) || 0;
           const borderTop = Number.parseInt(ownStyle.borderTopWidth || '', 10) || 0;
           return { x: area.x + area.width / 2 - outer.x - borderLeft, y: area.y + area.height / 2 - outer.y - borderTop };
+        }
+        """;
+
+    // Whether the node is a part inside a contenteditable editing host, not the host itself (upstream's `whole` in fill, negated).
+    public const string IsEditorPart = """
+        (target) => {
+          if (!(target instanceof HTMLElement && target.isContentEditable) || target.matches("input, textarea, select")) return false;
+          const root = target.ownerDocument.documentElement;
+          return target.parentElement?.isContentEditable === true && target.parentElement !== root;
         }
         """;
 
@@ -2443,8 +2546,9 @@ internal static class PageScript
     // reaches it through the label. Returns that label, or null to click the control itself. The choice reads the control and its labels
     // only, past anything else on top (a loading mask, a modal): Playwright's checks on the label wait that out, or fail on it. Throws the
     // argument, UNRENDERED, while none of them is rendered (a dialog not open yet), since nothing tells the two apart then.
-    public const string PickStandIn = """
+    public const string PickStandIn = $$"""
         (node, unrendered) => {
+          {{InheritedZoom}}
           const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
           if (!(node instanceof HTMLInputElement) || (type !== "checkbox" && type !== "radio") || node.matches(":disabled")) {
             return null;
@@ -2462,8 +2566,11 @@ internal static class PageScript
           const doc = node.ownerDocument;
           const view = doc.defaultView;
           const parentOf = (at) => at.assignedSlot ?? at.parentElement ?? (at.parentNode instanceof ShadowRoot ? at.parentNode.host : null);
-          const deepAt = (x, y) => {
+          const deepAt = (clientX, clientY) => {
             if (typeof doc.elementFromPoint !== "function") return null;
+            const scale = inheritedZoom(doc);
+            const x = clientX * scale;
+            const y = clientY * scale;
             let hit = doc.elementFromPoint(x, y);
             let depth = 0;
             while (hit !== null && depth < 32) {
@@ -2618,6 +2725,27 @@ internal static class PageScript
         (node) => {
           const control = node instanceof HTMLInputElement ? node : node.closest("label")?.control;
           return control instanceof HTMLInputElement && control.type === "file";
+        }
+        """;
+
+    // Why an upload cannot set the file input yet, or null: upstream's shared checkFileInput (node-ops.ts).
+    public static readonly string FileInputBlocked = $$"""
+        (node) => {
+          const checked = ({{NodeOps.NodeOp}})(node, "{{NodeOps.CheckFileInput}}", []);
+          return checked.ok ? null : checked.reason;
+        }
+        """;
+
+    // Whether the node is a part of the focused editor that cannot take focus itself: upstream's focus op leaves focus on the editor
+    // for one (node-ops.ts), where Playwright's focus blurs it. A node that takes focus, such as a button, gets it here.
+    public const string IsPartOfFocusedEditor = """
+        (node) => {
+          if (!node.isContentEditable) return false;
+          let host = node;
+          while (host.parentElement?.isContentEditable === true) host = host.parentElement;
+          if (host === node || host.getRootNode().activeElement !== host) return false;
+          node.focus();
+          return host.getRootNode().activeElement === host;
         }
         """;
 
@@ -2899,6 +3027,12 @@ internal static class PageScript
     // Whether an element is a frame, the only element a frame locator can enter.
     public const string IsFrameElement = """
         (el) => el.tagName.toUpperCase() === "IFRAME" || el.tagName.toUpperCase() === "FRAME"
+        """;
+
+    // Whether an iframe element renders nothing: not displayed, or visibility hides it (upstream's frameHidden in markFrame). A frame
+    // with no size renders.
+    public const string IsUnrenderedFrame = """
+        (el) => getComputedStyle(el).visibility !== "visible" || (typeof el.checkVisibility === "function" && !el.checkVisibility())
         """;
 
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something

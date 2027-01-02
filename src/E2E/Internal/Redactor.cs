@@ -190,7 +190,7 @@ internal sealed class Redactor
     }
 
     /// <summary>The value inside a JSON string, as <c>JSON.stringify</c> writes it: a lone surrogate is escaped.</summary>
-    private static string JsonEscape(string text)
+    internal static string JsonEscape(string text)
     {
         var builder = new StringBuilder(text.Length);
         for (var index = 0; index < text.Length; index++)

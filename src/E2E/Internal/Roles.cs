@@ -17,10 +17,10 @@ internal static class Roles
 
     /// <summary>
     /// Roles whose node carries a value: the editable roles plus the controls a platform reports a value for without taking typed text
-    /// (a range input, a number stepper, a multiple select and its options).
+    /// (a range input, a number stepper, a multiple select).
     /// </summary>
     private static readonly HashSet<string> ValueRoles = new(
-        [.. EditableRoles, "spinbutton", "slider", "listbox", "option"],
+        [.. EditableRoles, "spinbutton", "slider", "listbox"],
         StringComparer.Ordinal
     );
 

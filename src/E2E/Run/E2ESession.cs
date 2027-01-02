@@ -85,6 +85,7 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly Lazy<Task<IReadOnlyList<Exception>>> _ending;
     private Func<Task<IReadOnlyList<Exception>>>? _hostedClose;
     private SessionEvents? _events;
+    private EarlyTraces? _earlyTraces;
     private AttemptGuestSessions? _guests;
 
     // Takes the release of the session's shared secrets, for an attempt that keeps them shared until its own end. Upstream's `holdSecrets`.
@@ -888,6 +889,7 @@ public sealed class E2ESession : IAsyncDisposable
             app.EngineName = scope.EngineName;
             app.Redact = text => scope.Redactor.Redact(text);
             app.Attach = scope.AttachArtifact;
+            recordings.BaseUrl = baseUrl;
             app.Recordings = recordings;
             app.SinkOf = () => scope.Artifacts?.Sink;
             app.UnreachableHint = unreachableHint;
@@ -1285,6 +1287,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _holdSecrets = options.HoldSecrets,
                     _config = options.Config,
                     _events = events,
+                    _earlyTraces = options.EarlyTraces,
                     _testTimeout = options.TestTimeout,
                     _attemptTimeout = attemptTimeout,
                     _newAttemptTimeout = NewAttemptTimeout,
@@ -1664,15 +1667,8 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        await restore(
-                saved.State,
-                OperationContext.Test with
-                {
-                    Screen = OperationContext.FirstScreen,
-                    Signal = linked.Token,
-                }
-            )
-            .ConfigureAwait(false);
+        var operation = OperationContext.Test with { Screen = OperationContext.FirstScreen, Signal = linked.Token };
+        await ReplacingPageAsync(() => restore(saved.State, operation), linked.Token).ConfigureAwait(false);
     }
 
     /// <summary>Discards this session's cookies, storage, and history, without reopening the app. What <c>context.storage.clear()</c> reads.</summary>
@@ -1684,15 +1680,65 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        await _scope
-            .Target.App.ResetAsync(
-                OperationContext.Test with
-                {
-                    Screen = OperationContext.FirstScreen,
-                    Signal = linked.Token,
-                }
+        var operation = OperationContext.Test with { Screen = OperationContext.FirstScreen, Signal = linked.Token };
+        await ReplacingPageAsync(() => _scope.Target.App.ResetAsync(operation), linked.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>How long a listing of the screens may hold up a call that replaces the page. Upstream's <c>SHOWN_SCREEN_BUDGET_MS</c>.</summary>
+    private static readonly TimeSpan ShownScreenBudget = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Runs a call that replaces the page, ending what a running recording covers before it. A refusal that left the same screen shown takes
+    /// that back. Upstream's <c>replacingPage</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private async Task ReplacingPageAsync(Func<Task> replace, CancellationToken cancellationToken)
+    {
+        if (Recordings.RecordedPageEnding(_scope.Target) is not { } pageStayed)
+        {
+            await replace().ConfigureAwait(false);
+            return;
+        }
+
+        var shown = await ShownScreenAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await replace().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            if (
+                ErrorSerializer.Classify(cause).Code is "SESSION_INVALID" or "UNSUPPORTED_CAPABILITY"
+                && shown is not null
+                && shown == await ShownScreenAsync(cancellationToken).ConfigureAwait(false)
             )
-            .ConfigureAwait(false);
+            {
+                pageStayed();
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The active screen's id, or null where the screens cannot be listed in time. Upstream's <c>shownScreen</c>.</summary>
+    private async Task<string?> ShownScreenAsync(CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(ShownScreenBudget);
+        try
+        {
+            var operation = OperationContext.DiagnosticCall(OperationContext.Test with { Timeout = ShownScreenBudget });
+            var screens = await _scope
+                .Target.Windows.ListAsync(operation with { Signal = linked.Token })
+                .WaitAsync(linked.Token)
+                .ConfigureAwait(false);
+            return screens.FirstOrDefault(screen => screen.Active)?.Id;
+        }
+#pragma warning disable CA1031 // Upstream reads a listing that fails as no screen.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
     }
 
     /// <summary>Runs one <c>context.storage.*</c> call as a recorded step of this session, as upstream's <c>steps.run('app', …)</c> does.</summary>
@@ -1953,6 +1999,12 @@ public sealed class E2ESession : IAsyncDisposable
         while (TakeStray() is { } after)
         {
             abandoned.Add(after);
+        }
+
+        // Last, so that the wait hides nothing the body left running: what a matcher must finish before the teardown (upstream's `bodyPolls.settle()`).
+        if (_publishedAttempt?.Polls is { } bodyPolls)
+        {
+            await bodyPolls.SettleAsync().ConfigureAwait(false);
         }
 
         return abandoned;
@@ -2975,6 +3027,10 @@ public sealed class E2ESession : IAsyncDisposable
         return null;
     }
 
+    // Tells report.json of a page the run writes again once it ended, as the first write may have failed. Static, so it keeps no session alive.
+    private static Action TraceTold(string projectRoot, string resultsRoot, string resultId, string file) =>
+        () => ReportFile.SetTrace(resultsRoot, resultId, Path.GetRelativePath(projectRoot, file).Replace('\\', '/'));
+
     // The page is a courtesy as well: one that cannot be written must not hide the test's own result.
     private async Task WriteTracePageAsync()
     {
@@ -3064,17 +3120,37 @@ public sealed class E2ESession : IAsyncDisposable
             _events?.Finished(report.Run.Results[0], trace.ResultsRoot, redact);
             if (traced)
             {
-                var pages = await TracePages
-                    .WriteTracePagesAsync(
-                        report,
-                        new HashSet<string>(StringComparer.Ordinal) { id },
-                        new WriteTracePagesOptions(_scope.ProjectRoot!, trace.ResultsRoot, trace.CacheDir),
-                        redact
-                    )
-                    .ConfigureAwait(false);
-                foreach (var (resultId, page) in pages)
+                var early = _earlyTraces;
+                var resultsRoot = trace.ResultsRoot;
+                var projectRoot = _scope.ProjectRoot!;
+                try
                 {
-                    ReportFile.SetTrace(trace.ResultsRoot, resultId, page);
+                    var pages = await TracePages
+                        .WriteTracePagesAsync(
+                            report,
+                            new HashSet<string>(StringComparer.Ordinal) { id },
+                            new WriteTracePagesOptions(
+                                projectRoot,
+                                resultsRoot,
+                                trace.CacheDir,
+                                Running: early is not null
+                            ),
+                            redact,
+                            onPage: early is null
+                                ? null
+                                : (file, page) => early.Add(file, page, TraceTold(projectRoot, resultsRoot, id, file))
+                        )
+                        .ConfigureAwait(false);
+                    foreach (var (resultId, page) in pages)
+                    {
+                        ReportFile.SetTrace(resultsRoot, resultId, page);
+                    }
+                }
+#pragma warning disable CA1031 // The page is written again when the run ends, which says what stops it then.
+                catch (Exception ex) when (early is not null && ex is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    early.Failed(_scope.Redactor.Redact(ex.Message));
                 }
             }
 
@@ -3713,6 +3789,8 @@ internal sealed record E2ESessionOptions
 
     /// <summary>The video this session records, in place of what the target's mode says. Upstream's <c>video</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal VideoRecording? VideoRecording { get; init; }
+
+    internal EarlyTraces? EarlyTraces { get; init; }
 
     /// <summary>Whether this attempt fails on the app's uncaught errors, and its session reports none: only a session's handle knows, so the check runs after it opens (upstream's <c>failOnAppError</c>).</summary>
     internal bool FailOnAppError { get; init; }

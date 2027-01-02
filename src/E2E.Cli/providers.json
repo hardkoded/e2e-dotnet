@@ -85,5 +85,6 @@
       "comment": "Your SuperGrok subscription serves the model; sign in once with `e2e login spacexsi`, `e2e models spacexsi` lists the ids.",
       "login": "spacexsi"
     }
-  ]
+  ],
+  "observability": []
 }

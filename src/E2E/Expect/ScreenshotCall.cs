@@ -151,8 +151,8 @@ internal static partial class ScreenshotAssertion
     }
 
     /// <summary>
-    /// A name for an unnamed call: the test's title path, dashed and cut to the byte limit, so titles that differ only in
-    /// symbols, case, or spacing do not share a file, and a count, <c>checkout-pays-by-card-1</c>. A context
+    /// A name for an unnamed call: the test's title path, lowercase, dashed and cut to the byte limit
+    /// (<see cref="ScreenshotContext.UnnamedScreenshotTitle"/>), and a count, <c>checkout-pays-by-card-1</c>. A context
     /// <c>launch()</c> made adds its key: <c>checkout-pays-by-card--alice-1</c>.
     /// </summary>
     private static string UnnamedStem(ScreenshotContext store)

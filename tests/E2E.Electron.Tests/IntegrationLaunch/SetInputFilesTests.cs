@@ -107,6 +107,22 @@ public sealed class SetInputFilesTests : IAsyncLifetime
             "takes a directory"
         );
         Assert.Equal(uploaded, await page_.TitleAsync());
+
+        var large = Path.Combine(Path.GetTempPath(), "e2e-electron-folder-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(large);
+        _folders.Add(large);
+        for (var i = 0; i < 500; i++)
+        {
+            File.WriteAllText(Path.Combine(large, $"{i}.txt"), "");
+        }
+
+        Task<int> ListedCountAsync() => page_.EvaluateAsync<int>("() => document.title.split(',').length");
+        // The action returns only once the input holds every file.
+        await on.PerformAsync(await on.ByTestIdAsync("folder"), new LocatorAction.SetInputFiles([large]));
+        Assert.Equal(500, await ListedCountAsync());
+        await page_.EvaluateAsync<string>("() => (document.title = '')");
+        await on.PerformAsync(await on.NamedAsync("button", "Pick folder"), new LocatorAction.SetInputFiles([large]));
+        Assert.Equal(500, await ListedCountAsync());
     }
 
     [Fact]

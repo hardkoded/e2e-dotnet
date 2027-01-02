@@ -56,6 +56,85 @@ public sealed class RecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task Goes_on_to_the_next_window_when_a_window_never_answers_with_its_size()
+    {
+        // upstream: describe.skipIf(process.platform === 'win32'); the encoder below is a shell script.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = Directory.CreateTempSubdirectory("e2e-electron-video-").FullName;
+        _directories.Add(directory);
+        var encoder = Path.Combine(directory, "ffmpeg.sh");
+        await File.WriteAllTextAsync(encoder, "#!/bin/sh\ncat > /dev/null\n");
+        File.SetUnixFileMode(encoder, (UnixFileMode)0b111_101_101);
+        var one = new FakePage();
+        var busy = new FakePage();
+        busy.Hold("Runtime.evaluate");
+        var recorder = new Recorder(encoder, directory, "video.webm");
+        try
+        {
+            recorder.Follow(one.Page);
+            recorder.Follow(busy.Page);
+            recorder.Follow(one.Page);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (one.Sent.Count(method => method == "Page.startScreencast") < 2)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "the recording never went back to the first window");
+                await Task.Delay(20);
+            }
+        }
+        finally
+        {
+            await recorder.AbandonAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Kills_an_encoder_that_is_still_closing_when_the_recording_runs_out_of_close_time()
+    {
+        // upstream: describe.skipIf(process.platform === 'win32'); the encoder below is a shell script.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = Directory.CreateTempSubdirectory("e2e-electron-video-").FullName;
+        _directories.Add(directory);
+        var encoder = Path.Combine(directory, "ffmpeg.sh");
+        await File.WriteAllTextAsync(encoder, "#!/bin/sh\nexec sleep 60\n");
+        File.SetUnixFileMode(encoder, (UnixFileMode)0b111_101_101);
+        var page = new FakePage();
+        async Task SentAsync(string method)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!page.Sent.Contains(method))
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"{method} was never sent");
+                await Task.Delay(10);
+            }
+        }
+
+        var recorder = new Recorder(encoder, directory, "video.webm");
+        try
+        {
+            recorder.Follow(page.Page);
+            await SentAsync("Page.captureScreenshot");
+            page.Hold("Page.stopScreencast");
+            var stopping = System.Diagnostics.Stopwatch.StartNew();
+            var failed = await Assert.ThrowsAsync<EngineException>(() => recorder.StopAsync());
+            Assert.Contains("ffmpeg was killed", failed.Message, StringComparison.Ordinal);
+            // The stop's own deadline killed it: an encoder's own, started after the held screencast stop, would end later.
+            Assert.True(stopping.Elapsed < TimeSpan.FromSeconds(11.5), $"stopped after {stopping.Elapsed}");
+        }
+        finally
+        {
+            await recorder.AbandonAsync();
+        }
+    }
+
+    [Fact]
     public async Task Encodes_the_repeats_of_a_still_window_as_it_stays_still_not_all_at_once_when_the_recording_stops()
     {
         // upstream: describe.skipIf(process.platform === 'win32'); the encoder below is a shell script.
@@ -151,7 +230,7 @@ public sealed class RecorderTests : IDisposable
         private static string AnswerOf(string method) =>
             method switch
             {
-                "Page.getLayoutMetrics" => """{"cssVisualViewport":{"clientWidth":100,"clientHeight":100}}""",
+                "Runtime.evaluate" => """{"result":{"value":[100,100]}}""",
                 "Page.captureScreenshot" => """{"data":"AAAA"}""",
                 _ => "{}",
             };

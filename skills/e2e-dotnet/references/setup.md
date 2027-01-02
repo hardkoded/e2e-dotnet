@@ -45,7 +45,7 @@ directory and an `ExampleTests.cs`. A flag per question overrides one default
 (`--engine`, `--gateway`, `--endpoint`, `--model`, `--skills`, `--mcp`, `--ci`,
 `--framework xunit|tunit` (NUnit is the default), `--install`, `--example
 <name>`); `e2e init --help` lists the values. `--engine`, `--gateway`,
-`--endpoint`, and `--model` apply to a new config only. The gateway question also reads `providers.json` from `main` of hardkoded/e2e-dotnet, so a provider added there is offered without a release; offline it offers the shipped list, and `--gateway` takes shipped ids only. Without `--model`, the wizard lists the models Vercel AI Gateway or OpenRouter serves for agent steps, in a searchable picker; offline it writes the gateway's default. `--engine electron` scaffolds an `electron` target (`app.appPath: "."`, which you point at your app) and an `ElectronTest` example; `--ci` writes no job for it, since an Electron app needs a display (`xvfb-run` on Linux). Init leaves an existing config
+`--endpoint`, and `--model` apply to a new config only. The gateway question also reads `providers.json` from `main` of hardkoded/e2e-dotnet, so a provider added there is offered without a release; offline it offers the shipped list, and `--gateway` takes shipped ids only. An added provider with a `priority` is listed first and preselected. When that file names an observability reporter (this release ships none), init asks about it after the model, adds it to `reporters` with its package, and names `set <KEY>` for an unset key. Without `--model`, the wizard lists the models Vercel AI Gateway or OpenRouter serves for agent steps, in a searchable picker; offline it writes the gateway's default. `--engine electron` scaffolds an `electron` target (`app.appPath: "."`, which you point at your app) and an `ElectronTest` example; `--ci` writes no job for it, since an Electron app needs a display (`xvfb-run` on Linux). Init leaves an existing config
 alone, refreshes the skill and MCP entries on a re-run, and never writes
 through a symlink. A subscription gateway needs its sign-in before the first
 run (`e2e login <provider>`). `--gateway claude-code` and `--gateway codex` write
@@ -129,8 +129,8 @@ Pick the model in `agents.<name>.provider` and `model`:
 - A Claude Pro or Max plan cannot serve the agent. Use Copilot or an API key.
 - A model request that fails on the network or with a 408, 409, 429, or 5xx
   answer is sent again up to 5 times.
-- Logins live in `~/.config/e2e/oauth.json`, the file upstream's `npx e2e
-  login` writes, so a login made with either tool serves both.
+- Logins live in `~/.config/e2e/oauth.json`, the file upstream's
+  `e2e login` writes, so a login made with either tool serves both.
 - Subscriptions are for local runs. Use API keys in CI.
 
 Full reference: docs/features/signing-in.md, docs/reference/environment.mdx.

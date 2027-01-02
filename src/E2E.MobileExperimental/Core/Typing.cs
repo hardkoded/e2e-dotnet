@@ -434,7 +434,7 @@ internal static class Typing
         return false;
     }
 
-    private static bool IsAlphanumeric(Rune rune) => IsAlphabetic(rune) || Rune.IsNumber(rune);
+    internal static bool IsAlphanumeric(Rune rune) => IsAlphabetic(rune) || Rune.IsNumber(rune);
 
     private static Kind KindOf(Rune rune) =>
         IsAlphabetic(rune) ? Kind.Letter

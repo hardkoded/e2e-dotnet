@@ -184,6 +184,15 @@ internal static class Locate
             );
         }
 
+        if (expression is not null && answer.Truncated)
+        {
+            // A read cut at its node cap can leave a match out, so neither no match nor the last of several is what the window holds: the
+            // locator reads again until its deadline.
+            throw ElectronErrors.Stale(
+                $"the window was read only in part (more than {MaxLocateNodes} elements), so its matches may not be all of them"
+            );
+        }
+
         var read = Built(window, generation, answer, answer, false);
         string IdOf(string id) => Windows.NodeId(window, generation, id);
         return new LocateRead(
@@ -666,14 +675,6 @@ internal static class Locate
         }
 
         var nodes = ExpressionResolution.ResolveExpression(resolved, [located.Read.Root], options);
-        // A read cut at its node cap can leave a match out, so neither no match nor the last of several is what the window holds: the locator reads again until its deadline.
-        if (located.Read.Truncated)
-        {
-            throw ElectronErrors.Stale(
-                $"the window was read only in part (more than {MaxLocateNodes} elements), so its matches may not be all of them"
-            );
-        }
-
         return new Located(nodes, located.Screen);
     }
 }

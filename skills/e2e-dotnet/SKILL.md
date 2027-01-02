@@ -22,7 +22,9 @@ answered to fade.
 
 Read the one reference that matches the request before doing anything else.
 Each stands on its own; a reference names another topic only for a side
-trip. The installed tool prints the same text with `e2e guide <topic>`
+trip. Commands in this skill use the installed `e2e` tool, which stops
+instead of downloading a missing e2e.
+The installed tool prints the same text with `e2e guide <topic>`
 (`e2e guide` alone prints this page), and `e2e mcp` serves it as
 `e2e://guide/<topic>`, and `e2e session` drives the same live
 session from a shell without an MCP client. Differences from the TypeScript
@@ -238,9 +240,11 @@ of either cancels the other, is a run error, and no test runs.
   `WebContext.WaitForURLAsync` waits on the active tab. A string is a URL glob (a
   URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
   default timeout is the test timeout.
-- **Drags with the mouse (web):** `DragToAsync` scrolls a drop target that shows into view before the press, and fails `NOT_ACTIONABLE`, with nothing pressed, when the target cannot take the drag then. A drag given up after the press cancels an active HTML5 drag instead of dropping it, and otherwise releases the button off the page, so nothing drops and the pressed source is not clicked.
+- **Drags with the mouse (web):** `DragToAsync` scrolls a drop target that shows into view before the press, and fails `NOT_ACTIONABLE`, with nothing pressed, when the target cannot take the drag then. A drag given up after the press cancels an active HTML5 drag instead of dropping it, and otherwise releases the button off the page, so nothing drops and the pressed source is not clicked. Locate a drop target that stays hidden until the press with `GetByTestId()` or `WebContext.Locator()`, not by role.
+- **Appending text (web):** `FocusAsync` and `PressSequentiallyAsync` put the caret at the end of a text field, textarea, or contenteditable element that did not have focus. `email` and `number` inputs have no caret to set.
 - **Swipes on a node with the mouse (web):** `Locator.SwipeAsync` waits for the node, scrolls it into view, and wheels `Distance` of its box at a point the wheel reaches, so a scroll container inside the node that covers its centre does not take the wheel. A node with no box on screen fails `NOT_ACTIONABLE`.
 - **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). A swipe's first move goes just past the touch slop, as upstream's `panStart` does, and a swipe that ends while the finger still moves lets the page coast on. `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own, and an engine that declares no `ReplayProfile` keys its recordings on them.
+- **A failed launch:** it throws the failure. If a direct `Launch.LaunchAsync(engine)` cannot clean up either, it throws an `AggregateException` of the failure, then each cleanup failure; the failure's code is in `Data["code"]`, so `catch (E2EException)` does not see that case.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns one context; `Launch.Prepare` shares one worker between several.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
@@ -253,11 +257,12 @@ of either cancels the other, is a run error, and no test runs.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device `ClearAsync` resets the app's
   permissions with its data (on an iOS simulator too: a local or Limrun one keeps notifications, and a runtime that cannot reset them, or a Revyl that
-  declines, keeps them all), and the next `App.OpenAsync()` applies the configured permissions again. On a local iOS simulator it also empties the app's App Groups, so other apps that share a group lose that data too. On a supported mobile device (a local iOS simulator on macOS, a local Android
+  declines, keeps them all), and the next `App.OpenAsync()` applies the configured permissions again. On a local iOS simulator it also clears a `UserDefaults` value the app wrote just before the call, and empties the app's App Groups, so other apps that share a group lose that data too. On a supported mobile device (a local iOS simulator on macOS, a local Android
   emulator or device, or a leased device whose `IDeviceProvider.Storage` is set) `GetAsync()` reads the app's persisted data and `SetAsync` replaces
   it, so `[E2ESetup]` and `[E2ESession]` work there (topic `mobile`, "Session storage"); a physical iOS device, a remote daemon, an attached
   session, and a provider without `Storage` fail with `UNSUPPORTED_CAPABILITY`.
 - **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` quits it and launches it again on the same data. `ElectronAppOpenOptions` also takes `LaunchArguments`, `Env` and `Cwd`, added to the target's for that one launch (the next launch uses the target's defaults); a running app refuses them without `Restart` with `INVALID_ARGUMENT`. A window that reads `about:blank` counts as loaded only once `Target.getTargetInfo` names that address too. A launch whose engine cannot attach to the app's windows fails at once with `ENGINE_FAILURE` (`could not attach to the app's windows: ...`), unless the window or app closed, which the app's quit reports. A launch that fails before it opens keeps the last stderr line in its failure (only its length when it has no newline and another process still holds stderr open). On Electron, `FillAsync` on an element inside a `contenteditable` editor marked `aria-readonly="true"` fails with `it is read-only`.
+- **Video review (experimental):** with the `E2E.VideoReview` package and `using E2E.Experimental.VideoReview;`, `await Expect.That(new VideoWindow(videos, start)).ToPassVideoReviewAsync(new VideoAssertionOptions { Reference = reference, Duration = duration, Native = new NativeReview { Provider = OpenAIProvider.Create(), Model = "gpt-6.3-astra", Prompt = "The panel stays visible.", AllowUnredactedUpload = true } })` (`OpenAIProvider` is in `Vercel.AI.OpenAI`) has a model judge a recorded action against a reference recording. `videos` is the list `StopRecordingAsync` returned, unchanged; it needs `E2E_FFMPEG_PATH`, uploads unmasked video (test apps with test data only), is refused once the process knows an app secret, and never runs inside `ToPassAsync` or `Expect.Poll`. Keep the locator checks beside it.
 - **Recording a span:** `Screen.StartRecordingAsync()` and `Screen.StopRecordingAsync()` record one span as video, with the test's `video` off. A stop fails with `ACTION_FAILED` when nothing was shown while recording.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. `Redirected` is true when at least one redirect hop was followed, even when a redirect loop returns to the requested URL. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. A `CancellationSignal` gives a cancel a reason: the aborted call's `InnerException` holds it by identity, and e2e's failure text and reports omit it (`APIRequestError.ToString()` can still show it). `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await LaunchAsync(new TestLaunchOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is required; also `E2ESession.LaunchAsync`, and the `launch` fixture of a hook)
@@ -349,6 +354,12 @@ of either cancels the other, is a run error, and no test runs.
 - **Electron reload and back** fail with `ACTION_FAILED` when the page does not
   load. Input to a window whose renderer crashed fails with `APP_NOT_OPEN`;
   recover it with `ReloadAsync()` or `BackAsync()`.
+- **Electron results and failures:** an `EvaluateAsync` result that holds a
+  `Map`, `Set`, `Error`, or class instance with no fields is
+  `INVALID_ARGUMENT` (a value with `toJSON()` comes back as that). Locator
+  reads with no open window fail with `APP_NOT_OPEN`, a download the server
+  answers with an error fails its wait with `ACTION_FAILED`, and a video that
+  moves to a much larger window goes on in a new part.
   A browser provider that serves `Downloads` gets each file back through
   `ReadAsync(lease, file, context, ct)`; the `BrowserDownloadContext` carries
   `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
@@ -381,6 +392,11 @@ of either cancels the other, is a run error, and no test runs.
   The agent reads `<secret:name>` for a value in a tool's description and its schema's `description`, `title` and `$comment`; keep secrets out of the rest of a tool definition.
 - With a decision model and a text model, the executor offers `upload` on file inputs and on buttons and links
   that open a file chooser.
+- **Safe targets and data:** test local or preview apps with synthetic
+  data. Ask before a test or exploration touches production, uses a real
+  account, spends money or messages people. Agent steps can send page
+  text and screenshots to the configured model provider. Check reports,
+  traces and videos for private data before sharing them.
 - **Reuse existing code:** extend the existing tests, helpers, and page
   objects instead of duplicating setup or locators.
 - **Agent instructions:** one goal per test, the wording on screen, real

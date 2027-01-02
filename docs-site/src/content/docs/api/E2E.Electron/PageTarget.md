@@ -297,6 +297,21 @@ The page's touchscreen. Upstream's `touchscreen`.
 
 **Value:** [Touchscreen](/api/E2E.Engine.Cdp/Touchscreen/)
 
+<a id="E2E_Electron_PageTarget_UnreachableUrl_"></a>
+<a id="E2E_Electron_PageTarget_UnreachableUrl"></a>
+
+### UnreachableUrl
+
+
+```csharp
+public string? UnreachableUrl { get; }
+```
+
+
+The address the current document stands in for, when it did not load. Upstream's `unreachableUrl`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 ## Methods
 
 <a id="E2E_Electron_PageTarget_BringToFrontAsync_"></a>
@@ -948,6 +963,26 @@ Makes the page's keys reach it, before keyboard input. Upstream's `takeKeyboard`
 | `check` | [Action](https://learn.microsoft.com/dotnet/api/system.action) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_PageTarget_TargetNavigated_"></a>
+<a id="E2E_Electron_PageTarget_TargetNavigated_System_String_"></a>
+
+### TargetNavigated(string)
+
+
+```csharp
+public void TargetNavigated(string url)
+```
+
+
+The browser says the page's target is at `url`. For a page that did not load it names the address that failed, while the
+document is the error page, whose address the page keeps. Upstream's `targetNavigated`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 <a id="E2E_Electron_PageTarget_Thrown_"></a>
 <a id="E2E_Electron_PageTarget_Thrown_System_Text_Json_JsonElement_"></a>

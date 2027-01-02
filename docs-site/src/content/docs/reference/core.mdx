@@ -49,6 +49,8 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 
 `LaunchAsync` installs no signal handlers. For Ctrl-C, cancel your own token from your `Console.CancelKeyPress` handler and close each context with `await using` or in `finally`.
 
+If `LaunchAsync` fails and cannot clean up either, it throws an `AggregateException` that holds the launch failure first, then each cleanup failure. The launch failure's code, when it has one, is in `Data["code"]`.
+
 | Throws | When |
 | --- | --- |
 | `INVALID_ARGUMENT` | The engine is null, `Timeout` is zero or infinite, `Overrides` is not an object or not JSON-safe, or `App` has a field the engine does not take. |

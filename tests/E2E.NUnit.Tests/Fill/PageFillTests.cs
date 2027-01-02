@@ -381,6 +381,8 @@ public sealed partial class PageFillTests : PlaywrightTest
         await WebContext.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
         await WebContext.Locator("input").FillAsync("42");
         Assert.That(await WebContext.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo("42"));
+        await WebContext.Locator("input").FillAsync(" 7 ");
+        Assert.That(await WebContext.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo("7"));
     }
 
     [Test]

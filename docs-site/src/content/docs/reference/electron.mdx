@@ -157,6 +157,7 @@ The app is the target's `app`, documented under [the app under test](/reference/
 - `app.launchArguments` holds the switches every launch gets: your app's own, and Electron's or Chromium's, such as `--lang=en-US`.
 - `App.OpenAsync()` launches the app and waits for a window to load. On an app that already runs it keeps that app and does not wait for a window again. Any window counts, so a splash screen may close first. `Screen` then reads the window that loaded.
 - Every test starts on an empty user-data directory of its own and ends with the app quit. `App.OpenAsync()` keeps an app that runs, `App.OpenAsync(new AppOpenOptions { Restart = true })` and `App.RestartAsync()` relaunch on the same data, and `Context.Storage.ClearAsync()` quits the app and empties its data, leaving it closed until the next `App.OpenAsync()`.
+- On macOS and Linux, the engine ends the instance that the app starts with Electron's `app.relaunch()` when the old one quits. Call `App.OpenAsync()` to launch the app again.
 - `Screen.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, with `ACTION_FAILED` when the page does not load, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
 
 | Throws | When |
@@ -164,7 +165,7 @@ The app is the target's `app`, documented under [the app under test](/reference/
 | `INVALID_CONFIG` | At config load: an `app.url`, an `app.bundleId`, or `app.permissions`; neither `app.appPath` nor `ExecutablePath`; or an `app.launchArguments` entry the engine owns (see [Launch arguments](#launch-arguments)). |
 | `INVALID_CONFIG` | When the worker starts: `app.appPath` does not name an app the binary can run. The message says what is wrong with the path. |
 | `APP_NOT_OPEN` | The app quit before it opened a window, or right after it opened its first one. The message quotes the last lines the app wrote to stderr; a line over 500 characters shows only its length, and so does a last line with no newline while another process still holds stderr open. |
-| `APP_NOT_OPEN` | No window loaded a page in the launch's time: the app opened none, its windows loaded nothing, or Electron never became ready. The message says which, and on macOS suggests `--use-mock-keychain` for an app that waits on a keychain prompt. |
+| `APP_NOT_OPEN` | No window loaded a page in the launch's time: the app opened none, its windows loaded nothing or could not load their page, or Electron never became ready. The message says which and names a page that did not load, and on macOS suggests `--use-mock-keychain` for an app that waits on a keychain prompt. |
 | `ENGINE_FAILURE` | The operating system refused to start the binary, or the engine could not attach to the app's windows. |
 
 #### Launch arguments
@@ -209,7 +210,7 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 | Locate | Every `Screen` query, and CSS selectors through [`Locator`](#locator) on a screen's `ElectronScreenMembers`. |
 | `MeasureViewportIntersection` | `ToBeInViewportAsync`. |
 | `Back`, `Restart`, `Reset` | `BackAsync`, `RestartAsync`, `ClearStateAsync` (served as `Context.Storage.ClearAsync()`), and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector cannot say, so it is not waited for); with `AppOpenOptions.Restart` it launches it again. The agent cannot close the app's only window. |
-| Artifacts | Screenshots of the window, or with `FullPage` of the whole page, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
+| Artifacts | Screenshots of the window, or with `FullPage` of the whole page, and video as `video/001.webm`. Recordings made with `Screen.StartRecordingAsync` go to `recordings/001-<name>.webm`, `recordings/002-<name>.webm`, and so on. When a video moves to a much larger window, its next part takes the next number, or ends in `-part<n>.webm` for a recording. |
 | `Storage` | Not declared. A setup test fails with `UNSUPPORTED_CAPABILITY` when it saves its session. |
 
 ### The Electron context
@@ -336,12 +337,12 @@ await ElectronApp.EvaluateAsync(
 - It is sent as source text: it cannot close over the test's variables, so pass them as the argument.
 - `require` is not in scope inside it. Use the `electron` argument or `process.getBuiltinModule('node:fs')`.
 - The argument must be plain JSON: strings, finite numbers, booleans, `null`, and arrays and plain objects of them. A non-finite number or any other object is refused rather than changed on the way, as in the web engine's `EvaluateAsync`.
-- A promise is awaited. The result comes back as plain data: a function or a symbol is left out, as is a reference back to an object that holds it and anything nested more than 32 levels deep. A `bigint` comes back as a string and a `Date` as its JSON string.
+- A promise is awaited. The result comes back as plain data: a function or a symbol is left out, as is a reference back to an object that holds it and anything nested more than 32 levels deep. A `bigint` comes back as a string. A value with a `toJSON()` method, such as a `Date`, a `URL`, or a `DOMRect`, comes back as what `toJSON()` returns. A `Map`, a `Set`, an `Error`, or another class instance that would come back with no fields, such as a DOM element or a `NodeList`, is refused: copy the fields you need into a plain object, or return nothing. Any other class instance comes back as its own enumerable fields, leaving out the values among them that would be refused.
 
 | Throws | When |
 | --- | --- |
 | `POLICY_DENIED` | The argument is or holds a secret. |
-| `INVALID_ARGUMENT` | The argument is not JSON, or the function is not a function expression. |
+| `INVALID_ARGUMENT` | The argument is not JSON, the result holds a `Map`, `Set`, `Error`, or class instance with no fields and no `toJSON()`, or the function is not a function expression. |
 | `EVALUATE_FAILED` | The function threw. The error carries its message. |
 | `UNSUPPORTED_CAPABILITY` | The main process opened no inspector, as a packaged app built with the `EnableNodeCliInspectArguments` fuse off does. |
 | `APP_NOT_OPEN` | The app is not running, or quit while the function ran. |
@@ -607,7 +608,7 @@ await window.ReloadAsync();
 | --- | --- |
 | `ACTION_FAILED` | `ActivateAsync`, `EvaluateAsync`, or `ReloadAsync` on a window that has closed, or a `ReloadAsync` whose page does not load. |
 | `POLICY_DENIED` | `EvaluateAsync` with an argument that is or holds a secret. |
-| `INVALID_ARGUMENT` | `EvaluateAsync` with an argument that is not JSON, or a function that is not a function expression. |
+| `INVALID_ARGUMENT` | `EvaluateAsync` with an argument that is not JSON, a result that holds a `Map`, `Set`, `Error`, or class instance with no fields and no `toJSON()`, or a function that is not a function expression. |
 | `EVALUATE_FAILED` | The function `EvaluateAsync` ran threw. |
 
 ## Behavior on Electron
@@ -622,15 +623,16 @@ These hold on an Electron target and differ from a web target.
 | Clipboard | The app uses your OS clipboard, so a test's copy overwrites yours. Run one worker for clipboard tests. |
 | Theme and locale | `prefers-color-scheme` follows `nativeTheme` and the OS. Chromium UI strings follow the OS locale; add `--lang=en-US` to `app.launchArguments` to pin English. |
 | Long press | Holds for 800 ms by default, compared to 500 ms on the web. |
-| Upload | `SetInputFilesAsync` attaches files by path, resolved from the project root, or from memory, where a file keeps the `Name` and `MimeType` you give it. A file from memory has no path on disk, so `webUtils.getPathForFile()` returns an empty string for it: use a file path when the Electron app needs a disk-backed file. It works on a file `<input>` and on a button that opens a file chooser, and no files clears an input. An input with `webkitdirectory` takes one directory, alone, and gets the files under it. A path that names no file, a directory for any other input or beside other paths, files for an input with `webkitdirectory`, or a path that the file system cannot look up (a name too long, a link loop) is `INVALID_ARGUMENT`, and so are several files for a chooser that takes one. |
+| Upload | `SetInputFilesAsync` waits until a file input is enabled and not inert, and for a directory until the input holds its files. It attaches files by path, resolved from the project root, or from memory, where a file keeps the `Name` and `MimeType` you give it. A file from memory has no path on disk, so `webUtils.getPathForFile()` returns an empty string for it: use a file path when the Electron app needs a disk-backed file. It works on a file `<input>` and on a button that opens a file chooser, and no files clears an input. An input with `webkitdirectory` takes one directory, alone, and gets the files under it. A path that names no file, a directory for any other input or beside other paths, files for an input with `webkitdirectory`, or a path that the file system cannot look up (a name too long, a link loop) is `INVALID_ARGUMENT`, and so are several files for a chooser that takes one. |
 | Read-only editors | `FillAsync()` on an element inside a `contenteditable` editor marked `aria-readonly="true"` fails with `it is read-only`. |
+| Preload scripts | Each window's `webPreferences.preload` script also runs once in the window's first `about:blank` page, before the page the window loads, so its side effects and `App.Logs` lines happen twice. Skip its side effects when `location.href` is `'about:blank'`, unless the window loads `about:blank` on purpose. |
 | Crashed renderers | A crashed window fails reads and input with `APP_NOT_OPEN` until you reload it with `ReloadAsync()` or restart the app. A crash also adds an error to `App.Errors` and that window's `Errors`. See [Console logs and errors](#console-logs-and-errors). |
-| Video | The recording follows the active window, through `App.RestartAsync()` too, and is saved as one `.webm`. Encoding needs ffmpeg with VP9: the one `E2E_FFMPEG_PATH` names, else the one the engine downloaded before and keeps in the e2e cache, else the one on your `PATH`, else one the engine downloads on the first recording. A download that fails, or takes longer than 5 minutes, fails the recording with `ELECTRON_INSTALL_FAILED`, and the next recording tries again. On a platform with no build to download, recording fails with `UNSUPPORTED_CAPABILITY` until you set `E2E_FFMPEG_PATH`. |
+| Video | The recording follows the active window, through `App.RestartAsync()` too, and is saved as one `.webm`. When it moves to a window more than a quarter wider or taller than the video, it goes on in a new `.webm` large enough for both windows, so a splash window does not shrink the main window. Encoding needs ffmpeg with VP9: the one `E2E_FFMPEG_PATH` names, else the one the engine downloaded before and keeps in the e2e cache, else the one on your `PATH`, else one the engine downloads on the first recording. A download that fails, or takes longer than 5 minutes, fails the recording with `ELECTRON_INSTALL_FAILED`, and the next recording tries again. On a platform with no build to download, recording fails with `UNSUPPORTED_CAPABILITY` until you set `E2E_FFMPEG_PATH`. |
 | Headless mode | Electron always opens windows unless your app hides them, and `--headed` has no effect. On Linux CI, run under `xvfb-run`. |
 
 ### Not supported yet
 
-- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it. Keyboard input to that screen first focuses its `<webview>` element in the host window, and fails with `ACTION_FAILED` when the element cannot take focus. In a packaged app built with the `EnableNodeCliInspectArguments` fuse off, the engine finds the element by the guest's URL, so input also fails when two `<webview>` elements in one window show the same URL.
+- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it. Keyboard input to that screen first focuses its `<webview>` element in the host window, and fails with `ACTION_FAILED` when the element cannot take focus. In a packaged app built with the `EnableNodeCliInspectArguments` fuse off, the engine finds the element by the guest's URL, so input also fails when two `<webview>` elements in one window show the same URL. Keyboard input to the host window while its `<webview>` has focus, such as after a `TapAtAsync()` into the guest, goes to the guest.
 - Routes and cookies. Use `session.defaultSession` in [`ElectronApp.EvaluateAsync()`](#evaluateasync) instead.
 - Session save and restore.
 

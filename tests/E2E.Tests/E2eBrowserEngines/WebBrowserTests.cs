@@ -114,6 +114,31 @@ public sealed class WebBrowserTests
         Assert.Equal(2, await options.CountAsync());
         Assert.True(await options.First().IsVisibleAsync());
         Assert.True(await options.Last().IsHiddenAsync());
+
+        await web.EvaluateAsync<object>(
+            """
+            () => {
+              document.open();
+              document.write('<div id="host"></div><button onclick="window.open(\'/popup\')">Open popup</button>');
+              document.close();
+              document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<button>Rewritten</button>';
+              return null;
+            }
+            """
+        );
+        Assert.Equal(1, await screen.GetByRole("button", new() { Name = "Rewritten" }).CountAsync());
+
+        var popup = await web.WaitForScreenAsync(() =>
+            screen.GetByRole("button", new() { Name = "Open popup" }).ClickAsync()
+        );
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (await popup.GetByTestId("ready").CountAsync() != 1 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Equal(1, await popup.GetByTestId("ready").CountAsync());
+        Assert.Equal(1, await popup.GetByRole("button", new() { Name = "Popup pay" }).CountAsync());
     }
 
     [Theory]
@@ -458,6 +483,74 @@ public sealed class WebBrowserTests
         Assert.Equal("""["Mozilla/5.0 e2e","Mozilla/5.0 e2e",false]""", agents.GetRawText());
     }
 
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Taps_buttons_inside_a_CSS_zoomed_iframe_and_a_frame_nested_in_it_and_refuses_them_where_an_overlay_in_the_zoomed_frame_covers_them(
+        BrowserName browser
+    )
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await StartSiteAsync();
+        await using var client = await LaunchAsync(browser, site.Url);
+        var screen = client.Screen;
+        var web = Assert.IsType<WebContext>(client);
+        await screen.NavigateAsync("/");
+        static string Press(string name) => $"onclick=\"top.document.title = '{name}'\"";
+        var nested =
+            $"<body style=\"margin:0\"><button style=\"position:absolute;left:20px;top:20px;width:80px;height:30px\" {Press("Inner")}>Inner</button>";
+        var html =
+            $"<body style=\"margin:0\"><button style=\"position:absolute;left:5px;top:5px;width:80px;height:30px\" {Press("Go")}>Go</button>"
+            + $"<div class=\"cover\" hidden style=\"position:absolute;left:35px;top:5px;width:20px;height:30px\" {Press("covered")}></div>"
+            + $"<iframe srcdoc=\"{nested.Replace("\"", "&quot;", StringComparison.Ordinal)}\" style=\"position:absolute;left:60px;top:120px;width:200px;height:100px;border:0\"></iframe>"
+            + $"<div class=\"cover\" hidden style=\"position:absolute;left:100px;top:140px;width:40px;height:30px\" {Press("covered")}></div>";
+        await web.EvaluateAsync<object>(
+            """
+            (html) => {
+              const frame = document.body.appendChild(document.createElement('iframe'));
+              frame.style.cssText = 'zoom:1.5;width:400px;height:300px;border:0';
+              frame.srcdoc = html;
+              return null;
+            }
+            """,
+            html
+        );
+        var zoomed = screen.Members<WebScreenMembers>().FrameLocator("iframe");
+        var buttons = new[]
+        {
+            ("Go", zoomed.GetByRole("button", "Go")),
+            ("Inner", zoomed.FrameLocator("iframe").GetByRole("button", "Inner")),
+        };
+        foreach (var (name, button) in buttons)
+        {
+            await button.TapAsync();
+            Assert.Equal(name, await web.EvaluateAsync<string>("() => document.title"));
+        }
+
+        await web.EvaluateAsync<object>(
+            """
+            () => {
+              document.title = '';
+              for (const cover of document.querySelector('iframe').contentDocument.querySelectorAll('.cover')) cover.hidden = false;
+              return null;
+            }
+            """
+        );
+        foreach (var (_, button) in buttons)
+        {
+            var refused = await Assert.ThrowsAsync<TestException>(() =>
+                button.TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(2) })
+            );
+            Assert.Equal("ACTION_FAILED", refused.Code);
+        }
+
+        Assert.Equal("", await web.EvaluateAsync<string>("() => document.title"));
+    }
+
     private static async Task<bool> InstalledAsync(BrowserName name)
     {
         using var playwright = await Playwright.CreateAsync();
@@ -516,6 +609,8 @@ public sealed class WebBrowserTests
             {
                 "/api/total" => """{"total":1}""",
                 "/report" => "a,b",
+                "/popup" =>
+                    """<!doctype html><div id="host"></div><script>host.attachShadow({ mode: 'closed' }).innerHTML = '<button>Popup pay</button>'</script><p id="ready" data-testid="ready"></p>""",
                 "/echo" => context.Request.Headers["cookie"] ?? "",
                 "/agent" => context.Request.Headers["user-agent"] ?? "",
                 _ => null,

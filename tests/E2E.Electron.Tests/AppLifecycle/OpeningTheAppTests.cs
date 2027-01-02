@@ -67,9 +67,10 @@ public sealed class OpeningTheAppTests
     }
 
     [Fact]
-    public async Task Lists_a_webview_guest_as_a_separate_screen_that_reloads_without_its_host()
+    public async Task Lists_a_webview_guest_as_a_separate_screen_that_reloads_and_closes_without_its_host_and_gives_an_untitled_guest_or_view_no_title_of_its_host_window()
     {
-        const string page = "<title>Host</title><webview src=\"data:text/html,<title>Guest</title>\"></webview>";
+        const string page =
+            "<title>Host</title><webview src=\"data:text/html,<title>Guest</title>\"></webview><webview src=\"data:text/html,<p>Untitled</p>\"></webview>";
         await using var app = await PublicApp.LaunchAsync(
             $$"""app.whenReady().then(() => new BrowserWindow({ show: false, webPreferences: { webviewTag: true } }).loadURL({{PublicApp.Literal(PublicApp.DataUrl(page))}}));"""
         );
@@ -77,7 +78,27 @@ public sealed class OpeningTheAppTests
 
         var guest = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Guest" });
 
+        var untitled = await app.Context.WaitForScreenAsync(
+            new ScreenMatcher { Url = "data:text/html,<p>Untitled</p>" }
+        );
+
         Assert.Equal("Host", await app.Screen.TitleAsync());
+        Assert.Equal("", await untitled.TitleAsync());
+        Assert.Single(await app.Context.ScreensAsync(new ScreenMatcher { Title = "Host" }));
+
+        await app.ElectronApp.EvaluateAsync(
+            """
+            ({ BaseWindow, WebContentsView }, url) => {
+              const view = new WebContentsView();
+              new BaseWindow({ show: false, title: 'Base' }).contentView.addChildView(view);
+              void view.webContents.loadURL(url);
+            }
+            """,
+            "data:text/html,<p>Viewed</p>"
+        );
+        var viewed = await app.Context.WaitForScreenAsync(new ScreenMatcher { Url = "data:text/html,<p>Viewed</p>" });
+
+        Assert.Equal("", await viewed.TitleAsync());
         Assert.False(await guest.IsActiveAsync());
 
         var host = app.Screen.Members<ElectronScreenMembers>();
@@ -95,6 +116,12 @@ public sealed class OpeningTheAppTests
                 .IsType<JsonElement>(await host.EvaluateAsync("() => Reflect.get(window, 'kept') ?? null", null))
                 .ValueKind
         );
+
+        await guest.CloseAsync();
+
+        Assert.True(await guest.IsClosedAsync());
+        Assert.Empty(await app.Context.ScreensAsync(new ScreenMatcher { Title = "Guest" }));
+        Assert.Equal("Host", await app.Screen.TitleAsync());
     }
 
     [Fact]
@@ -136,6 +163,25 @@ public sealed class OpeningTheAppTests
 
         Assert.Matches(@"\Ahttp://127\.0\.0\.1:\d+/\z", await app.Screen.Members<ElectronScreenMembers>().UrlAsync());
         Assert.Equal("Slow", await app.Screen.TitleAsync());
+    }
+
+    [Fact]
+    public async Task Waits_for_a_module_script_that_the_server_is_slow_to_send_and_stays_on_the_window_when_its_webview_guest_loads_first()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            """
+            app.whenReady().then(() => {
+              const server = require('node:http').createServer((request, response) => {
+                if (request.url === '/bundle.js') setTimeout(() => response.writeHead(200, { 'Content-Type': 'text/javascript' }).end('document.title = "Ready"'), 800);
+                else response.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>Waiting</title><webview src="data:text/html,<title>Guest</title>"></webview><script type="module" src="/bundle.js"></script>');
+              });
+              server.listen(0, '127.0.0.1', () => new BrowserWindow({ show: false, webPreferences: { webviewTag: true } }).loadURL('http://127.0.0.1:' + server.address().port + '/'));
+            });
+            """
+        );
+        await app.App.OpenAsync();
+
+        Assert.Equal("Ready", await app.Screen.TitleAsync());
     }
 
     [Fact]
@@ -227,6 +273,23 @@ public sealed class OpeningTheAppTests
 
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(4));
         Assert.Matches(@"opened no window that loaded a page within \d+ms: 1 window has loaded nothing yet", message);
+        await AssertNoProcessesAsync(app.UserDataDir);
+    }
+
+    [Fact]
+    public async Task Fails_when_its_only_window_could_not_load_its_page_and_names_the_address()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            "app.whenReady().then(() => new BrowserWindow({ show: false }).loadFile('missing.html').catch(() => undefined));",
+            new Core.LaunchOptions { Timeout = TimeSpan.FromSeconds(4) }
+        );
+
+        var message = await FailureOfTextAsync(() => app.App.OpenAsync());
+
+        Assert.Matches(
+            @"opened no window that loaded a page within \d+ms: its window could not load file:.*/missing\.html",
+            message
+        );
         await AssertNoProcessesAsync(app.UserDataDir);
     }
 

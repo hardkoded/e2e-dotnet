@@ -4,6 +4,7 @@
 
 using E2E.Electron.Tests.IntegrationLaunch;
 using E2E.Electron.Tests.Support;
+using Core = E2E;
 
 namespace E2E.Electron.Tests.AppLogs;
 
@@ -80,5 +81,27 @@ public sealed class TheAppLogTests
             (await app.App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList();
         await DomReads.PollUntilAsync(TextsAsync, texts => texts.Contains("from the window"));
         Assert.Equal(["from the window"], await TextsAsync());
+    }
+
+    [Fact]
+    public async Task Logs_each_main_process_console_call_once_at_the_level_of_the_call_not_again_as_Nodes_console_prints_it()
+    {
+        await using var app = await PublicApp.OneWindowAsync("<title>Loaded</title>");
+
+        await app.EvaluateAsync<object>(
+            "() => { console.trace('traced'); console.count('counted'); console.log('logged'); }"
+        );
+
+        async Task<List<string>> TextsAsync() =>
+            (await app.App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList();
+        await DomReads.PollUntilAsync(TextsAsync, texts => texts.Contains("[main] logged"));
+        Assert.Equal(
+            [
+                (Core.AppLogLevel.Debug, "[main] traced"),
+                (Core.AppLogLevel.Info, "[main] counted: 1"),
+                (Core.AppLogLevel.Info, "[main] logged"),
+            ],
+            (await app.App.Logs.SnapshotAsync()).Select(entry => (entry.Level, entry.Text))
+        );
     }
 }

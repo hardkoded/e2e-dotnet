@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Engine.Cdp;
+using E2E.Engine.InPage;
 using E2E.Internal;
 using CdpSession = E2E.Engine.Cdp.Session;
 
@@ -79,6 +80,9 @@ internal sealed partial class AppProcess
     /// <summary>How long a killed app gets to exit, and let go of its files, before its data is deleted.</summary>
     private static readonly TimeSpan ExitWaitTime = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long of the exit wait an app that would not quit gets to write its data and exit on its own. Upstream's <c>FORCE_EXIT_MS</c>.</summary>
+    private static readonly TimeSpan ForceExitTime = TimeSpan.FromSeconds(1);
+
     /// <summary>How long a failed launch waits for each answer it asks the app for, to say why it failed.</summary>
     private static readonly TimeSpan FailureAnswerTime = TimeSpan.FromMilliseconds(250);
 
@@ -96,6 +100,9 @@ internal sealed partial class AppProcess
 
     /// <summary>How long reading a window's OS title may take.</summary>
     private static readonly TimeSpan TitleTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long a launch waits for its first window to draw a frame: a window that never draws must not hang it. Upstream's <c>FIRST_FRAME_MS</c>.</summary>
+    private static readonly TimeSpan FirstFrameTime = TimeSpan.FromSeconds(1);
 
     /// <summary>How long connecting to the main process's inspector may take.</summary>
     private static readonly TimeSpan InspectorConnectTime = TimeSpan.FromSeconds(5);
@@ -610,10 +617,28 @@ internal sealed partial class AppProcess
                 )
                 .ConfigureAwait(false);
             // A splash screen can close while the app is set up: the launch ends on a window that is there.
-            while (first.IsClosed())
+            do
             {
-                first = await WindowAsync().ConfigureAwait(false);
-            }
+                while (first.IsClosed())
+                {
+                    first = await WindowAsync().ConfigureAwait(false);
+                }
+
+                var shown = first;
+                await Timing
+                    .RaceAbortAsync(
+                        () =>
+                        {
+                            var ready = InputReadyAsync(shown, deadline, budget.Clock, Left);
+                            Ignore(ready);
+                            Ignore(quitEarly);
+                            return Task.WhenAny(ready, quitEarly).Unwrap();
+                        },
+                        operation.Signal,
+                        "waiting for the first window to run its scripts and draw"
+                    )
+                    .ConfigureAwait(false);
+            } while (first.IsClosed());
 
             // The window that loaded is the one read, not one still on its way.
             _windows.StartOn(_windows.Show(Open().IndexOf(first)));
@@ -624,6 +649,7 @@ internal sealed partial class AppProcess
             var exited = app.Process.Ended;
             bool? ready = null;
             var stuck = 0;
+            List<string> failed = [];
             try
             {
                 var main = exited is null
@@ -632,6 +658,7 @@ internal sealed partial class AppProcess
                 // Electron can stall before its ready event on a loaded machine; say so rather than blame the app's window.
                 ready = await ReadyAsync(main).ConfigureAwait(false);
                 stuck = app.Pages.Values.Count(page => !_windows.Has(page));
+                failed = [.. _windows.Open().Select(window => window.Page.UnreachableUrl).OfType<string>().Distinct()];
             }
             finally
             {
@@ -653,7 +680,7 @@ internal sealed partial class AppProcess
                 throw;
             }
 
-            throw LaunchError(setup, app.Process, new Seen(exited, ready, stuck, timeout, opened), cause);
+            throw LaunchError(setup, app.Process, new Seen(exited, ready, stuck, failed, timeout, opened), cause);
         }
         finally
         {
@@ -819,6 +846,32 @@ internal sealed partial class AppProcess
         return rest[..colon];
     }
 
+    /// <summary>
+    /// Keys typed on a page whose <c>&lt;webview&gt;</c> has focus go to the guest only once the element is focused again: a focus a tap
+    /// moved there from the window leaves them with the host page. Upstream's <c>refocusWebview</c>.
+    /// </summary>
+    public async Task RefocusWebviewAsync(PageTarget page, Action check)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(check);
+        if (App?.Pages.Values.Any(each => each.IsGuest()) != true)
+        {
+            return;
+        }
+
+        check();
+        var response = await page
+            .Session.SendAsync("Runtime.evaluate", new { expression = $"({RefocusWebview})()", returnByValue = true })
+            .ConfigureAwait(false);
+        if (
+            response.GetProperty("result").TryGetProperty("value", out var taken)
+            && taken.ValueKind == JsonValueKind.False
+        )
+        {
+            throw ElectronErrors.NotActionable(WebviewKeysLost);
+        }
+    }
+
     /// <summary>Reloads a <c>&lt;webview&gt;</c> guest alone: <c>Page.reload</c> on its session would reload the page that holds it. Upstream's <c>reloadGuest</c>.</summary>
     public async Task ReloadGuestAsync(PageTarget page, Action check)
     {
@@ -907,6 +960,7 @@ internal sealed partial class AppProcess
         var app = App ?? throw NotRunning();
         var gone = page.IsClosed() ? Task.CompletedTask : page.NextAsync(PageEvent.Close);
         var main = await Budgets.AnswerWithinAsync(app.Main, AnswerTime).ConfigureAwait(false);
+        var guest = page.IsGuest();
         // The main process closes a view as well as a window; the protocol's own close is for an app with no inspector.
         var closed = false;
         if (main is not null)
@@ -914,7 +968,11 @@ internal sealed partial class AppProcess
             try
             {
                 closed =
-                    await main.EvaluateAsync(CloseContents, page.TargetId).ConfigureAwait(false)
+                    await main.EvaluateAsync(
+                            CloseContents,
+                            new Dictionary<string, object?> { ["targetId"] = page.TargetId, ["webview"] = guest }
+                        )
+                        .ConfigureAwait(false)
                         is JsonElement { ValueKind: JsonValueKind.True };
             }
             catch (Exception error) when (error is not OperationCanceledException)
@@ -928,6 +986,11 @@ internal sealed partial class AppProcess
             await app
                 .Process.Browser.Root.SendAsync("Target.closeTarget", new { targetId = page.TargetId })
                 .ConfigureAwait(false);
+        }
+        else if (guest)
+        {
+            // A guest's own target is not reported destroyed to the session that watches windows.
+            page.Emit(PageEvent.Close);
         }
 
         await gone.ConfigureAwait(false);
@@ -1009,7 +1072,8 @@ internal sealed partial class AppProcess
                 var open = pages();
                 var within = Min(AnswerTime, deadline.Remaining(clock.GetUtcNow()));
                 var ready = await Task.WhenAll(open.Select(page => ParsedAsync(page, within))).ConfigureAwait(false);
-                var first = open.Where((page, index) => ready[index] && !page.IsClosed()).FirstOrDefault();
+                var first = open.Where((page, index) => ready[index] && !page.IsClosed() && page.UnreachableUrl is null)
+                    .FirstOrDefault();
                 if (first is not null)
                 {
                     return first;
@@ -1108,9 +1172,20 @@ internal sealed partial class AppProcess
             return;
         }
 
+        var exitDeadline = new Deadline(exitWait, TimeProvider.System);
+        if (
+            grace > TimeSpan.Zero
+            && await FlushAndExitAsync(app, Min(ForceExitTime, exitWait / 2)).ConfigureAwait(false)
+        )
+        {
+            return;
+        }
+
         process.KillNow();
         // Its files in the user-data directory are deleted next: wait, briefly, until it has let go of them.
-        await Budgets.AnswerWithinAsync(process.Exited, exitWait).ConfigureAwait(false);
+        await Budgets
+            .AnswerWithinAsync(process.Exited, exitDeadline.Remaining(TimeProvider.System.GetUtcNow()))
+            .ConfigureAwait(false);
     }
 
     /// <summary>Asks the app to quit, and whether it exited within <paramref name="grace"/>. Upstream's <c>quitGracefully</c>.</summary>
@@ -1133,6 +1208,45 @@ internal sealed partial class AppProcess
         }
 
         return await Budgets.AnswerWithinAsync(process.Exited, grace).ConfigureAwait(false) is not null;
+    }
+
+    /// <summary>
+    /// Ends an app that would not quit, and whether it exited within <paramref name="within"/>: its cookies and storage are written first,
+    /// which a kill would lose. Upstream's <c>flushAndExit</c>.
+    /// </summary>
+    private static async Task<bool> FlushAndExitAsync(RunningApp app, TimeSpan within)
+    {
+        var deadline = new Deadline(within, TimeProvider.System);
+        TimeSpan Left() => deadline.Remaining(TimeProvider.System.GetUtcNow());
+        var main = await Budgets.AnswerWithinAsync(app.Main, Left()).ConfigureAwait(false);
+        if (main is null)
+        {
+            return false;
+        }
+
+        Ignore(
+            Budgets.AnswerWithinAsync(main.EvaluateAsync(FlushAndExit, (long)(Left() / 2).TotalMilliseconds), Left())
+        );
+        return await Budgets.AnswerWithinAsync(app.Process.Exited, Left()).ConfigureAwait(false) is not null;
+    }
+
+    /// <summary>
+    /// Waits for a window to be ready for input: its deferred and module scripts ran, and it drew a frame, so <c>autofocus</c> applied.
+    /// Upstream's <c>inputReady</c>.
+    /// </summary>
+    private static async Task InputReadyAsync(
+        PageTarget page,
+        Deadline deadline,
+        TimeProvider clock,
+        Func<TimeSpan> left
+    )
+    {
+        await Budgets
+            .AnswerWithinAsync(page.EvaluateAsync<JsonElement>(ScriptsRan), deadline.Remaining(clock.GetUtcNow()))
+            .ConfigureAwait(false);
+        await Budgets
+            .AnswerWithinAsync(page.EvaluateAsync<JsonElement>(NodeOps.NextFrame), Min(left(), FirstFrameTime))
+            .ConfigureAwait(false);
     }
 
     private static void Ignore(Task task) =>
@@ -1177,12 +1291,14 @@ internal sealed partial class AppProcess
         var message =
             seen.Ready == false
                 ? $"Electron did not become ready within {timeout}ms (its ready event never fired), so the app opened no window"
+            : seen.Failed.Count > 0
+                ? $"the app opened no window that loaded a page within {timeout}ms: its window{(seen.Failed.Count == 1 ? "" : "s")} could not load {string.Join(", ", seen.Failed)}{output}"
             : seen.Stuck > 0
                 ? $"the app opened no window that loaded a page within {timeout}ms: {seen.Stuck} window{(seen.Stuck == 1 ? " has" : "s have")} loaded nothing yet"
             : $"the app opened no window within {timeout}ms";
         return new EngineException(
             EngineErrorCodes.InvalidState,
-            $"{message}{KeychainHint()}{output}",
+            seen.Ready != false && seen.Failed.Count > 0 ? message : $"{message}{KeychainHint()}{output}",
             retryable: false,
             cause
         );
@@ -1682,6 +1798,11 @@ internal sealed partial class AppProcess
                 _options.Touchscreen
             );
             app.Pages[targetId] = page;
+            if (Current())
+            {
+                _windows.Attach(page);
+            }
+
             // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
             session.On("Page.domContentEventFired", _ => app.WakeLaunch?.Invoke());
             AppWindow? window = null;
@@ -1703,6 +1824,11 @@ internal sealed partial class AppProcess
             }
             finally
             {
+                if (window is null)
+                {
+                    _windows.Discard(page);
+                }
+
                 lock (heldGate)
                 {
                     windowOf.AddOrUpdate(page, new StrongBox<AppWindow?>(window));
@@ -1720,7 +1846,7 @@ internal sealed partial class AppProcess
             var url = info.GetProperty("url").GetString() ?? "";
             if (app.Pages.TryGetValue(info.GetProperty("targetId").GetString()!, out var page))
             {
-                page.Navigated(url);
+                page.TargetNavigated(url);
                 var type = info.GetProperty("type").GetString() ?? "";
                 page.Typed(type);
                 var embedder = info.TryGetProperty("parentId", out var parent) ? parent.GetString() : null;
@@ -1857,8 +1983,14 @@ internal sealed partial class AppProcess
             var type = @event.GetProperty("type").GetString();
             var message = @event.GetProperty("message").GetString() ?? "";
 
+            // A first script can open the dialog before Chromium marks the new page active in the browser process.
             async Task AnswerAsync(bool accept) =>
-                await session.SendAsync("Page.handleJavaScriptDialog", new { accept }).ConfigureAwait(false);
+                await PageTarget
+                    .RetryWhileCommittingAsync(
+                        () => session.SendAsync("Page.handleJavaScriptDialog", new { accept }),
+                        new Deadline(AnswerTime, TimeProvider.System)
+                    )
+                    .ConfigureAwait(false);
 
             if (type is not ("alert" or "confirm") || !report.Current())
             {
@@ -1977,8 +2109,7 @@ internal sealed partial class AppProcess
                 )
             : null;
         // The window was held for the scripts (`Watch`).
-        DevTools.StartWithReaderScripts(session);
-        var enabled = session.SendAsync("Page.enable");
+        var enabled = DevTools.StartWindow(session);
         Ignore(
             session
                 .SendAsync("Page.getFrameTree")
@@ -1996,8 +2127,6 @@ internal sealed partial class AppProcess
                     TaskScheduler.Default
                 )
         );
-        Ignore(session.SendAsync("Runtime.enable"));
-        Ignore(session.SendAsync("Log.enable"));
         // A hidden or background window still takes focus, as the window a user works in does.
         Ignore(session.SendAsync("Emulation.setFocusEmulationEnabled", new { enabled = true }));
         if (touch is not null)
@@ -2067,5 +2196,12 @@ internal sealed partial class AppProcess
     private sealed record HeldLog(PageTarget? Page, AppLogEntry Entry, HeldKind Kind, int Chars);
 
     /// <summary>What a failed launch saw of the app, for its message.</summary>
-    private sealed record Seen(ProcessExit? Exited, bool? Ready, int Stuck, TimeSpan Timeout, bool Opened);
+    private sealed record Seen(
+        ProcessExit? Exited,
+        bool? Ready,
+        int Stuck,
+        IReadOnlyList<string> Failed,
+        TimeSpan Timeout,
+        bool Opened
+    );
 }

@@ -9,7 +9,7 @@ This page ports the parts of upstream's `docs/reference/security.mdx` (e2e-inc/e
 
 Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, and a tool's description.
 
-The whole value is matched, case-sensitive: as written, without surrounding whitespace, JSON-escaped, or URL-encoded. Text is redacted once, as it's captured, with the values known by then. A value a secret provider returns later isn't masked in text already recorded. Output is redacted a line at a time.
+The whole value is matched, case-sensitive: as written, JSON-escaped, or URL-encoded. A value with leading or trailing whitespace, such as a file's final newline, also matches without it if at least 6 characters remain. Text is redacted once, as it's captured, with the values known by then. A value a secret provider returns later isn't masked in text already recorded. Output is redacted a line at a time.
 
 Tags (the categories or traits of a test) are masked too, in the run's events, the report, what a test filter reads, and the `NO_TESTS` diagnostics. Selection with the framework's `--filter` matches the tags as written. A comma in a marker shows as `%2C`, and if the masked tag still holds a registered value, the whole tag shows as `…`. Different tags can look the same after masking. Keep tags free of secrets, and use a tag with no registered value for a rule in your own test filter: it sees the masked tags.
 
@@ -48,13 +48,17 @@ A scan with an app secret labels the download `redaction: "complete"`. That mean
 | Redaction | It matches registered secrets and provider keys only. Register as a secret any sensitive value that can appear in a URL path or in an error body, such as an app-issued token. |
 | `trace: off` | No body is read and no successful request is recorded. Failed requests and 4xx and 5xx responses still record their stripped URL in `appLog`. |
 
+## Video review uploads
+
+The experimental [`ToPassVideoReviewAsync`](/features/video/#video-review-experimental) of the `E2E.VideoReview` package sends unmasked video to the OpenAI provider you pass, only with `AllowUnredactedUpload = true`. `ffmpeg` and `ffprobe` read the full recordings, and the model's one-sentence reason appears in the failure. Use it only on test apps with test data, never in a run that drives a real account: e2e cannot recognize real user data in a recording. It refuses `file:` apps, hosted links, edited recordings, and any process that has declared or learned an app secret. It asks for `store: false`, a one-hour expiry and deletion after each review, and reports a deletion the provider does not confirm. An interrupted upload or process can leave a file at the provider.
+
 ## Provider keys
 
 The keys your model provider or coding agent signs in with are redacted from the terminal, reports, and what the run sends the model: the screen, tool results, the model's own prose, and an executor's `System` text. Each shows as `<secret:NAME>`. A subscription token request made with the shared login client fails on a redirect instead of following it (a custom `HttpClient` passed to a login provider must have redirect following disabled, or a redirect can be followed with the credential body), and `Subscriptions.OpenCodeConsole` sends its login only over `https:` to `opencode.ai` and hosts under it.
 
 | Source | Name in the marker |
 | --- | --- |
-| The key variable of each model provider, such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, and `OPENROUTER_API_KEY`, plus `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `LLM_API_KEY`, `OPENCODE_API_KEY`, `VERCEL_OIDC_TOKEN`, and `WINDSURF_API_KEY`, in the environment of the run, of `Launch.LaunchAsync` (`Env`), or of an `E2E.Acp` agent | The variable |
+| The key variable of each model provider, such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, and `OPENROUTER_API_KEY`, plus `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_API_KEY`, `E2E_API_KEY`, `GEMINI_API_KEY`, `LLM_API_KEY`, `OPENCODE_API_KEY`, `VERCEL_OIDC_TOKEN`, and `WINDSURF_API_KEY`, in the environment of the run, of `Launch.LaunchAsync` (`Env`), or of an `E2E.Acp` agent | The variable |
 | A subscription login the run sends | `<provider>.access-token`, `<provider>.refresh-token` |
 | A key you register with `ProviderKeys.RegisterProviderKey` | The name you give |
 
@@ -116,6 +120,8 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 ## Navigation
 
 Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist. The [`request`](/reference/request) fixture is likewise `POLICY_DENIED` for any scheme but `http:` and `https:`, `about:blank` included, and refuses credentials in a URL.
+
+An observation leaves out a child frame from another site, and a `data:` frame. A `blob:` frame belongs to the site of the page that made it.
 
 A target whose `app.url` is a `file:` URL has two more rules, because the agent names navigation URLs and a page can tell it to. Without them it could open any file you can read and carry it to an http(s) address.
 

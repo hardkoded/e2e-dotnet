@@ -133,7 +133,8 @@ internal static class Scaffold
         ScaffoldModel? model,
         FrameworkPreset? framework = null,
         string rootNamespace = "E2E.Tests",
-        ScaffoldApp? app = null
+        ScaffoldApp? app = null,
+        ObservabilityPreset? observability = null
     )
     {
         ArgumentNullException.ThrowIfNull(engineIds);
@@ -164,6 +165,11 @@ internal static class Scaffold
             config["agents"] = AgentConfig(model);
         }
 
+        if (observability is not null)
+        {
+            config["reporters"] = new JsonArray(observability.Reporter);
+        }
+
         // The test framework's own packages first, as `dotnet new` lays them out, then the E2E packages at the version of this tool.
         var range = Versions.DependencyRange(Versions.RunnerVersion);
         var packages = engines[0]
@@ -175,6 +181,12 @@ internal static class Scaffold
             .. framework.Dependencies,
             .. packages.Select(name => new KeyValuePair<string, string>(name, range)),
         ];
+        dependencies.AddRange(
+            observability?.Dependencies.Where(added =>
+                !dependencies.Any(declared => declared.Key.Equals(added.Key, StringComparison.OrdinalIgnoreCase))
+            )
+                ?? []
+        );
 
         var content = EngineExample(engines[0], framework, rootNamespace, model is not null);
         return new ScaffoldResult(

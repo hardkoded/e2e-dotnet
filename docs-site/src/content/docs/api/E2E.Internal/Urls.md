@@ -131,7 +131,8 @@ public static bool SameSite(string url, string site)
 
 
 True when a URL's host is on `site` as `SiteOf(string)` reads it (upstream's `sameSite`): the rule for which
-child frames an observation reads. An unparseable URL is off every site.
+child frames an observation reads. A `blob:` URL is on the site of the origin that made it. An unparseable URL is off
+every site.
 
 **Parameters**
 

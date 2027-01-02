@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
@@ -526,16 +527,32 @@ public sealed class SoftValueExpectation<T>
     public void ToMatch(Regex expected) => Keep(() => _expect.ToMatch(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeGreaterThan(double expected) => Keep(() => _expect.ToBeGreaterThan(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeGreaterThan(BigInteger expected) => Keep(() => _expect.ToBeGreaterThan(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeGreaterThanOrEqual(double expected) => Keep(() => _expect.ToBeGreaterThanOrEqual(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeGreaterThanOrEqual(BigInteger expected) => Keep(() => _expect.ToBeGreaterThanOrEqual(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeLessThan(double expected) => Keep(() => _expect.ToBeLessThan(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeLessThan(BigInteger expected) => Keep(() => _expect.ToBeLessThan(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    [OverloadResolutionPriority(1)]
     public void ToBeLessThanOrEqual(double expected) => Keep(() => _expect.ToBeLessThanOrEqual(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeLessThanOrEqual(BigInteger expected) => Keep(() => _expect.ToBeLessThanOrEqual(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
     public void ToBeOK() => Keep(() => _expect.ToBeOK());
@@ -552,6 +569,22 @@ public sealed class SoftValueExpectation<T>
         TOutput? output = default;
         Keep(() => output = _expect.ToMatchSchema(schema));
         return output;
+    }
+
+    /// <summary>Runs a matcher another package adds to <see cref="ValueExpectation{T}"/>, keeping its failure.</summary>
+    internal async Task KeepAsync(Func<ValueExpectation<T>, Task> matcher)
+    {
+        try
+        {
+            await matcher(_expect).ConfigureAwait(false);
+        }
+        catch (TestException ex)
+        {
+            if (!_failures.Keep(ex))
+            {
+                throw;
+            }
+        }
     }
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>

@@ -46,10 +46,13 @@ jobs:
         timeout-minutes: 10
         run: xcrun simctl list devices available >/dev/null
 
+      # One test at a time: the tests keep real time limits, and beside each other on the runner's three cores they stall
+      # for seconds, past limits that other platforms meet.
       - name: Test on macOS
         run: >-
           dotnet test tests/E2E.MobileExperimental.Tests -f net10.0 --filter "FullyQualifiedName!~Core.IosSim"
           --blame-hang-timeout 10m --logger "console;verbosity=normal"
+          -- xUnit.ParallelizeTestCollections=false
 
       # The first boot of a runner's simulator migrates its data for minutes. A test that waits for it runs out of time, and
       # one that drives it right after finds services, such as the clipboard, that do not answer yet. `bootstatus -b` boots

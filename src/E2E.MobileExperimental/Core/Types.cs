@@ -328,6 +328,10 @@ public sealed record RawNode : INested
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Checked? Checked { get; init; }
 
+    /// <summary>Whether what the control opens is open. Absent on one that opens nothing, or does not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Expanded { get; init; }
+
     public bool Focused { get; init; }
 
     /// <summary>A password field: its <see cref="Value"/> is never read.</summary>
@@ -352,6 +356,10 @@ public sealed record RawNode : INested
 
     /// <summary>A tap at the node's center reaches it: on screen, enabled, and with nothing in front.</summary>
     public bool Hittable { get; init; }
+
+    /// <summary>Keeps a touch from what is behind it. Absent when the platform did not say; the role decides then.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Touchable { get; init; }
 
     /// <summary>The system says the user cannot see the node.</summary>
     public bool Invisible { get; init; }

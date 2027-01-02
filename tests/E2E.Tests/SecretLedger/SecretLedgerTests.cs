@@ -35,6 +35,19 @@ public sealed class SecretLedgerTests
     }
 
     [Fact]
+    public void Redacts_a_file_value_without_its_trailing_newline_as_a_single_line_field_holds_it()
+    {
+        var ledger = Ledger.Of(
+            ("apiKey", "faketoken-Zq7Lm2Xv9Rb4Kd\n"),
+            ("member", " p&ss12\n"),
+            ("short", "abc\n\n\n\n")
+        );
+        Assert.Equal("textbox value=\"<secret:apiKey>\"", ledger.Redact("textbox value=\"faketoken-Zq7Lm2Xv9Rb4Kd\""));
+        Assert.Equal("pw <secret:member> /login?pw=<secret:member>", ledger.Redact("pw p&ss12 /login?pw=p%26ss12"));
+        Assert.Equal("abc", ledger.Redact("abc"));
+    }
+
+    [Fact]
     public void Redacts_a_value_no_regular_expression_could_hold()
     {
         var value = new string('-', 100_000) + "end";

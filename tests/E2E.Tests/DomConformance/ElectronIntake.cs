@@ -33,7 +33,7 @@ public sealed class ElectronIntake : IIntake
         try
         {
             // As the engine follows a window (`AppProcess.follow`), and the size every intake reads at.
-            DevTools.StartWithReaderScripts(session);
+            await DevTools.StartWindow(session);
             await session.SendAsync(
                 "Emulation.setDeviceMetricsOverride",
                 new

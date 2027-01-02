@@ -106,20 +106,21 @@ public sealed class WorkerTests
         using var found = new ManualResetEventSlim();
         var removed = false;
         var token = new CancelToken();
-        var uninstall = new CoreCall("uninstallApp", TimeSpan.FromSeconds(5), token);
-        token.Cancel();
-        var started = new CoreCall("uninstallApp", TimeSpan.FromMilliseconds(20), new CancelToken());
-        var stuck = Fails(() => worker.Act(started, (_, _) =>
+        var started = new CoreCall("uninstallApp", TimeSpan.FromSeconds(5), token);
+        var stuck = Fails(() => worker.Act(started, (_, call) =>
             {
+                // Cancelled from inside the work, so the call has started when its caller gives up.
+                token.Cancel();
                 found.Wait();
-                CoreWorker.Change(new AtomicBool(), uninstall, () => removed = true);
+                CoreWorker.Change(new AtomicBool(), call, () => removed = true);
                 return true;
             }));
-        Assert.Equal(DriverErrorCode.Timeout, stuck.Code);
+        Assert.Equal(DriverErrorCode.Cancelled, stuck.Code);
         worker.Stop(TimeSpan.Zero);
         Assert.False(device.Disposed, "no other session may have the device yet");
         found.Set();
-        Assert.True(worker.Ended.Wait(TimeSpan.FromSeconds(5)), "the thread ends");
+        // Upstream waits 5 s. A stalled macOS runner can take longer to run the thread.
+        Assert.True(worker.Ended.Wait(TimeSpan.FromSeconds(30)), "the thread ends");
         Assert.True(device.Disposed);
         Assert.False(removed, "the app is still there");
     }

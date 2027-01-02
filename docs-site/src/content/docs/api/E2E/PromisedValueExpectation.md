@@ -144,6 +144,26 @@ The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PromisedValueExpectation_ToBeGreaterThanAsync_System_Numerics_BigInteger_"></a>
+
+### ToBeGreaterThanAsync(BigInteger)
+
+
+```csharp
+public Task ToBeGreaterThanAsync(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PromisedValueExpectation_ToBeGreaterThanOrEqualAsync_"></a>
 <a id="E2E_PromisedValueExpectation_ToBeGreaterThanOrEqualAsync_System_Double_"></a>
 
@@ -162,6 +182,26 @@ The matcher of the same name on `ValueExpectation<T>`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PromisedValueExpectation_ToBeGreaterThanOrEqualAsync_System_Numerics_BigInteger_"></a>
+
+### ToBeGreaterThanOrEqualAsync(BigInteger)
+
+
+```csharp
+public Task ToBeGreaterThanOrEqualAsync(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -227,6 +267,26 @@ The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PromisedValueExpectation_ToBeLessThanAsync_System_Numerics_BigInteger_"></a>
+
+### ToBeLessThanAsync(BigInteger)
+
+
+```csharp
+public Task ToBeLessThanAsync(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PromisedValueExpectation_ToBeLessThanOrEqualAsync_"></a>
 <a id="E2E_PromisedValueExpectation_ToBeLessThanOrEqualAsync_System_Double_"></a>
 
@@ -245,6 +305,26 @@ The matcher of the same name on `ValueExpectation<T>`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PromisedValueExpectation_ToBeLessThanOrEqualAsync_System_Numerics_BigInteger_"></a>
+
+### ToBeLessThanOrEqualAsync(BigInteger)
+
+
+```csharp
+public Task ToBeLessThanOrEqualAsync(BigInteger expected)
+```
+
+
+The matcher of the same name on `ValueExpectation<T>`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [BigInteger](https://learn.microsoft.com/dotnet/api/system.numerics.biginteger) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

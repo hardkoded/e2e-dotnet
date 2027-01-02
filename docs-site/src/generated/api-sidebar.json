@@ -48,6 +48,10 @@
     "slug": "api/E2E.Engine.InPage"
   },
   {
+    "label": "E2E.Experimental.VideoReview",
+    "slug": "api/E2E.Experimental.VideoReview"
+  },
+  {
     "label": "E2E.Internal",
     "slug": "api/E2E.Internal"
   },

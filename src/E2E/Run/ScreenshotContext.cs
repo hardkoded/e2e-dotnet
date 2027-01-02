@@ -6,8 +6,6 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
@@ -29,12 +27,6 @@ internal sealed partial class ScreenshotContext
     /// <summary>Characters a title path may not hold: not a letter or a number.</summary>
     [GeneratedRegex("[^\\p{L}\\p{N}]+")]
     private static partial Regex NonWord();
-
-    // JSON.stringify leaves <, >, and & as written.
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
 
     /// <summary>The project root; stored screenshots are reported relative to it.</summary>
     public required string ProjectRoot { get; init; }
@@ -222,5 +214,6 @@ internal sealed partial class ScreenshotContext
     }
 
     /// <summary><c>JSON.stringify</c> of <paramref name="titlePath"/>.</summary>
-    private static string JsonOf(IReadOnlyList<string> titlePath) => JsonSerializer.Serialize(titlePath, JsonOptions);
+    private static string JsonOf(IReadOnlyList<string> titlePath) =>
+        "[" + string.Join(",", titlePath.Select(title => "\"" + Redactor.JsonEscape(title) + "\"")) + "]";
 }

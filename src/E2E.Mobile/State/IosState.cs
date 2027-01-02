@@ -485,11 +485,11 @@ internal static partial class IosState
     }
 
     /// <summary>
-    /// Empties the App Groups of the app agent-device just cleared, on a local simulator: <paramref name="cleared"/> is that
+    /// Empties the preferences and App Groups of the app agent-device just cleared, on a local simulator: <paramref name="cleared"/> is that
     /// command's answer, whose data container names the simulator set and device. Does nothing for a container this host
-    /// does not hold. Upstream's <c>clearIosAppGroups</c>.
+    /// does not hold. Upstream's <c>clearIosPreferencesAndAppGroups</c>.
     /// </summary>
-    public static async Task ClearIosAppGroupsAsync(
+    public static async Task ClearIosPreferencesAndAppGroupsAsync(
         JsonNode? cleared,
         CommandExecOptions options,
         IStateCommandRunner? runner = null
@@ -513,11 +513,14 @@ internal static partial class IosState
 
         var udid = match.Groups[2].Value;
         var inSet = new SimulatorSetRunner(runner ?? DefaultStateCommandRunner.Instance, match.Groups[1].Value);
+        await IosPrefs
+            .ClearIosContainerPreferencesAsync(udid, containerPath, $"{bundleId}.plist", inSet, options)
+            .ConfigureAwait(false);
         var groups = await ResolveIosAppGroupsAsync(udid, bundleId, inSet, options).ConfigureAwait(false);
         await EmptyAppGroupsAsync(udid, groups, inSet, options).ConfigureAwait(false);
     }
 
-    /// <summary>Runs <c>simctl</c> against one simulator set. Upstream's <c>inSet</c> runner of <c>clearIosAppGroups</c>.</summary>
+    /// <summary>Runs <c>simctl</c> against one simulator set. Upstream's <c>inSet</c> runner of <c>clearIosPreferencesAndAppGroups</c>.</summary>
     private sealed class SimulatorSetRunner(IStateCommandRunner runner, string set) : IStateCommandRunner
     {
         public string HostPlatform => runner.HostPlatform;

@@ -32,23 +32,25 @@ public sealed class TheScriptsTheReaderDependsOnTests
     {
         var transport = new FakeTransport();
         var connection = new E2E.Engine.Cdp.Connection(transport);
-        DevTools.StartWithReaderScripts(connection.Session("S1"));
+        _ = DevTools.StartWindow(connection.Session("S1"));
         // No command was answered, and the release is out already: a held window answers nothing until it runs.
-        var sources = E2E.Engine.DocumentScripts.ReaderInitScripts;
-        Assert.Equal(
-            [
-                .. sources.Select(_ => ("S1", "Page.addScriptToEvaluateOnNewDocument")),
-                ("S1", "Runtime.runIfWaitingForDebugger"),
-            ],
-            transport.Sent.Select(sent => (sent["sessionId"]!.GetValue<string>(), sent["method"]!.GetValue<string>()))
+        var window = transport.Sent.Where(sent => sent["sessionId"]?.GetValue<string>() == "S1").ToList();
+        var released = window.FindIndex(sent => Method(sent) == "Runtime.runIfWaitingForDebugger");
+        Assert.True(released > 0);
+        var setup = window.Take(released).ToList();
+        Assert.Superset(
+            new HashSet<string> { "Page.enable", "Runtime.enable", "Log.enable" },
+            setup.Select(Method).ToHashSet()
         );
         Assert.Equal(
-            sources.Select(source => (source, true)),
-            transport
-                .Sent.Take(sources.Count)
+            E2E.Engine.DocumentScripts.ReaderInitScripts.Select(source => (source, true)),
+            setup
+                .Where(sent => Method(sent) == "Page.addScriptToEvaluateOnNewDocument")
                 .Select(sent =>
                     (sent["params"]!["source"]!.GetValue<string>(), sent["params"]!["runImmediately"]!.GetValue<bool>())
                 )
         );
     }
+
+    private static string Method(JsonObject sent) => sent["method"]!.GetValue<string>();
 }

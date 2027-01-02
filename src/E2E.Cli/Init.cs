@@ -375,6 +375,7 @@ internal static partial class Init
         // Engine and model gateway are choices for a new config only; an existing config keeps its own.
         IReadOnlyList<string> engines = [];
         ScaffoldModel? model = null;
+        ObservabilityPreset? observability = null;
         var configFlags = new List<string>();
         if (options.Engines is not null)
         {
@@ -454,6 +455,16 @@ internal static partial class Init
                 }
             }
 
+            var catalog = options.Yes
+                ? null
+                : await ModelChoice
+                    .OfferedCatalogAsync(output, options.ModelsHandler, cancellationToken)
+                    .ConfigureAwait(false);
+            if (catalog is null && !options.Yes)
+            {
+                return Cancel();
+            }
+
             var chosen = await ModelChoice
                 .ChooseModelAsync(
                     new ModelAnswers(
@@ -462,6 +473,7 @@ internal static partial class Init
                         options.Model,
                         options.Yes
                     ),
+                    catalog?.Gateways ?? Gateways.All,
                     prompts,
                     output,
                     log.Warn,
@@ -477,6 +489,13 @@ internal static partial class Init
             model = chosen.Model;
             engineFact = string.Join(",", engines);
             gatewayFact = model?.Gateway.Id ?? "none";
+            var reporter = ChooseObservability(catalog?.Observability ?? [], prompts);
+            if (reporter.Cancelled)
+            {
+                return Cancel();
+            }
+
+            observability = reporter.Preset;
         }
 
         var skillDirs = givenSkills
@@ -604,7 +623,7 @@ internal static partial class Init
         // Only a new config has a scaffold: an existing config keeps its engines, its example tests, and where its app is.
         var scaffold = existingConfig
             ? null
-            : Scaffold.CreateScaffold(engines, model, framework, RootNamespaceOf(projectName), app);
+            : Scaffold.CreateScaffold(engines, model, framework, RootNamespaceOf(projectName), app, observability);
         var tests = scaffold is null
             ? []
             : scaffold.Tests.Select(test => new PlannedFile(test.Name + ".cs", test.Content, false)).ToList();
@@ -883,6 +902,7 @@ internal static partial class Init
                 pkg.FileName ?? projectName + ".csproj",
                 pkg.Original ?? Package.SerializePackage(pkg),
                 model,
+                observability,
                 existingConfig ? File.ReadAllText(Path.Combine(cwd, E2EConfig.FileName)) : null,
                 [.. engines.Select(id => Engines.GetEnginePreset(id).Target())],
                 declared,
@@ -967,7 +987,7 @@ internal static partial class Init
                 steps.Insert(options.Directory is null ? 0 : 1, "dotnet restore");
             }
 
-            steps.AddRange(existingConfig ? [] : ContinueSteps(engines, model));
+            steps.AddRange(existingConfig ? [] : ContinueSteps(engines, model, observability));
             if (app is not null)
             {
                 steps.Add(StartStep(app));
@@ -992,6 +1012,11 @@ internal static partial class Init
             return Done(InitResult.Scaffolded, 0);
         }
 
+        if (!existingConfig)
+        {
+            before.AddRange(MissingKeySteps(observability?.Keys ?? []));
+        }
+
         if (app is not null)
         {
             before.Add(StartStep(app));
@@ -1006,7 +1031,11 @@ internal static partial class Init
     /// <c>continueSteps</c>): a model, the gateway's key in the environment, and an engine target pointed at the user's app
     /// rather than a placeholder.
     /// </summary>
-    private static List<string> ContinueSteps(IReadOnlyList<string> engines, ScaffoldModel? model)
+    private static List<string> ContinueSteps(
+        IReadOnlyList<string> engines,
+        ScaffoldModel? model,
+        ObservabilityPreset? observability
+    )
     {
         // A coding agent signed in on this machine needs no key here.
         var chosen = model?.Gateway;
@@ -1017,13 +1046,41 @@ internal static partial class Init
             steps.Add($"add a model to agents in {E2EConfig.FileName}");
         }
 
-        if (keys.Count > 0 && !keys.Any(key => Environment.GetEnvironmentVariable(key) is not null))
-        {
-            steps.Add("set " + keys[0]);
-        }
+        steps.AddRange(MissingKeySteps(keys, observability?.Keys ?? []));
 
         steps.AddRange(engines.Select(id => Engines.GetEnginePreset(id).PointAtApp).OfType<string>());
         return steps;
+    }
+
+    /// <summary>A <c>set KEY</c> step for each list of keys none of which is set (upstream's <c>missingKeySteps</c>).</summary>
+    private static IEnumerable<string> MissingKeySteps(params IReadOnlyList<string>[] credentials) =>
+        credentials
+            .Where(keys => keys.Count > 0 && !keys.Any(key => Environment.GetEnvironmentVariable(key) is not null))
+            .Select(keys => "set " + keys[0])
+            .Distinct();
+
+    /// <summary>
+    /// Asks which observability reporter to set up, when the catalog names one (upstream's <c>chooseObservability</c>).
+    /// </summary>
+    private static (ObservabilityPreset? Preset, bool Cancelled) ChooseObservability(
+        IReadOnlyList<ObservabilityPreset> offered,
+        IInitPrompts prompts
+    )
+    {
+        if (offered.Count == 0)
+        {
+            return (null, false);
+        }
+
+        var id = prompts.Select(
+            "Set up test observability? No API key needed during setup.",
+            [
+                .. offered.Select(preset => new PromptOption(preset.Id, preset.Label, preset.Hint)),
+                new PromptOption("none", "Skip for now", "local reports only; add observability later"),
+            ],
+            offered[0].Id
+        );
+        return id is null ? (null, true) : (offered.FirstOrDefault(preset => preset.Id == id), false);
     }
 
     /// <summary>Whether <c>node_modules/&lt;adapter&gt;</c> exists from <paramref name="directory"/> up, where the executor looks for it.</summary>
@@ -1090,6 +1147,7 @@ internal static partial class Init
         string projectFile,
         string projectText,
         ScaffoldModel? model,
+        ObservabilityPreset? observability,
         string? existingConfigText,
         IReadOnlyList<JsonObject> newTargets,
         IReadOnlyList<string> declared,
@@ -1166,7 +1224,19 @@ internal static partial class Init
             : config is null
                 ? []
                 : Ci.GatewaysInConfig(config);
-        var secrets = gateways.SelectMany(gateway => gateway.Keys?.Take(1) ?? []).ToList();
+        var reporters = existingConfigText is null
+            ? observability is null
+                ? []
+                : [observability]
+            : config is null
+                ? []
+                : Ci.ObservabilityInConfig(config);
+        var secrets = gateways
+            .Cast<CatalogEntry>()
+            .Concat(reporters)
+            .SelectMany(preset => preset.Keys?.Take(1) ?? [])
+            .Distinct()
+            .ToList();
         var absoluteProject = Path.Combine(cwd, projectFile);
         var appDir =
             appFolder is null || (ios is IosBuild.Custom && android is AndroidBuild.Custom)

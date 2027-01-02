@@ -29,6 +29,10 @@ internal static class VisibilitySupport
             Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList() as IReadOnlyList<SemanticNode>
         );
 
+    /// <summary>The roots of one observation of <paramref name="html"/>, upstream's <c>root.children</c>.</summary>
+    public static Task<IReadOnlyList<SemanticNode>> ObserveTreeAsync(string html) =>
+        WithSessionAsync(html, async session => (await session.ObserveAsync(CancellationToken.None)).Roots);
+
     public static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)

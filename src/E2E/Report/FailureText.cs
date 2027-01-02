@@ -27,6 +27,9 @@ internal sealed record TracePageOptions
 
     /// <summary>The replay cache directory as the reader should see it; a step's entry is named as a file there.</summary>
     public string? CacheDir { get; init; }
+
+    /// <summary>Whether the run was still going when the page was written; its last line says so.</summary>
+    public bool Running { get; init; }
 }
 
 /// <summary>A step that did not pass, with its position on the page.</summary>
@@ -238,7 +241,8 @@ internal static partial class FailureText
         // An attempt that recorded nothing for this test, or one the run interrupted, says nothing about how the test fails.
         var failed = final
             .Attempts.Where(attempt =>
-                attempt.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped or AttemptStatus.Interrupted)
+                attempt.Ran
+                && attempt.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped or AttemptStatus.Interrupted)
                 && (attempt.Error is not null || attempt.Steps.Count > 0)
             )
             .Select(attempt =>
@@ -1257,9 +1261,28 @@ internal static partial class FailureText
             lines.Add("");
         }
 
-        var footer = "e2e " + Cell(run.Runner.Version, MaxIdChars) + " · run " + Code(run.Id, MaxIdChars);
-        lines.Add("<sub>" + footer + " · the whole run is in `report.json`</sub>");
+        lines.Add(FooterLine(run, options));
         return string.Join('\n', lines) + "\n";
+    }
+
+    private static string FooterLine(ReportRun run, TracePageOptions options)
+    {
+        var footer = "e2e " + Cell(run.Runner.Version, MaxIdChars) + " · run " + Code(run.Id, MaxIdChars);
+        return "<sub>" + footer + " · " + (options.Running ? WhileRunning : WholeRun) + "</sub>";
+    }
+
+    private const string WhileRunning =
+        "written while the run was still going; `report.json` has the whole run once it ends";
+
+    private const string WholeRun = "the whole run is in `report.json`";
+
+    /// <summary>A page not yet redacted, written while the run was going, as it reads once the run has ended: only its last line differs.</summary>
+    public static string Ended(string page)
+    {
+        const string running = WhileRunning + "</sub>\n";
+        return page.EndsWith(running, StringComparison.Ordinal)
+            ? string.Concat(page.AsSpan(0, page.Length - running.Length), WholeRun, "</sub>\n")
+            : page;
     }
 
     private static void AddScreenAtFailure(

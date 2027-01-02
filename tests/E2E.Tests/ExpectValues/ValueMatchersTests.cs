@@ -19,8 +19,7 @@ namespace E2E.Tests.ExpectValues;
 /// and wrapper methods have no .NET meaning and are not read. The <c>new String</c> line ports as a string held in an <c>object</c>, which is the same string.
 /// <c>refuses an expected value that is not a number, negated too</c> is ported in part: the ordering and <c>ToBeCloseTo</c> bounds are
 /// <c>double</c> and the length is an <c>int</c>, so an <c>undefined</c>, string, <c>null</c> or fractional bound cannot be passed and only a
-/// negative length is refused. <c>keeps comparing a number with a bigint bound</c> is ported in part: a bigint bound arrives as its
-/// <c>double</c> conversion, the only form the <c>double</c> parameter takes. A byte buffer is a <see cref="ReadOnlyMemory{T}"/> (upstream's <c>ArrayBuffer</c>) or an <see cref="ArraySegment{T}"/> (its <c>DataView</c>). A dictionary and a set print as <c>{"k":1}</c> and <c>[1]</c>, not as upstream's <c>Map(1) { 'k' =&gt; 1 }</c> and <c>Set(1) { 1 }</c>.
+/// negative length is refused. A byte buffer is a <see cref="ReadOnlyMemory{T}"/> (upstream's <c>ArrayBuffer</c>) or an <see cref="ArraySegment{T}"/> (its <c>DataView</c>). A dictionary and a set print as <c>{"k":1}</c> and <c>[1]</c>, not as upstream's <c>Map(1) { 'k' =&gt; 1 }</c> and <c>Set(1) { 1 }</c>.
 /// </summary>
 public sealed class ValueMatchersTests
 {
@@ -255,15 +254,13 @@ public sealed class ValueMatchersTests
     }
 
     [Fact]
-    public void Partial_Keeps_comparing_a_number_with_a_bigint_bound()
+    public void Keeps_comparing_a_number_with_a_bigint_bound()
     {
-        // A bigint bound arrives as its double conversion, the only form the double parameter takes.
-        Expect.That(5).ToBeGreaterThan((double)new BigInteger(3));
-        FailsWith(() => Expect.That(5).Not.ToBeGreaterThan((double)new BigInteger(3)), "not to be greater than 3");
-        // A bigint value is compared as a number, as upstream's number-or-bigint check does.
+        Expect.That(5).ToBeGreaterThan(new BigInteger(3));
+        FailsWith(() => Expect.That(5).Not.ToBeGreaterThan(new BigInteger(3)), "not to be greater than 3");
         Expect.That((BigInteger)10).ToBeGreaterThan(5);
-        Expect.That((BigInteger)10).ToBeGreaterThanOrEqual(10);
-        FailsWith(() => Expect.That((BigInteger)1).ToBeLessThan(1), "expected 1 to be less than 1");
+        Expect.That((BigInteger)10).ToBeGreaterThanOrEqual((BigInteger)10);
+        FailsWith(() => Expect.That((BigInteger)1).ToBeLessThan((BigInteger)1), "expected 1 to be less than 1");
     }
 
     /// <summary>A response as the web engine returns it; only <c>Url</c> and <c>Status</c> matter to <c>ToBeOK</c>.</summary>

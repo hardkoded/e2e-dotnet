@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
+
 namespace E2E;
 
 /// <summary>The failure a runtime skip followed, with the evidence its attempt captured (upstream's <c>FailureBeforeSkip</c>, <c>run/records.ts</c>).</summary>
@@ -112,11 +114,13 @@ internal static class Records
             FailureEvidence? Failure,
             IReadOnlyList<ReportArtifact> Artifacts
         )> runs = result.SerialGroupId is { } groupId
-            ? (groupOf?.Invoke(groupId)?.Attempts ?? []).SelectMany(attempt =>
-                attempt
-                    .Members.Where(member => member.TestId == result.TestId)
-                    .Select(member => (member.Error, member.SecondaryErrors, member.Failure, attempt.Artifacts))
-            )
+            ? (groupOf?.Invoke(groupId)?.Attempts ?? [])
+                .Where(attempt => !attempt.CutRetry)
+                .SelectMany(attempt =>
+                    attempt
+                        .Members.Where(member => member.TestId == result.TestId)
+                        .Select(member => (member.Error, member.SecondaryErrors, member.Failure, attempt.Artifacts))
+                )
             : result.Attempts.Select(run => (run.Error, run.SecondaryErrors, run.Failure, run.Artifacts));
         foreach (var run in runs.Reverse())
         {
@@ -128,5 +132,33 @@ internal static class Records
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The results whose page a serial group's attempts keep (upstream's <c>tracedResultIds</c>, a serial member's attempts being its
+    /// group's). A test outside a group has its page from its own session.
+    /// </summary>
+    public static HashSet<string> TracedResultIds(
+        IReadOnlyList<ReportResult> results,
+        IReadOnlyList<ReportSerialGroup> serialGroups
+    )
+    {
+        var groups = serialGroups.ToDictionary(group => group.Id, StringComparer.Ordinal);
+        HashSet<string> traced = new(StringComparer.Ordinal);
+        foreach (var result in results)
+        {
+            if (
+                result.SerialGroupId is { } groupId
+                && groups.TryGetValue(groupId, out var group)
+                && group.Attempts.Any(attempt =>
+                    attempt.Trace is { } keep && RecordingModes.Keeps(keep, attempt.Status)
+                )
+            )
+            {
+                _ = traced.Add(result.Id);
+            }
+        }
+
+        return traced;
     }
 }
