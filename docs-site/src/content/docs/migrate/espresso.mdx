@@ -41,7 +41,7 @@ Set up an Android target with the [mobile guide](/get-started/mobile/) and a mod
 | `GrantPermissionRule.grant(...)` | `app.permissions` on the target, such as `{ "camera": "grant" }`, or `"all"` for every runtime permission the manifest declares |
 | `clearPackageData: true` (Test Orchestrator) | `Context.Storage.ClearAsync()` before `App.OpenAsync()` at the start of the test |
 | `ANDROID_SERIAL` or a connected device | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, such as `emulator-5554` |
-| Gradle Managed Devices, parallel devices | Set `MobileOptions.Devices` in `CreateMobileOptions` to a pool of simulators or emulators and let the test framework run test classes in parallel: each concurrent test leases its own device, waits while every device is in use, and `MobileAppTest` installs the build once per device. See [Run](/get-started/mobile/#4-run) |
+| Gradle Managed Devices, parallel devices | Set `MobileOptions.Devices` in `CreateMobileOptions` to a pool of simulators or emulators and let the test framework run test classes in parallel: each concurrent test leases its own device, waits while every device is in use, and `MobileAppTest` installs the build once per device. See [Run](/reference/mobile/#device-option) |
 | `ActivityScenarioRule(MainActivity::class.java)` | `App.OpenAsync()` in the test or `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
 
 ```json title="e2e.config.json"
@@ -157,7 +157,7 @@ await Agent.ActAsync("sign in as {username}", new ActOptions
 | `typeText("a")` | `.PressSequentiallyAsync("a")`, with a delay when the app relies on per-character key events |
 | `typeTextIntoFocusedView("a")` | `Screen.Keyboard.TypeAsync("a")` |
 | `replaceText("a")`, `clearText()` | `.FillAsync("a")`, `.ClearAsync()` |
-| `pressImeActionButton()`, `pressKey(KeyEvent.KEYCODE_ENTER)`, `pressKey(KeyEvent.KEYCODE_DEL)` | `.PressAsync("Enter")`, `.PressAsync("Backspace")`. On an Android device from BrowserStack, TestMu AI, or Revyl, Backspace is [`UNSUPPORTED_CAPABILITY`](/get-started/mobile/#type-into-the-focused-field): `FillAsync` the shorter text there |
+| `pressImeActionButton()`, `pressKey(KeyEvent.KEYCODE_ENTER)`, `pressKey(KeyEvent.KEYCODE_DEL)` | `.PressAsync("Enter")`, `.PressAsync("Backspace")`. On an Android device from BrowserStack, TestMu AI, or Revyl, Backspace is [`UNSUPPORTED_CAPABILITY`](/reference/mobile/#keyboard): `FillAsync` the shorter text there |
 | `closeSoftKeyboard()` | `Screen.Keyboard.DismissAsync()` |
 | `Espresso.pressBack()`, `pressBackUnconditionally()` | `Screen.BackAsync()` |
 | `scrollTo()` | `Screen.ScrollUntilVisibleAsync(locator)` |
@@ -279,7 +279,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 - e2e doesn't wait for the main thread to go idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
 - `MobileAppTest` installs the build once per device. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
 - Locators are strict. An action on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
-- `[E2ESetup]` and `[E2ESession]` work on local Android emulators and devices with user 0 active and a debuggable build or root access. Hosted devices need an `IDeviceProvider` that sets `Storage`. See [Session storage](/get-started/mobile/#session-storage).
+- `[E2ESetup]` and `[E2ESession]` work on local Android emulators and devices with user 0 active and a debuggable build or root access. Hosted devices need an `IDeviceProvider` that sets `Storage`. See [Session storage](/reference/mobile/#session-storage).
 
 ## Next
 

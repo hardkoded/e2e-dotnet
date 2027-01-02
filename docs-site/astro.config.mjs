@@ -185,6 +185,7 @@ export default defineConfig({
                         { label: "Context and screens", slug: "reference/context" },
                         { label: "Launch and contexts", slug: "reference/core" },
                         { label: "Browser", slug: "reference/web" },
+                        { label: "Mobile", slug: "reference/mobile" },
                         { label: "request", slug: "reference/request" },
                         { label: "Desktop", slug: "reference/desktop" },
                         { label: "Electron", slug: "reference/electron" },

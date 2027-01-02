@@ -11,6 +11,10 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 The agent gets `complete_step` and the built-in agent's action tools for the verbs the target's engine supports. The runner records every action, so steps replay from the [cache](/features/caching/) without the agent. Your tests do not change.
 
+:::tip[Example project]
+[`samples/AcpSample`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/AcpSample) runs the TodoMVC steps on Claude Code or Codex.
+:::
+
 ## Set up
 
 `ClaudeCode` and `Codex` start the agent's adapter, an npm package, with `node`. **Node must be on the `PATH`.** Install the adapter in your project, or in a folder above it. The preset finds it from the working directory up and never fetches it by name at run time. `Devin` and `Antigravity` start their own CLI, `devin` and `agy`, which must be on the `PATH`.

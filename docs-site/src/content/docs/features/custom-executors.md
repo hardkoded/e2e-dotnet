@@ -125,8 +125,8 @@ public sealed class TapOnlyTests : E2ETest
   `complete_step` call with `Execute(call)`, and return `Verdict` once
   `Concluded`. `VerdictToolOptions.Checks = true` offers `verify` without the
   session's check recording.
-- A passed `ActAsync` verdict can set `StepVerdict.Verify` to `ReplayCheck`
-  values that prove the step worked. e2e tests them against the screen before
+- A passed `ActAsync` verdict can set `StepVerdict.Verify` to
+  [`ReplayCheck`](/reference/config/#replay-checks) values that prove the step worked. e2e tests them against the screen before
   it saves the recording, and a step without valid checks isn't cached.
 - When `context.RecordChecks` is set, the model can send a check like
   `{ "node": "n42", "check": "exact", "expected": "Order confirmed" }` in

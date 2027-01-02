@@ -675,7 +675,7 @@ public async Task A_reviewer_sees_the_comment()
 
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 
-Full reference: docs/features/signing-in.md, docs/reference/security.mdx.
+Full reference: docs/features/signing-in.md, docs/reference/config.mdx ("Saved sessions"), docs/reference/security.mdx.
 
 ## Start near the screen under test
 

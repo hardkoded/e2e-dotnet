@@ -84,7 +84,7 @@ screen the agent reads, call `await screen.DebugAsync()` in the test, or
 - Once the test passes, put `actionTimeout` back and run it once with
   `E2E_NO_CACHE=1` to confirm the agent still reaches it without a recording.
 
-Full reference: docs/features/caching.md.
+Full reference: docs/features/caching.md, docs/reference/config.mdx ("Replay cache").
 
 ## The trace page
 

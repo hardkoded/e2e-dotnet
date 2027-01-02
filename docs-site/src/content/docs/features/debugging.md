@@ -7,7 +7,7 @@ A failed test prints its error and the path to its trace page. Paths sit under t
 
 ## Traces
 
-`trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target, or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the default), `on-first-retry`, `on-all-retries`. A kept attempt writes `trace.md` when its session is released, beside the `attempt-<n>` directories, so you don't have to wait for a long run to end. A `[Serial]` group of the NUnit, xUnit, or TUnit adapters writes no page; read `report.json`. Open the file; there is no viewer. Add `.e2e/results/` to `.gitignore`.
+`trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target, or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the default), `on-first-retry`, `on-all-retries`. A kept attempt writes `.e2e/results/<result>/trace.md` when its session is released, beside the `attempt-<n>` directories, so you don't have to wait for a long run to end. A `[Serial]` group of the NUnit, xUnit, or TUnit adapters writes no page; read `report.json`. Open the file; there is no viewer. Add `.e2e/results/` to `.gitignore`.
 
 A retry is its own attempt, and the page tells every attempt the test has had: a test that passed on a retry reads "Passed after N failed attempts" with the last failure (a test that failed none of its own attempts reads "Its serial group passed on a retry; this test failed in none of its own attempts."), and one that failed every attempt says whether they failed alike. The time and verdict come from the attempt that decided the outcome (`Outcome.Verdict`). A serial member that passed or skipped (not from a hook failure) does not show the error of the serial group attempt it belongs to.
 
@@ -29,6 +29,8 @@ The page holds, in order:
 5. `## Also failed` (another error, such as from cleanup) and `## Evidence` (the video).
 
 `Agent turns of step N` shows the last 12 turns of the step that ended the attempt, oldest first: tool calls, results, and the loop's `[loop]` notes. The built-in agent and any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your own uses `AttachTurns`. Text from the app is shown as code or escaped, and secrets are redacted.
+
+A failed locator or matcher also carries its facts on the exception, `E2EException.Details`: the locator, what it expected and observed, how many nodes matched, what it asked for, and how long it waited. The run writes one `trace.md` for a test from the report, which still names the earlier attempts; the page's steps are the verdict attempt (a flaky test's last failure). See [COMPATIBILITY.md](/compatibility/#trace-page).
 
 ## For scripts: report.json
 
@@ -86,9 +88,9 @@ a fixture's `Video` property: `off`, `on`, `retain-on-failure`,
 `on-first-retry`, `on-all-retries`. The retry modes need NUnit or TUnit `[Retry]`; xUnit
 v3 has no retry. When a mode records retries only and tests have none, the run
 warns once, from the run fixture (`E2ERunFixture`), that they will record nothing. The web engine records with Playwright's screencast into
-`.e2e/results/<result>/attempt-<n>/video/` (`video.webm`, then
-`video-part<n>.webm` per later page); `new WebEngineOptions { Screencast = ... }`
-sets the frame size and JPEG quality. `MobileEngine` writes `video/video.mp4`
+`.e2e/results/<result>/attempt-<n>/video/` (`001.webm`, then
+`002.webm` per later page); `new WebEngineOptions { Screencast = ... }`
+sets the frame size and JPEG quality. `MobileEngine` writes `video/001.mp4`
 (the touch indicator is drawn only when `MobileOptions.VideoTouches` is `true`; on a hosted
 daemon such as Expo Simulators' that pass can outlast
 `CleanupTimeout`). A browser provider that records (Kernel, Revyl) writes its

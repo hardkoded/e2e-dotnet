@@ -93,7 +93,7 @@ An invalid option fails at construction with `INVALID_CONFIG`.
 - Revyl devices do not record video: an attempt that records one fails with `UNSUPPORTED_CAPABILITY`. Use `Screen.ScreenshotAsync()` for evidence instead.
 - Revyl enters text at a point. Use `Fill`. `PressSequentially` and typing into the focused field fail with `UNSUPPORTED_CAPABILITY`.
 - `PressAsync("Backspace")` and `Screen.Keyboard.PressAsync("Backspace")` fail with `UNSUPPORTED_CAPABILITY` on both platforms, since the delete key is typed into the focused field. On Android, the error comes before anything is sent. On iOS, `Locator.PressAsync("Backspace")` first taps an unfocused field, which only focuses it. Use `ClearAsync()` or `FillAsync()`.
-- Revyl Android reports no display density, so screen reads and point actions fail with `UNSUPPORTED_CAPABILITY` under the default dp mode. Set [`Coordinates = MobileCoordinates.Px`](/get-started/mobile/#coordinates) on the `MobileOptions` of Revyl Android targets.
+- Revyl Android reports no display density, so screen reads and point actions fail with `UNSUPPORTED_CAPABILITY` under the default dp mode. Set [`Coordinates = MobileCoordinates.Px`](/reference/mobile/#coordinates) on the `MobileOptions` of Revyl Android targets.
 - `SetAppearance` and `SetPermission` work on both platforms, but Revyl's iOS simulators refuse the `camera` and `notifications` permissions. `SetOrientation` turns an Android device to all four sides, and an iOS device to `portrait` and `landscape-left` only. `SetLocation` works on iOS, and `ClearKeychain` works on iOS only.
 - These `Device` methods fail with `UNSUPPORTED_CAPABILITY`: `SetNetwork`, `SetAirplaneMode`, `SetLocation` on Android, `ClearLocation`, `SetBiometrics`, `EnrollBiometrics`, `Clipboard`, and `SetClipboard`. `ForegroundApp` fails on Android, and `Back` fails on iOS.
 - Not checked against a live Revyl account: the daemon, plugin, and lease follow upstream, but no `REVYL_API_KEY` was available.
@@ -146,7 +146,7 @@ A value out of range fails at construction with `INVALID_CONFIG`.
 - Every attempt, retries included, starts a new session, on the session's one browser context and its first tab. Each test pays for a session start, and the limits of a per-attempt lease apply (see [Browser](/reference/web/)).
 - The web engine's `Viewport` must be `null`. Revyl refuses to resize the browser: `WebContext.SetViewportAsync` fails at once, and a set engine `Viewport` leaves the attempt waiting until the test times out.
 - The CDP URL works once. A dropped connection is not reattached, and the attempt fails; a retry starts a new session.
-- An attempt that records video gets Revyl's own recording of the session as `video/recording.mp4`. Revyl publishes it only once the session ends, so stopping a recording ends the session.
+- An attempt that records video gets Revyl's own recording of the session as `video/001.mp4`. Revyl publishes it only once the session ends, so stopping a recording ends the session.
 - Downloads are unavailable: Revyl's browser refuses them.
 - The site runs on Revyl's network, so point `Url` and the target's `App.Url` at a deployed URL, not `localhost`.
 - When an attempt ends, on every exit path, the provider stops its session. When the run ends, it stops the session of any worker that died before it could. If the run itself dies, Revyl ends each session after `IdleTimeoutSeconds` without activity.

@@ -399,7 +399,7 @@ observation matches; a cache miss calls the judge even under `cache.strict`.
   `DecisionExecutor` records one visible text, from a status, alert, log,
   heading, or a node with a test ID (`ExecutorNode.TestId`).
 
-Full reference: docs/features/caching.md.
+Full reference: docs/features/caching.md, docs/reference/config.mdx ("Replay cache").
 
 ## Make the agent yours
 

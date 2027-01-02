@@ -21,7 +21,7 @@ public sealed record KernelOptions : KernelBrowserParams
 
     /// <summary>
     /// Whether an attempt that records video is recorded as a Kernel replay of the browser's screen, saved as the attempt's
-    /// <c>video/replay.mp4</c> (the default), or as the web engine's screencast of the page (<c>false</c>). A headless
+    /// <c>video/001.mp4</c> (the default), or as the web engine's screencast of the page (<c>false</c>). A headless
     /// browser, which Kernel cannot replay, always gets the screencast. Upstream's <c>replay</c> is a boolean or
     /// <see cref="KernelReplayParams"/>; the port splits it in two properties, this one and <see cref="ReplayParams"/>.
     /// </summary>
@@ -188,7 +188,7 @@ public sealed class KernelProvider : IBrowserProvider
         return deleted;
     }
 
-    /// <summary>Records each attempt as a Kernel replay of the lease's screen, started with the replay body and saved as <c>replay.mp4</c>.</summary>
+    /// <summary>Records each attempt as a Kernel replay of the lease's screen, started with the replay body and saved as <c>video/001.mp4</c>.</summary>
     public async Task<ProviderRecording?> RecordAsync(
         BrowserLease lease,
         ProviderRecordContext context,

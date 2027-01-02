@@ -66,7 +66,7 @@ secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; withou
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
-`reference/engine`, and `features/caching`.
+`reference/engine`, and `features/caching` (replay cache details are in `reference/config`).
 
 Writing your own engine (`reference/engine`): a session is built over the
 `EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes

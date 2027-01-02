@@ -71,6 +71,7 @@ new ElectronOptions { ExecutablePath = "dist/win-unpacked/MyApp.exe" };
 - On Windows, name the app's `.exe`, not its folder or a shortcut. An app installed by a Squirrel installer keeps a launcher of the same name beside its `app-<version>` folders: name the `.exe` inside the version folder.
 - With the default, the engine downloads the `electron` package's binary before the first test when it is missing, as it is on Electron 45 and newer until first use. Runs that share one `electron` package wait for its download to finish, including when `ELECTRON_OVERRIDE_DIST_PATH` points to that package's `dist` directory. An override pointing to a separate installation starts immediately. An override directory with no binary fails with `INVALID_CONFIG` instead of downloading, unless it is the package's `dist` and an install there is unfinished. Packaged apps work back to Electron 22.
 - The download runs the `electron` package's own `install.js`, so it needs `node` on the `PATH`.
+- With the `EnableNodeCliInspectArguments` fuse off, `Screen`, `Expect`, and the agent still work, but [`EvaluateAsync`](#evaluateasync) and [`WaitForDownloadAsync`](#waitfordownloadasync) fail and a screen matched by title matches document titles only. On Windows and Linux, a screenshot of a window the app hid with `hide()` also times out, and a recording of one has no frames (see [Hidden windows](#behavior-on-electron)).
 - [Test a packaged app](/get-started/electron/#test-a-packaged-app) has the recipe.
 
 | Throws | When |
@@ -390,6 +391,7 @@ await ElectronContext.OnDialogAsync(async dialog =>
 
 - It answers the `alert` and `confirm` dialogs the app opens from then on. The newest handler wins.
 - It resolves with a function that removes the handler.
+- A dialog no handler takes is dismissed, and fails the test's next step, or the test when its last step opened it.
 - A dismissed `confirm()` returns `false` in the page.
 - A function handler that returns without calling `AcceptAsync` or `DismissAsync` has its dialog dismissed, as an unhandled dialog does.
 - A handler that throws fails the next step with its error, or the attempt at its end when no step follows. One that throws before answering has its dialog dismissed.
@@ -418,7 +420,7 @@ Locator Locator(string selector); // on a screen's ElectronScreenMembers
 await Context.Screen.Members<ElectronScreenMembers>().Locator(".toolbar [data-action=\"export\"]").TapAsync();
 ```
 
-- The selector matches in the window of the screen: in its document and in each shadow root, one root at a time: an open one, or a closed one a script attached. It never enters a frame.
+- The selector matches in the window of the screen: in its document and in each shadow root, one root at a time: an open one, or a closed one a script attached. It never enters a frame. A declarative closed root (`shadowrootmode="closed"`) is not searched, and one attached while the app starts can be missed.
 - Use it for an element no role, label, text, or test id names.
 
 | Throws | When |
@@ -530,6 +532,7 @@ await members.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 - Waits for the screen's window's URL, polling until `timeout` or else the test's remaining timeout.
 - A string is an absolute URL, compared as one. An Electron app has no base URL, so a string with no scheme is refused. A string is never a glob: use a `Regex` for a pattern.
 - The wait goes on through a navigation and through the window closing while the app still runs.
+- For any other condition of the page, such as a computed style, poll [`EvaluateAsync()` on the screen members](#windows-and-the-active-window) with `Expect.Poll`.
 
 | Throws | When |
 | --- | --- |
@@ -573,6 +576,23 @@ await Expect.That(Screen).Not.ToHaveTitleAsync("Sign in");
 Windows work like [tabs in a browser test](/reference/web/). `Screen` stays on the window that loaded when the app launched. The agent acts on one active window, starting with that one. A window the app opens does not become active on its own: `ActivateAsync()` on its screen makes it so. `WaitForScreenAsync` returns the window a trigger opens, or one the app opens by itself, matched by `Title` or `Url` (an exact string or a `Regex`, the document's title or the OS window's).
 
 The engine also declares each window as a screen with an id of its own, which a call can name: a window's id is its serial, which no later window of the app gets, and the first window of a launch, the one that loaded, is also named `first`. A call that names a window reads and acts on it whichever window is active, never shows it, and fails with `ACTION_FAILED` once it has closed, never reading another window in its place. A ref a window gave is that window's only: in a call that names another window it is `NODE_STALE`. A window the app opens beside the first never becomes the first; the next window to open does after every window has closed. A session keeps `Screen` on the first window whichever window is active, while the agent follows the active one. `ElectronTest` and the other test base classes run the in-tree adapter, which declares the windows as screens too: a test reads its context as `(WindowContext)Context.Context`, a screen per window is its `ScreensAsync()` and `WaitForScreenAsync`, and `screen.Members<ElectronScreenMembers>()` reads a window's `UrlAsync`, `WaitForUrlAsync`, `Locator`, `EvaluateAsync`, `ReloadAsync`, and `Mouse`.
+
+```csharp
+var settings = await WindowContext.WaitForScreenAsync(() =>
+    Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
+await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
+
+var first = (await WindowContext.ScreensAsync())[0];
+await first.ActivateAsync();
+await settings.CloseAsync();
+```
+
+For a window the app opens by itself, such as the main window after a splash screen, wait for it by title or URL:
+
+```csharp
+var main = await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
+await main.ActivateAsync();
+```
 
 ```csharp
 var window = (await WindowContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
@@ -629,6 +649,8 @@ These hold on an Electron target and differ from a web target.
 | Crashed renderers | A crashed window fails reads and input with `APP_NOT_OPEN` until you reload it with `ReloadAsync()` or restart the app. A crash also adds an error to `App.Errors` and that window's `Errors`. See [Console logs and errors](#console-logs-and-errors). |
 | Video | The recording follows the active window, through `App.RestartAsync()` too, and is saved as one `.webm`. When it moves to a window more than a quarter wider or taller than the video, it goes on in a new `.webm` large enough for both windows, so a splash window does not shrink the main window. Encoding needs ffmpeg with VP9: the one `E2E_FFMPEG_PATH` names, else the one the engine downloaded before and keeps in the e2e cache, else the one on your `PATH`, else one the engine downloads on the first recording. A download that fails, or takes longer than 5 minutes, fails the recording with `ELECTRON_INSTALL_FAILED`, and the next recording tries again. On a platform with no build to download, recording fails with `UNSUPPORTED_CAPABILITY` until you set `E2E_FFMPEG_PATH`. |
 | Headless mode | Electron always opens windows unless your app hides them, and `--headed` has no effect. On Linux CI, run under `xvfb-run`. |
+| Hidden windows | The engine keeps every window drawing, so screenshots and video still work after your app hides a window. Because of that, a hidden window's page still reports `document.visibilityState` as `'visible'` and gets no `visibilitychange` event. To test what happens when a window is hidden, check the window from the main process instead, for example the window's `isVisible()` in [`ElectronApp.EvaluateAsync()`](#evaluateasync). In a build with the `EnableNodeCliInspectArguments` fuse off, the engine can't keep windows drawing, so on Windows and Linux a screenshot or video of a hidden window fails unless your app sets `backgroundThrottling: false` for that window. |
+| Very long pages | A `FullPage` screenshot larger than 16,384 image pixels on a side is refused, since Chromium repeats the top of the page past that size. Capture a `Clip` instead. |
 
 ### Not supported yet
 
@@ -652,6 +674,7 @@ Your tests can read console messages and uncaught errors from every window throu
 
 ### Not in the port
 
+- Platforms: the engine starts the app with the DevTools pipe on Linux, macOS, and Windows. The Windows start is not covered by the port's CI.
 - Process group: on Linux and macOS the app starts in a process group of its own and the kill signals the whole group, so a helper process that outlives the app's main process is killed with it. This needs `setsid` or `perl` on the `PATH`; without both, only the app's process tree is killed.
 - The engine does not load an engine package named by the agent: `open_session` runs only the built-in engines.
 - Telemetry: the port sends none.

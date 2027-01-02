@@ -5,16 +5,22 @@ description: "Test an iOS or Android app from C# with e2e MobileEngine on a simu
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-`MobileEngine` drives an iOS simulator or an Android emulator through [agent-device](https://github.com/callstack/agent-device). The tests use the same `Agent`, `Screen`, and `Expect` as web tests. For a .NET MAUI app, see [.NET MAUI](/get-started/maui/).
+`MobileEngine` tests iOS and Android apps on simulators, emulators, and connected
+phones using [agent-device](https://github.com/callstack/agent-device). Tests use
+the same `Agent`, `Screen`, and `Expect` as web tests. For a .NET MAUI app, see
+[.NET MAUI](/get-started/maui/).
 
-## Prerequisites
+:::tip[Example project]
+[`samples/MobileApp`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp) is a complete .NET MAUI app with its [tests](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests).
+:::
+
+## Set up
 
 - macOS with Xcode and an iOS simulator runtime, or the Android SDK with an emulator.
 - Node 22.12 or newer. `MobileEngine` starts agent-device through `npx`.
-- Check the setup once: `e2e doctor`. It runs agent-device's own checks for each configured device (toolchain, devices, the installed app) and checks that the `AppPath` build exists. Without `AppPath`, it checks that the `BundleId` is installed when one device is booted.
 - An app build: an `.app` bundle for the simulator, or an `.apk`.
 
-## 1. Create the test project
+Create the test project.
 
 Run `e2e init MyApp.MobileTests --engine mobile` to scaffold the project, an example test, and the config in one step (`--framework xunit` for xUnit v3, `--framework tunit` for TUnit, `--install` to restore). Or create it by hand:
 
@@ -26,7 +32,15 @@ dotnet add package E2E.Mobile.NUnit
 
 These commands set up NUnit. For [xUnit v3](/testing-frameworks/xunit/) or [TUnit](/testing-frameworks/tunit/), create the project as that page says, then add `E2E.Mobile.XUnit.V3` or `E2E.Mobile.TUnit` in place of `E2E.Mobile.NUnit`. The [NUnit](/testing-frameworks/nunit/) page lists what the NUnit project needs besides the E2E packages: `dotnet add package NUnit` (NUnit 5; the template pins an older one and restore fails with `NU1605` without it) and the project properties.
 
-## 2. Point at your app
+Check your environment with `e2e doctor`. It runs agent-device's own checks for
+each configured device (toolchain, devices, the installed app) and checks that the
+`AppPath` build exists. Without `AppPath`, it checks that the `BundleId` is installed
+when one device is booted. See [`e2e doctor`](/docs/doctor/).
+
+## Point at your app
+
+Set your app's bundle id (iOS) or package name (Android) in `e2e.config.json`, and
+optionally `appPath` for an `.app` bundle or `.apk` build:
 
 ```json
 {
@@ -55,17 +69,16 @@ These commands set up NUnit. For [xUnit v3](/testing-frameworks/xunit/) or [TUni
 
 `appPath` is relative to the folder of `e2e.config.json`. A device target has no URL. For Android, set `"platform": "android"` and `appPath` to the `.apk`, or run with `E2E_MOBILE_PLATFORM=android` and `E2E_MOBILE_APP_PATH`.
 
-A target with an `appPath` and no `bundleId` has no app to launch (unless a device provider installed the build and supplied its identity) until the suite installs its build with `App.Members<MobileApp>().InstallAsync()`. The install applies to the current session only; a new session starts from the provider-supplied `InstalledApp`. Before that, `App.OpenAsync()`, `App.RestartAsync()`, and `Context.Storage.ClearAsync()` fail with `UNSUPPORTED_CAPABILITY`. `App.Members<MobileApp>().InstallAsync()` with no path and no `appPath` fails with `APP_NOT_OPEN` (the engine's `INVALID_STATE`, which a test's fixture reports under that code), and so does `Reinstall` with no `App` passed and no app pinned. Relative paths resolve against the project root. A path passed to `App.Members<MobileApp>().InstallAsync(path)` that is empty or blank, or has nothing at it on the machine running e2e, fails with `INVALID_ARGUMENT` before any device command. With a remote agent-device daemon from a device provider, a path absolute on the runner can also name a build on that daemon: the daemon checks it on its own filesystem and reports the install error if the build is missing. A config with neither `bundleId` nor `appPath` is `INVALID_CONFIG` at load. `App.OpenAsync()`, `App.RestartAsync()`, `Context.Storage.ClearAsync()`, `Screen.NavigateAsync()`, and `MobileContext.SetPermissionAsync()` into an app agent-device reports as not installed fail with `TEST_SETUP_FAILED`, naming the app. Check the bundle id or package name, then install the build with `App.Members<MobileApp>().InstallAsync(path)`, or set the target's `appPath` and call `App.Members<MobileApp>().InstallAsync()`. A missing dotted iOS bundle id that agent-device launches without an install check (an iOS simulator with no permission to set, a physical iPhone without `Restart = true`) and an Android deep link opened through `Screen.NavigateAsync` bound to a missing package stay `ENGINE_FAILURE`; the `open_app` agent tool reports a missing app the model named as `INVALID_ARGUMENT`. `App.OpenAsync()` and the `open_app` agent tool return once the launched app's accessibility tree is readable: they take an initial accessibility snapshot within the launch budget (the call's `Timeout`, or 10 seconds for `App.OpenAsync()` and the agent tool), retrying transient startup errors and a deferred sparse capture. Repeated not-running errors stop retrying after 10 seconds, so a crashing app fails promptly, and an app whose screen cannot be read in time fails with `ENGINE_FAILURE`.
+- Set `app.bundleId`, `app.appPath`, or both. A config with neither is `INVALID_CONFIG` at load.
+- The engine doesn't install builds by itself. `MobileAppTest` installs the build once per device. Elsewhere, call `App.Members<MobileApp>().InstallAsync()`.
+- Set `app.launchArguments` or `app.permissions` (such as `{ "camera": "grant", "notifications": "deny" }`, or `"all"`) to configure every fresh launch, or override them per launch with `MobileAppOpenOptions`. See [Launch arguments and permissions](/reference/mobile/#launch-arguments-and-permissions).
+- Set `app.linkBase` to open a path as a link in your app with `Screen.NavigateAsync("/orders/42")`.
 
-`app.linkBase` (an absolute URL such as `https://shop.example.com`, or a bare scheme such as `shopapp://`, with no query or fragment) lets `Screen.NavigateAsync(path)` open a path as a link in the pinned app: `Screen.NavigateAsync("/orders/42")` opens `shopapp://orders/42`. In a test, `Screen.NavigateAsync` opens an absolute link as given, custom app schemes included, and any deep link, except a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link, which is `POLICY_DENIED`. Without `linkBase`, a path is `APP_URL_REQUIRED`. The agent's `navigate` tool, which `Agent.ActAsync` now offers on a device, is stricter: it opens web URLs and, with `linkBase`, relative paths and links on its own scheme. Every other scheme (`tel:`, `sms:`, another app's) and a link with credentials the agent names is `POLICY_DENIED`. A `linkBase` on an engine that opens no links, with a query or fragment, with surrounding whitespace, or with a refused scheme is `INVALID_CONFIG` at load.
+[The app under test](/reference/mobile/#the-app-under-test) has the errors and the launch rules.
 
-When the test has not launched the pinned app yet, the link starts it fresh, with the target's permissions, so the app can build the screens behind the linked one. A target with launch arguments launches the app first and then opens the link.
+## Write a device test
 
-## 3. Write a test
-
-Derive from `MobileAppTest`. It builds a `MobileEngine` from the config, installs the build once per device, launches the app fresh before each test, and gives the agent the `open_app` and `alert` tools. `open_app` without an app returns to the target's app (`App.BundleId`), so the agent can recover after a system sheet or another app takes the foreground.
-
-A `MobileAppTest` runs the engine its `CreateEngineDefinition()` returns, and its `CreateEngine()` is sealed. To replace the engine, override `CreateEngineDefinition()` with a `MobileEngine.Create(...)` result; a base class that shares one engine across tests also overrides `AgentTools` with `MobileTools.Create` over that engine.
+Derive from `MobileAppTest`. It builds a `MobileEngine` from the config, installs the build once per device, launches the app fresh before each test, and gives the agent the `open_app` and `alert` [tools](/reference/mobile/#agent-tools).
 
 ```csharp
 using E2E.Mobile.NUnit;
@@ -94,298 +107,34 @@ public sealed class GreetingTests : MobileAppTest
 }
 ```
 
-`GetByTestId` finds a control by its accessibility identifier. A field's hint is its `Placeholder`, shown or not, so `GetByPlaceholder` finds it. Compose Multiplatform reports no placeholder on iOS: an empty field appends the text it draws to its label (`Name, Ada Lovelace`) over one `StaticText` child. For an empty (no value), editable, non-secure iOS field that reports no placeholder of its own, whose only child is a `StaticText` with no children, and whose label is a non-empty name, then `, `, then that child's text (`Name, Ada Lovelace`), that text is the field's `Placeholder`, the child is left out of the tree, and the name is the label before `, ` (a non-empty `ContentDescription` stays the name, and that label is then the `Text`). A field of any other shape keeps its label and children as reported. So `GetByPlaceholder("Ada Lovelace")` finds such a field and `GetByText("Ada Lovelace")` does not. `FillAsync` and `ClearAsync` read the field again before typing into it, and refuse anything that is not an editable field with `UNSUPPORTED_CAPABILITY`, a button or a text view included. An iOS `other`, the type of an element the platform did not classify, is typed into when it holds a value or only text, since a custom-drawn field (Compose Multiplatform, Flutter) can read that way; an `other` with no value and no children, such as a React Native `Pressable`, or one that holds a control, stays refused. `MobileContext` is the device fixture: `HomeAsync`, `ForegroundAppAsync`, `SetAppearanceAsync(Appearance.Dark)`, and `SetLocaleAsync("fr-FR")`, beside the app's lifecycle (`App.OpenAsync()`, `App.CloseAsync()`) and builds (`App.Members<MobileApp>()`). `Screen.Members<MobileScreenMembers>().ViewportAsync()` reads the screen size, `ViewportSize(Width, Height)`, in the coordinate space of `Screen.TapAtAsync`; each call takes a fresh snapshot, but a snapshot without bounds returns the size the session already learned, or the logical size a screenshot reports, and it fails with `ENGINE_FAILURE` only when no size can be determined.
+Find a control with `GetByRole`, `GetByText`, `GetByLabel`, `GetByPlaceholder`, `GetByTestId`, or `Screen.Members<MobileScreenMembers>().Locator` for an agent-device selector. `GetByTestId` finds a control by its accessibility identifier. See [Test ids by framework](/reference/mobile/#test-ids-by-framework) for how React Native, SwiftUI, Jetpack Compose, Flutter, .NET MAUI, and others set it.
 
-In NativeScript, `testID` and `accessibilityIdentifier` set the same id: `GetByTestId("login-button")` finds `<Button text="Login" testID="login-button" />` on both platforms. `accessibilityLabel` sets the name, not the id. On Android, NativeScript puts it before the text, so `<Button text="Help" accessibilityLabel="Open help" />` is named `Open help. Help`. Match it with `GetByRole("button", new Regex("^Open help"))`.
+## Control the device
 
-```csharp
-await MobileContext.HomeAsync();
-await App.OpenAsync(new MobileAppOpenOptions { Restart = true });
-```
+`MobileContext` changes device settings without a model call. `App` and `Screen` handle builds and deep links.
 
-On Android, an `App.OpenAsync()` for an app that sits behind its crash dialog restarts the app as `Restart = true` does, with the target's launch arguments and permissions. An app that crashes again as it starts fails the call.
-
-To grant every permission the platform can set before a launch, declare `"permissions": "all"` on the target's `app`, or pass `AllPermissions = true` for one launch: `new MobileAppOpenOptions { Restart = true, AllPermissions = true }`. It is one agent-device `all` grant and replaces the permission map. On Android it grants each runtime permission the app's manifest declares; on an iOS simulator it grants each privacy service the runtime can set, and the simulator refuses notifications, so accept that prompt with `MobileContext.AlertAsync(AlertAction.Accept)`.
-
-On a mobile target the test's context carries the device's own calls flat on it: `MobileContext` on the test base classes (`MobileContext.SetLocaleAsync("fr-FR")`, `MobileContext.HomeAsync()`), and elsewhere `context.Members<Device>()` with the deprecated `device` alias. The app's builds are `App.Members<MobileApp>()`, the screen's viewport and selector are `Screen.Members<MobileScreenMembers>()`, the screen's keyboard is `Screen.Keyboard`, and the app's lifecycle is `App.OpenAsync()` and `App.CloseAsync()`. Each call is a step in the report under its API name (`context.setLocale`, `app.close`, `screen.viewport`, `app.install`); `Locator` mints a locator and records no step. `context.Metadata` is a `MobileMetadata(DeviceId, DeviceName, Session)` naming the device. Device methods other than `ForegroundAppAsync()` can run before `App.OpenAsync()` without launching an app; screen reads still require `App.OpenAsync()` or `Screen.NavigateAsync()`. After `App.CloseAsync()`, methods that need an active session fail with `APP_NOT_OPEN` until an app opens again.
-
-`Screen.Members<MobileScreenMembers>().Locator` takes an agent-device selector, for controls the `Screen` queries cannot name. It polls and is strict like any locator:
-
-```csharp
-await Expect.That(Screen.Members<MobileScreenMembers>().Locator("role=navigation-bar id=About")).ToBeVisibleAsync();
-await Screen.Members<MobileScreenMembers>().Locator("id=SW_VERSION_SPECIFIER role=button").TapAsync();
-```
-
-Every action on a node pins its ref to the capture that issued it, so a ref a newer capture replaced is never sent to a different element. If the control is gone after a transition wait, the action fails with a retryable `NODE_STALE` and a locator resolves it again within its timeout. When the action's own timeout runs out before the wait or the check does, the action fails with a non-retryable `OPERATION_TIMEOUT` and sends nothing. A `target_still_moving` refusal from agent-device that reports `dispatched: no` is a retryable `NODE_STALE` as well.
-
-`TransitionMilliseconds` (500 by default) is how long a test step may wait after the last action for the screen to finish changing before it acts on a control. Raise it for slower transitions, or set it to `0` to turn off transition waits; `0` does not turn off the 2-second checks after an Android launch or a gesture.
-
-- Once `TransitionMilliseconds` have passed since the last action, a test acts on a control right away, unless a 2-second check below applies.
-- Within it, a test acts right away only when the screen and the control stay in the same place and keyboard visibility is unchanged. Text that changes in place, such as a counter or a status label, and changes inside the keyboard don't count as a screen change. A transition can start shortly after a tap, so back-to-back actions wait about 100 ms after the previous one and read the screen again.
-- When the screen changes (a pushed screen, a sheet, a dismissed alert, the keyboard opening or closing), the action waits out the rest of `TransitionMilliseconds` and reads the screen again, even for a control that stayed in place, such as a tab bar button.
-- `FillAsync`, `ClearAsync`, and a swipe on a control always read the screen fresh before acting.
-- On Android, the first action on a control after `App.OpenAsync()` or `Screen.NavigateAsync()` waits up to about 2 seconds for the screen to stop moving, then goes ahead on the latest screen. Any other action first, including `FillAsync`, `ClearAsync`, a screen swipe, or a point tap, skips this check.
-- After a gesture that can leave the screen scrolling (a swipe, `Screen.ScrollUntilVisibleAsync()`, `ScrollIntoViewAsync()` when it scrolled, or a `position` tap, click, or locator screenshot that scrolled its target into view), the next action on a control runs the same check for up to about 2 seconds. `ScrollToAsync()` does not trigger it.
-- Live agent steps skip these waits and use `MobileOptions.Settle` instead. Replayed actions use the same waits as test actions.
-
-Test steps don't settle, except `Screen.BackAsync` and `scrollIntoView` drags. `Expect` verifies the other steps, and the waits above handle controls that are still arriving. A screen swipe in a test waits out the remaining `TransitionMilliseconds` budget, and so does a test's `TapAt`, `DoubleTapAt`, or point-to-point swipe chosen blind, with no screen read since the last action. `Screen.Keyboard.IsShownAsync()` doesn't count as a read, and point actions don't compare layouts. Inside `Screen.ScrollUntilVisibleAsync()`, repeat swipes cap that wait at 500 ms. A replayed `scroll_to({ text })` uses the same cap once a complete screen read shows a new page of content; a small change, such as one line, does not count. Swipes on a specific list and later taps still use `TransitionMilliseconds`. The agent's actions settle first, because it reads the screen right after acting. Replayed actions use the same `TransitionMilliseconds` waits as test actions. `Screen.BackAsync` settles too, as `MobileOptions.Settle` says. The engine tells the two apart by the `OperationContext` of the call (`OperationContext.Test` or `OperationContext.Agent`). `ActionOrigin` is obsolete and goes in the next release. On iOS, a test's `focus` can wait for the remaining transition time while focus settles, including on the same text field when it has not moved, and a field already focused is not tapped again, so the caret stays.
-
-`FillAsync` and `ClearAsync` read the field again before typing. A field the fresh capture no longer lists, a changed input purpose or secure, disabled, or hidden state, or an incomplete capture fails with a retryable `NODE_STALE` before anything is typed, and the locator resolves it again. A node that cannot take text fails with `UNSUPPORTED_CAPABILITY`. A `FillAsync` value with a line break on an iOS single-line text, search, or secure field is `UNSUPPORTED_CAPABILITY` too, where typing it would press Return. Nothing is sent.
-
-The replay cache anchors on the screen's location, `<app> / <screen title>`. The app under test reads `app`, so a build under another bundle id (a PR build with a suffixed id) replays what the target's `appIdentity` already matched; set `appIdentity` to share recordings between bundle ids. Any other app in the foreground keeps its own id. The title is the iOS navigation bar's and the Android toolbar's. A tree with no navigation bar, such as the one Revyl's iOS simulators return, takes the first drawn heading when it starts in the top third of the screen, and has no title once a scroll moves that heading out of it.
-
-When an action opens a new screen, a replay check such as `Order #{integer}` can match a newly generated number in both the title and the visible label. The app identity must still match.
-
-On the native iOS runner, pass the digits and let the field format them. For a string of two or more digits (`0` to `9`), `FillAsync` waits 80 ms between digits unless the field is secure or the value is a `Secret`, so a live phone or currency formatter keeps each edit. Check the formatted value the app displays with `Expect(...).ToHaveValueAsync`. A fill whose timeout cannot cover those delays fails with `NOT_ACTIONABLE` before anything is typed. A device leased from BrowserStack, TestMu AI, or Revyl types through the provider and keeps its own pace.
-
-For anything `MobileContext` does not cover, `MobileContext.UnstableRaw` has a raw driver client (the [agent-device](https://github.com/callstack/agent-device) client by default) bound to the test's session, plus the session name, the device's id and name, and a `Selection` to pass into a client call. It is unstable and may change or go away in any release:
-
-```csharp
-var raw = MobileContext.UnstableRaw;
-var sessions = await raw.Client.CallAsync("sessions.list", null, CancellationToken.None);
-await raw.Client.CallAsync("apps.list", raw.Selection.ToArgs(), CancellationToken.None);
-```
-
-`raw.Selection` is the device selection the engine passes commands (`ToArgs()` turns it into call options), for a call that can run before `app.open()`. `raw.Platform`, `raw.Session` (`e2e-h<host>-p<pid>-<run id>-t<target hash>-<worker slot>`, or `<session>-h<host>-p<pid>-...` with the `Session` option; a context beside it adds `-ctx-<id>`), `raw.DeviceId` (a simulator UDID or an Android serial), and `raw.DeviceName` name the session and device. Client calls aren't steps: the report and trace leave them out, the agent cache doesn't replay them, secrets passed to them aren't redacted, and nothing waits for the screen to settle after one. After the worker disposes the session, reading `UnstableRaw` or its `Client` throws `INVALID_STATE`.
-
-A custom agent tool gets the running attempt's session the same way, from `MobileTools.UnstableDeviceSession(engines)` in `E2E.Mobile`. When several surfaces are open, a call made inside an attempt picks that attempt's own surface; outside an attempt with several open, or inside an attempt with none, it throws `INVALID_STATE`. It returns the same `RawDeviceSession` as `MobileContext.UnstableRaw`, whose `Client` is bound to the engine's daemon, lease, and per-worker session, for capabilities e2e does not wrap yet. The following example assumes the current driver supports `settings.update`:
-
-```csharp
-var mobileData = new AgentTool(
-    "Turn cellular mobile data on or off. Wi-Fi is not affected.",
-    schema,
-    mutates: true,
-    async (input, token) =>
-    {
-        var on = input["on"]!.GetValue<bool>();
-        var raw = MobileTools.UnstableDeviceSession(iphone, pixel);
-        await raw.Client.CallAsync(DeviceMethods.SettingsUpdate, raw.Selection.ToArgs(
-            ("setting", JsonValue.Create("mobile-data")),
-            ("state", JsonValue.Create(on ? "on" : "off"))), token);
-        return on ? "mobile data is on" : "mobile data is off";
-    },
-    platforms: ["android"]);
-```
-
-- Pass every device engine the config declares, as with `MobileTools.Create`. Outside an attempt it throws `INVALID_STATE`, and so it does when several attempts run in one worker.
-- Spread `Selection.ToArgs(...)` into a call so it reaches the worker's device even before the session has an app open, as the engine's own calls do.
-- Client calls are not steps: the report shows the tool call, not what the client did, and a cache replay stops at a `mutates: true` tool and hands off to the agent.
-- Client calls skip e2e's guards, as with `UnstableRaw`. A snapshot or screenshot a tool returns is not redacted or masked, even after a secret fill, nothing waits for the screen to settle after a call, and a tool whose calls change the device must declare `mutates: true`.
-- Like `UnstableRaw`, it can change in any release.
-
-On an Android build with no shell command for the clipboard service (the Android 16 emulator is one), `MobileContext.ClipboardAsync()` and `MobileContext.SetClipboardAsync(text)` fail with `UNSUPPORTED_CAPABILITY`. To check a copy, paste into a field and read the field back.
-
-### What the raw client takes
-
-This section is about the agent-device client, the default. `Client.CallAsync(method, options, ct)` takes the calls the engine itself makes, named as agent-device's client names them (the `DeviceMethods` constants: `apps.list`, `apps.install`, `command.home`, `settings.update`, and so on). Any other method throws `NotSupportedException`. For `settings.update` the `setting` is one of `permission`, `clear-app-state`, `reset-keychain`, `location`, `wifi`, `airplane`, `appearance`, `text-size`, `animations`, `faceid`, `touchid`, or `fingerprint`; another one throws `NotSupportedException` too. The Appium client in `E2E.TestMu.Mobile`, which `TestMuDevices` does not use, differs: it refuses every setting, `apps.install`, `apps.reinstall`, `interactions.hover`, `command.fold`, `command.appState`, `apps.uninstall`, and `command.hardwareButton`, with an `UNSUPPORTED_OPERATION` error, not `NotSupportedException`.
-
-Three operations `MobileContext` does not wrap go through `UnstableRaw` (two settings and the hardware buttons). A raw call is not a step, so nothing waits for the screen after it.
-
-**Text size and animations.** Set the text size before `App.OpenAsync()`. A running app can keep the old size until it launches again, so call `App.RestartAsync()` after a change mid-test:
-
-```csharp
-var raw = MobileContext.UnstableRaw;
-await raw.Client.CallAsync(DeviceMethods.SettingsUpdate, raw.Selection.ToArgs(
-    ("setting", JsonValue.Create("text-size")),
-    ("state", JsonValue.Create("accessibility-extra-extra-extra-large"))), CancellationToken.None);
-await App.OpenAsync();
-await Expect.That(Screen.GetByRole("button", "Checkout")).ToBeVisibleAsync();
-```
-
-`ToArgs` takes extra `(name, JsonValue)` pairs after the device selection. `text-size` works on iOS simulators and Android; `large` is the default on both. `setting: "animations"` with `state: "off"` or `"on"` is Android only and fails on iOS. On Android it sets the window, transition, and animator scales to 0 or 1. Both settings outlast the test, so put them back in a teardown. The next test's `App.OpenAsync()` relaunches the app, so restoring the setting is enough. In NUnit, a `[TearDown]` runs before the base class's, so the session is still open. Restore a changed `animations` setting the same way, with `state: "on"`, on Android. This example is NUnit. Read `MobileContext` in the teardown only when the test opened the app, since the session exists only after that:
-
-```csharp
-[TearDown]
-public async Task RestoreTextSize()
-{
-    var raw = MobileContext.UnstableRaw;
-    await raw.Client.CallAsync(DeviceMethods.SettingsUpdate, raw.Selection.ToArgs(
-        ("setting", JsonValue.Create("text-size")),
-        ("state", JsonValue.Create("large"))), TestContext.CurrentContext.CancellationToken);
-}
-```
-
-**Uninstall an app.** `App.Members<MobileApp>().UninstallAsync(app)` removes an app by bundle id or package, and `App.Members<MobileApp>().IsInstalledAsync(app)` checks for one. Without an id, both use the pinned app, and with none pinned (no `BundleId`, build not installed yet) they fail with `APP_NOT_OPEN` (the engine's `INVALID_STATE`). Both resolve to a `bool`: `UninstallAsync` to whether the app was installed, so removing an id that is not there passes. `IsInstalledAsync` also matches the app's display name as the device lists it, counts system apps (Android: launchable apps only), and is refused on TestMu like `apps.list`:
-
-```csharp
-Assert.That(await App.Members<MobileApp>().UninstallAsync(), Is.True);
-Assert.That(await App.Members<MobileApp>().IsInstalledAsync("com.example.app"), Is.False);
-await App.Members<MobileApp>().InstallAsync(); // a fresh install, for a first-launch flow
-```
-
-- Removing the app on screen leaves the device on its home screen, and locators resolved before point at nothing. Install it again with `App.Members<MobileApp>().InstallAsync()`, then `App.OpenAsync(new MobileAppOpenOptions { App = app })`, to keep testing it.
-- Removing the build `InstallAsync` pinned, on a target with no `BundleId`, unpins it: `App.OpenAsync()` then needs another install.
-- The device keeps the removal for the tests that run on it later. Reinstall the app before the test ends, in a `finally` block, or any later test on that device that opens it fails at `App.OpenAsync()`.
-
-To repeat onboarding with the same Android build, set `app.bundleId` to the installed package. `Context.Storage.ClearAsync()` resets the app's data and permissions and leaves the app installed and closed; the next `App.OpenAsync()` launches it fresh and applies the configured permissions again, and the OS asks for the others. On a local iOS simulator this also empties the app's App Groups, so other apps that share a group lose that data too. Leased and remote iOS simulators can keep App Group data and a `UserDefaults` value the app wrote just before the call. On an iOS simulator, a local or Limrun one keeps the notification permission, which `simctl` cannot reset. If the simulator's runtime cannot reset permissions, or Revyl declines the reset, it keeps them all and the clear still succeeds.
+**Reset app state** before launching (on an iOS simulator, `MobileContext.ClearKeychainAsync()` also resets the simulator's whole keychain, across all apps):
 
 ```csharp
 await Context.Storage.ClearAsync();
 await App.OpenAsync();
 ```
 
-Use `App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true })` for upgrades and fresh installs. It removes the app and installs the build with no data (it needs an app: `InstallAppOptions.App`, the engine's build, or the pinned app; and it is refused on TestMu).
+**Install or reinstall a build** (`UninstallAsync` and `IsInstalledAsync` are also available):
 
 ```csharp
-await App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true });
+await App.Members<MobileApp>().InstallAsync("./build/app-debug.apk", new InstallAppOptions { Reinstall = true });
 await App.OpenAsync();
 ```
 
-**Hardware buttons.** `MobileContext.PressButtonAsync` presses one as a recorded step. `command.hardwareButton` is the same press without a step: `"power"`, `"volume-up"`, or `"volume-down"` on Android; on iOS only the volume keys, on a physical device, not a simulator:
+**Open a deep link or universal link** (launches the app if it isn't running):
 
 ```csharp
-await raw.Client.CallAsync(DeviceMethods.CommandHardwareButton, raw.Selection.ToArgs(("button", JsonValue.Create("volume-up"))), CancellationToken.None);
+await Screen.NavigateAsync("myapp://orders/42");
+await Expect.That(Screen.GetByText("Order #42")).ToBeVisibleAsync();
 ```
 
-These calls are e2e-inc/e2e#1622 and #1618 (`63e207a`, `1f57583`); the "Not yet" notes in the Detox, Maestro, and Appium migration guides and the skill's `mobile.md` now name them.
-
-### Photos for a picker test
-
-`MobileContext` cannot add photos to the library, so add them from the host before `App.OpenAsync()`. On an iOS simulator, `xcrun simctl addmedia` does it, and `DeviceId` is the simulator's UDID. `addmedia` adds a copy on every call, and an agent step cannot tell identical photos apart, so the sample leaves a marker file in the simulator's own data directory and adds the photo once. The marker goes with the library when the simulator is erased:
-
-```csharp
-using System.Diagnostics;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using E2E.Mobile.NUnit;
-
-public sealed class PhotoPickerTests : MobileAppTest
-{
-    // Add a JPEG named receipt.jpg to the test project and copy it to the output directory:
-    // <None Include="receipt.jpg" CopyToOutputDirectory="PreserveNewest" />
-    private static readonly string Receipt = Path.Combine(AppContext.BaseDirectory, "receipt.jpg");
-
-    private static string Simctl(params string[] arguments)
-    {
-        var start = new ProcessStartInfo("xcrun") { RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add("simctl");
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(TimeSpan.FromSeconds(60)))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"simctl {arguments[0]} did not finish in 60 s");
-        }
-
-        Task.WaitAll(output, error);
-        return process.ExitCode == 0 ? output.Result : throw new InvalidOperationException($"simctl {arguments[0]} failed: {error.Result}");
-    }
-
-    private void AddPhotoOnce(string file)
-    {
-        var deviceId = MobileContext.UnstableRaw.DeviceId;
-        using var listing = JsonDocument.Parse(Simctl("list", "devices", "-j"));
-        var simulator = listing.RootElement.GetProperty("devices").EnumerateObject()
-            .SelectMany(runtime => runtime.Value.EnumerateArray())
-            .FirstOrDefault(device => device.GetProperty("udid").GetString() == deviceId);
-        if (simulator.ValueKind == JsonValueKind.Undefined)
-        {
-            throw new InvalidOperationException($"No simulator {deviceId}");
-        }
-
-        var marker = Path.Combine(simulator.GetProperty("dataPath").GetString()!, "tmp", "receipt-photo-added");
-        if (File.Exists(marker))
-        {
-            return;
-        }
-
-        Simctl("addmedia", deviceId, file);
-        File.WriteAllText(marker, file);
-    }
-
-    [Test]
-    public async Task Attaches_the_receipt_from_the_photo_library()
-    {
-        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios));
-        AddPhotoOnce(Receipt);
-        await App.OpenAsync();
-        await Screen.GetByLabel("Choose photo").TapAsync();
-        await Screen.GetByRole("image", new Regex("^Photo, ")).First().TapAsync();
-        await Expect.That(Screen.GetByText(new Regex("^Receipt attached"))).ToBeVisibleAsync();
-    }
-}
-```
-
-The system picker runs outside the app, but its photos are in the screen tree, each an `image` named `Photo, ` and the date it was taken. The picker sorts by that date, newest first, which is the date in the photo's EXIF data, not the day you added it.
-
-An Android emulator needs the file pushed with `adb` and a media scan, and its picker is another app with its own names. This page has not been checked on Android, so read the picker's tree in the trace before you write that locator.
-
-## 4. Run
-
-Boot exactly one simulator, then run:
-
-```bash
-xcrun simctl boot "iPhone 17"
-dotnet test
-```
-
-To pick a device, set `E2E_MOBILE_DEVICE` to a UDID (`xcrun simctl list devices available`). With two booted or matching devices the run fails with `AMBIGUOUS_MATCH`.
-
-To run two test files at once on iOS, give the engine two simulators. Set `MobileOptions.Devices` in `CreateMobileOptions` to the pool, and let the test framework run the fixtures in parallel: each test running at the same time leases its own device from the pool, and a test waits while every device is in use. The device is released when that test ends, and each active test gets its own agent-device session. A device leased by the pool coordinator that another agent-device session holds is swapped for the next free pool entry when one is free. A start that fails before its session opens stops what prepare was doing, closes what it warmed, and gives the device back after cleanup, within the 30-second cleanup budget. Boot both before the run to save startup time.
-
-```csharp
-protected override MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
-    base.CreateMobileOptions(provider) with { Device = null, Devices = ["iPhone 17", "iPhone 17 Pro"] };
-```
-
-Leave `E2E_MOBILE_DEVICE` unset with a pool: it names one device and bypasses the shared pool. In NUnit, mark the classes `[Parallelizable(ParallelScope.Fixtures)]` or put `[assembly: Parallelizable(ParallelScope.Fixtures)]` in the test project; xUnit v3 and TUnit run test classes in parallel by default. The test framework owns parallelism and `e2e.config.json` has no `workers` key; a test waits when the framework runs more tests than the pool has devices. A hosted provider's `MobileAppTest` run still shares one leased device.
-
-Name a connected phone in `MobileOptions.Device` by its name or by the id `agent-device devices --platform <platform>` lists: the phone's hardware UDID on iOS (not the Identifier column of `xcrun devicectl list devices`, a different id), the serial `adb devices` lists on Android. Use the id to tell two phones of the same model apart. By name, the first matching device wins. `prepare` and `e2e doctor` match each configured entry against that list once; an entry equal to a booted device's id (case aside) is selected as that id, and a failed listing fails `prepare`. A simulator UDID or an `emulator-5554` serial needs no listing. A shut-down Android emulator is listed under its AVD name, so it stays a name that agent-device boots.
-
-A paired iPhone or iPad that is reachable (USB or network) counts as booted and joins the pool. Without `Device`, a local run logs each selected device with its id when that differs from its name, and lists any other free booted devices when more are booted than this run's slots (`min(workers, runnable work units)`). In CI (`CI=true`), when more free booted devices match than this run needs (fewer runnable work units, such as a single-unit run, a small shard, a `--last-failed` retry, or a standalone launch, reduce the slots below `workers`) and neither `Device` nor `--device` (`E2E_DEVICE`) is set, `prepare` fails with `INVALID_CONFIG` and lists the matching devices. With none booted, agent-device boots a shut-down simulator or emulator: on iOS an iPhone over an iPad over an Apple TV, on Android a phone or tablet over a TV, then the newest OS, then name order (a stopped Android emulator reports no OS version, so the name decides).
-
-Set `E2E_DEVICE` in the run's environment to drive one device in place of the target's `Device` or `Devices`, whatever the run planned: a name, a simulator UDID, an emulator serial, or a phone's id. A target that leases its devices from a provider ignores it.
-
-A context created with `ContextOptions.Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }`, or a launch with `LaunchOptions.Overrides`, selects one local device for that client alone, by name, simulator UDID, or Android serial. The call copies the overrides, so changing the object afterwards has no effect. It takes precedence over `E2E_DEVICE` for that client, and a launch naming another device than an attached session refuses with `INVALID_CONFIG`. Without an override, a second context on the same target uses another free device from the configured pool or the booted devices, or the one device `E2E_DEVICE` names; a same-target context with no free device, or on a leased pool, fails with `UNSUPPORTED_CAPABILITY`.
-
-Without `MobileOptions.Device`, a booted simulator or emulator that another tool holds through its own agent-device session is skipped, and the run drives the free ones. When every booted device is held, the run fails at `prepare` with `ENGINE_FAILURE`, naming the holding sessions. A booted device nothing holds, such as one you are using by hand, is still in the pool: name the device to keep the run off it. A pooled device that another agent-device session claims while the run prepares is swapped for the next free one. With none free, a run with several workers goes on with one worker fewer. A device a short-lived agent-device command refused after the boot stays with its slot when none other is free, since that claim ends with the command. A named device or a provider-leased device is never swapped.
-
-`prepare` boots each device, and starts the iOS automation runner (iOS only), so a cold boot on CI is never charged against the launch timeout. It doesn't open the app: the first `App.OpenAsync()` launches it, once, with the target's launch arguments and permissions. Before that first `App.OpenAsync()`, a screen read fails with `APP_NOT_OPEN` on iOS and reads whatever is on screen on Android, so start each test with `App.OpenAsync()`. On a reused device, automatic video can show the previous foreground app until `App.OpenAsync()` runs. A build the suite installs itself comes up with `App.Members<MobileApp>().InstallAsync()` once per device, and `App.OpenAsync` then launches it (`MobileAppTest` installs and opens the build for you). Each device logs one line of how long those steps took, a failed step included. A cold iOS simulator:
-
-```text
-ℹ booting E93FA5E5-1592-43C7-9149-F1B5FE0AD5F5 (1 of 1)
-ℹ E93FA5E5-1592-43C7-9149-F1B5FE0AD5F5: boot 36.3s, iOS runner 61.6s
-```
-
-- `boot` is the device boot, a few seconds on a device that is already up.
-- `iOS runner` is the automation runner's start, on iOS only.
-
-Tag device tests, for example `[assembly: Category("Device")]`, so a machine without a device can skip them.
-
-## Run in an open agent-device session
-
-A run never takes a device another agent-device session holds. So when a coding agent already has your app open in a session of its own, name that session in `AGENT_DEVICE_SESSION` and the run works inside it:
-
-```bash
-npx agent-device session list                 # find the session's name
-AGENT_DEVICE_SESSION=qa dotnet test
-```
-
-The target runs on one worker, on the session's device, and leaves the session open when the run ends. `App.CloseAsync()` isn't available there, because it would end the session: it fails with `UNSUPPORTED_CAPABILITY`, so use `App.OpenAsync(new MobileAppOpenOptions { Restart = true })` for a fresh process. You can also name an open session in `MobileOptions.Session`, when `AGENT_DEVICE_SESSION` isn't set and the daemon has an open session of that name or address on the target's platform. Otherwise, or when no daemon is running, `Session` stays the prefix of the sessions the run opens for itself.
-
-- `AGENT_DEVICE_SESSION` wins over `Session`. A blank value is ignored. A target whose devices a provider leases never attaches.
-- Name the session by its address, such as `cwd:<hash>:default`, or by its name when only one open session has it (`npx agent-device session list`).
-- The target runs on the session's device, in place of `Device`. With `E2E_DEVICE` or a launch's `MobileLaunchOptions.Device` (`ContextOptions.Overrides` or `LaunchOptions.Overrides`) set too, it must name that device.
-- `App.OpenAsync()` relaunches the app inside the session. If the session's owner is already recording video, starting video fails without stopping theirs.
-- A second context opened beside it still takes another free device, under a session of its own.
-- Only one target or session in a process can attach to a given open session at once. Across processes nothing stops a second one, so attach one run at a time.
-- The target reaches the daemon agent-device's own CLI uses: one already running in `AGENT_DEVICE_STATE_DIR` (`~/.agent-device` when unset), over either transport it advertises (its socket or HTTP), or a remote daemon at `AGENT_DEVICE_DAEMON_BASE_URL` (with `AGENT_DEVICE_DAEMON_AUTH_TOKEN` when it wants one). It only reaches a daemon that already runs, and never starts one to attach, so open the session on that daemon.
-
-| Throws | When |
-| --- | --- |
-| `ENGINE_FAILURE` | `AGENT_DEVICE_SESSION` names a session that is not open or no daemon answers, or the requested name matches several open sessions. |
-| `INVALID_CONFIG` | The session is on the other platform, is a session e2e opened itself, or `E2E_DEVICE` or a launch's `MobileLaunchOptions.Device` names a device other than the session's. |
-| `UNSUPPORTED_CAPABILITY` | Another target in the same run already drives the session's device, or another target or session in the same process already attached to the session. |
-
-## Run the app in another language
-
-`MobileContext.SetLocaleAsync` sets the device's language and region on an iOS simulator or an Android device, and e2e puts the old one back when the test ends. Call it before `App.OpenAsync()`, since an iOS app reads the locale when it launches.
+**Test another language.** e2e restores the locale when the test ends. Call it before `App.OpenAsync()` on iOS:
 
 ```csharp
 [Test]
@@ -397,600 +146,115 @@ public async Task Opens_Settings_in_French()
 }
 ```
 
-- The whole device changes, so every app on it shows the new language. The locale is a BCP 47 tag of a language, an optional script, and an optional region: `"fr-FR"`, `"ja"`, `"zh-Hans-CN"`. e2e writes it in canonical form, so `"fr-fr"` is `"fr-FR"`, and a retired code becomes its replacement: `"iw-IL"` is `"he-IL"` and `"eng-US"` is `"en-US"`. Any other value, such as `"en_US"` or a tag with a variant or an extension, is `INVALID_ARGUMENT`, before any device command.
-- On an iOS simulator it sets `AppleLanguages` and `AppleLocale`. On Android 8.0 or newer it sets the system locale list. A physical iPhone or iPad, Android older than 8.0, or a device a provider drives through a backend that can't change the locale is `UNSUPPORTED_CAPABILITY`.
-- An iOS app reads the locale when it launches, so call `SetLocaleAsync` before `App.OpenAsync()`, or open the app again with `Restart = true`. Android applies it to running apps at once.
-- When the test ends, e2e puts back the locale the device had before the test's first `SetLocaleAsync`, or resets it when there was none. The members of a serial group share one attempt, so there it's put back when the group ends.
-- The restore puts back one locale. On iOS it's the old region setting (`AppleLocale`), which also becomes the only language, so `AppleLanguages` `["en-GB"]` with `AppleLocale` `en_US` comes back as `en-US`. On Android it's the first locale of the system list.
-- A restore that fails is a cleanup failure of the test. e2e tries it again before the next test on that device starts, and that test fails to start if it fails again. When the worker stops instead, e2e tries once more, and a failure there is a run error.
-- The app must ship the language. If it doesn't, it shows its development language.
-
-On iOS, launch arguments set the language for one app's launch and leave the device alone. Set them in `MobileAppDeclaration.LaunchArguments` (`MobileOptions.App`), which is also the way on a physical iPhone:
+**Test offline behavior** on Android 11 or newer. Restore it so later tests stay online; iOS simulators share the Mac's network:
 
 ```csharp
-App = new MobileAppDeclaration
+[Test]
+public async Task Shows_the_offline_banner()
 {
-    BundleId = "com.example.app",
-    LaunchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
-},
-```
-
-- As an object, the same launch is `LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?> { ["AppleLanguages"] = new[] { "fr" }, ["AppleLocale"] = "fr_FR" }`. Declare one of `LaunchArguments` and `LaunchArgumentValues`, not both. A value is a string, a finite number below 2^53 in magnitude, a boolean, or a list of strings, and a null value leaves its entry out. A name has no leading dash (the engine adds it) and no control characters. Spaces inside a name are fine, as in `"NSSplitView Subview Frames Main"`; a space at either end and any other whitespace are not.
-- On iOS each entry becomes `-name value` in the format `NSUserDefaults` reads: `YES` or `NO` for a boolean, a plist array for a list, and quotes around a string the parser could read as a plist or a comment, such as `(draft)`, `a b`, or `//cdn`. An app that reads `ProcessInfo.processInfo.arguments` takes the list form instead.
-- On Android each entry becomes an `am start` extra of the value's type: `--ez` for a boolean, `--ei` for a whole number (`--el` beyond Java's `int`), `--ef` for a fraction, `--es` for a string, `--esa` for a list. The app reads it with the matching `Intent` getter. Android reads none of Apple's arguments, so `AppleLanguages` or `AppleLocale` in an object on an Android target fails with `INVALID_CONFIG`. `am start` splits a list at each comma, so an empty list, an empty item, an item with a comma, or an item that ends in a backslash fails too.
-- `MobileAppOpenOptions.LaunchArgumentValues` does the same for one `App.OpenAsync` launch, and fails with `INVALID_ARGUMENT`.
-- On a hosted device, BrowserStack takes `Language` and `Locale` in `BrowserStackDevicesOptions`, for example `fr` and `fr_FR`. Other hosted providers may lack these options.
-
-## Test ids by framework
-
-`GetByTestId` reads the accessibility identifier on iOS and the resource id on Android. Each UI framework sets them its own way:
-
-| Framework | Set the id with |
-| --- | --- |
-| React Native | `testID` |
-| SwiftUI | `.accessibilityIdentifier()` |
-| UIKit | `view.accessibilityIdentifier`, or Identifier in Interface Builder's Identity inspector |
-| Jetpack Compose | `Modifier.testTag()` |
-| Compose Multiplatform | `Modifier.testTag()` |
-| Flutter | `Semantics(identifier:)` |
-| .NET MAUI | `AutomationId` (the [sample app](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp) sets it in `MainPage.xaml`) |
-| NativeScript | `testID` |
-
-- On Android, a native `android:id` and a .NET MAUI `AutomationId` read as `<package>:id/<id>`. `GetByTestId("greet")` finds them without the app's package, as on iOS, when nothing matches the full id. Framework ids such as `android:id/content` match only in full.
-- On Android, Compose hides test tags until a root composable sets `Modifier.semantics { testTagsAsResourceId = true }`. Without it, `GetByTestId` won't find them. (iOS reads Compose Multiplatform tags as-is, so only your Android activity needs this flag.)
-- In SwiftUI, putting `.accessibilityIdentifier()` on a container like a `VStack` overrides its children's identifiers, causing ambiguous matches (`LOCATOR_AMBIGUOUS`). Add `.accessibilityElement(children: .contain)` before the identifier to preserve both.
-- In Flutter, wrap a button's `Semantics` in `MergeSemantics` so the id and the button role land on one node.
-
-## Roles
-
-`Screen.GetByRole` on a device matches the role each element type maps to. A type not listed keeps its own simple name, lower-cased, with a hyphen put between a lower-case letter or digit and the capital that follows it, and whitespace and `_` turned into hyphens (`PickerWheel` is `picker-wheel`). Nothing else is split or removed: `$` stays, and a run of capitals is not broken up, so `Widget$IconView` is `widget$icon-view` and `GLSurfaceView` is `glsurface-view`. It matches only when you pass that name. `GetByRole` takes the role as a string, so any such name works. A node the platform reports editable is a `textbox`, unless it already maps to `combobox` or `searchbox` (`GetByRole("textbox")` does not find an editable node whose role is `searchbox`).
-
-| Role | iOS | Android |
-| --- | --- | --- |
-| `button` | `Button`, `PopUpButton` (a SwiftUI `Menu`) | `Button`, `ImageButton`, `MaterialButton` |
-| `link` | `Link` | React Native's `role="link"`, see below |
-| `textbox` | `TextField`, `SearchField`, `TextView`, `EditText`, `SecureTextField` | `EditText`, `AutoCompleteTextView`, `TextInputEditText`, `SearchView` |
-| `combobox` | | `Spinner` |
-| `switch` | `Switch`, `Toggle` | `Switch`, `SwitchCompat`, `SwitchMaterial`, `ToggleButton` |
-| `checkbox` | `CheckBox` | `CheckBox`, `MaterialCheckBox` |
-| `radio` | `RadioButton` | `RadioButton` |
-| `radiogroup` | `RadioGroup` | `RadioGroup` |
-| `slider` | `Slider` | `SeekBar`, `Slider` |
-| `spinbutton` | `Stepper` | `NumberPicker` |
-| `progressbar` | `ProgressIndicator` | `ProgressBar` |
-| `status` | `ActivityIndicator` | |
-| `image` | `Image`, `ImageView` | `ImageView` |
-| `heading` | `Heading`, `Header` | A view flagged as a heading |
-| `list` | | `RecyclerView`, `ListView`, `AbsListView` (React Native's `FlatList`), `GridView` |
-| `listitem` | `Cell`, `ListItem`, `TableCell`, `CollectionCell` | |
-| `row` | `TableRow` | |
-| `tablist` | `TabBar`, `TabGroup`, `SegmentedControl` | `TabLayout`, `TabWidget`, `BottomNavigationView` |
-| `tab` | `Tab`, `TabBarItem`, `TabBarButton`, and a `Button` inside a `TabBar` or `SegmentedControl`, through any `Other` wrappers between them | `TabLayout$TabView`, `BottomNavigationItemView` |
-| `menu` | `Menu` | |
-| `menubar` | `MenuBar` | |
-| `menuitem` | `MenuItem`, `MenuBarItem`, `MenuButton` | |
-| `toolbar` | `Toolbar` | `Toolbar` |
-| `alert` | `Alert` | |
-| `dialog` | `Dialog`, `Sheet`, `ActionSheet` | |
-| `navigation` | `NavigationBar` | |
-| `group` | | `ScrollView`, `ViewGroup`, `View`, `ComposeView`, `ViewFactoryHolder`, `CardView`, and any other `*Layout` |
-
-A tap on a SwiftUI `Menu` presses the unnamed button inside it, which has the role `group`. On iOS 26, agent-device refuses that press for some menus, and the tap fails with `ACTION_FAILED`.
-
-React Native writes a role the platform has no type for into the accessibility value on iOS (`checkbox, unchecked`) and into the role description on Android (`Tab List`). A node with one of these descriptions takes the role in place of its type's. The description and the role it gives: `alert` is `alert`, `checkbox` is `checkbox`, `combo box` is `combobox`, `menu` is `menu`, `menu bar` is `menubar`, `menu item` is `menuitem`, `progress bar` is `progressbar`, `radio button` is `radio`, `radio group` is `radiogroup`, `scroll bar` is `scrollbar`, `spin button` is `spinbutton`, `switch` is `switch`, `tab` is `tab`, `tab list` is `tablist`, `timer` is `timer`, and `tool bar` is `toolbar`. Match the role, not the description: `GetByRole("radio")` finds a `radio button`. On Android a node flagged as a heading is a `heading` even when its description says `checkbox`; on iOS the description in the value wins over the type. On iOS only an `Other` carries one, and the state words after the role set `checked` and `expanded` (`checked`, `unchecked`, `expanded`, `collapsed`). `mixed` and `busy` set no state and stay in the value, so `checkbox, busy, checked, ready` has the value `busy, ready`; the rest after the state words is the node's value.
-
-On Android, React Native's `role="link"`, which expo-router's `Link` sets, is a `link`, and a `Text` link matches once. Before React Native 0.84, Android names a `Text` link by its text, even when an `accessibilityLabel` gives it a different name on iOS.
-
-React Native writes the Android description in the device's language, so on a device whose word for it isn't one of these, such as French `Lien` for `Link`, the node keeps its type's role.
-
-`StaticText` and `Text` on iOS and `TextView` on Android are `text`, and an Android `WebView` is `document`. Find text with `GetByText`.
-
-On a device or a desktop app, `GetByText` matches the text a node shows, not its accessible name. A text that an app gives another accessible name (`5` named `Words`, or an Android text with a content description) answers `GetByText("5")` and `GetByLabel("Words")`, never `GetByText("Words")`. Only a node that shows no text, such as an icon button, matches by its accessible name. In a browser `GetByText` reads text content only. `Filter(hasText: ...)` still reads names, text, and values, so it keeps a node `GetByText` does not find by that string. This is a breaking change: replace `GetByText(name)` with `GetByLabel(name)`, or query the text the node shows.
-
-What a text field shows depends on the platform:
-
-| Platform | `GetByText` finds a field by |
-| --- | --- |
-| Android | What it holds, or its hint while it is empty. Its content description answers `GetByLabel`. |
-| iOS | Its label, the one string iOS reports for it. |
-| macOS | Its accessible name: a field has no text of its own. |
-
-## Visibility
-
-A device node is hidden when the platform reports it off screen. The soft keyboard also hides a control when it covers the entire on-screen part of the control on iOS, or its centre on Android. `ToBeVisibleAsync`, `ScrollUntilVisibleAsync`, and `GetByRole` treat a hidden field like a field scrolled out of view. The keyboard's own keys, suggestion bar, and dock stay visible, and so does the focused field.
-
-- The keyboard's area is the frame agent-device measures. When a capture has no frame, the area runs from the top of the keyboard in the tree to the bottom of the screen. A full-width keyboard also covers the dock under it.
-- A container whose centre is under the keyboard stays visible while one of its children shows above it.
-- On iOS, if the keyboard covers the centre of a control, use `TapAsync(new TapOptions { Position = ... })` to tap an exposed part of it.
-- A node under another view, such as a footer the keyboard lifts, is not hidden. When agent-device finds the cover, locator actions such as `TapAsync()` and `FillAsync()` wait and run once the cover is gone (as when a drawer closes), up to `actionTimeout` or the call's `timeout`. If the cover is still there when the time runs out, the action fails with `ACTION_FAILED`, and the message names the cover. A tap or fill under the keyboard waits the same way. For a cover that stays, dismiss it, or scroll the target clear of it.
-- On iOS, the keyboard includes the Globe and Dictate buttons. `FillAsync()` and `ClearAsync()` also check the field's centre, because iOS can tap there to focus it. To tap a keyboard key, locate the key itself.
-- If an incomplete iOS screen capture leaves keyboard visibility unknown, `LongPressAsync()`, `FillAsync()`, and `ClearAsync()` can fail even when a normal tap works. Dismiss the keyboard or wait for a complete capture before retrying.
-
-On iOS, `Screen.TapAtAsync()`, `Screen.DoubleTapAtAsync()`, and a tap with `TapOptions.Position` fail with `ACTION_FAILED` if the keyboard covers the point, or iOS can't tell whether it's clear. When iOS confirms the keyboard is absent, you can tap by coordinates even on a screen with no accessible controls.
-
-While the keyboard moves, `BoundingBoxAsync()` returns `null`. Wait for it to settle or call `await Screen.Keyboard.DismissAsync()`, then read the point again before retrying. The control may have moved.
-
-## Coordinates
-
-On Android, element boxes (`Locator.BoundingBoxAsync()`), `Screen.Members<MobileScreenMembers>().ViewportAsync()`, screenshot clips, the points of `Screen.TapAtAsync()` and `Screen.SwipeAsync()`, `MobileContext.UnstableRaw`, and `MobileTools.UnstableDeviceSession()` use density-independent pixels (dp), matching points on iOS. `MobileOptions.Coordinates` sets the unit. It is Android only: iOS always uses points, and an iOS target that sets it fails with `INVALID_CONFIG`.
-
-```csharp
-new MobileOptions { Platform = MobilePlatform.Android, Coordinates = MobileCoordinates.Px }; // default: Dp
-```
-
-- `MobileCoordinates.Dp` (the default) needs an agent-device daemon of 0.21.47 or newer. An older daemon fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`, and a session it never opened gets no close. The port's pinned daemon is 0.22.9, which converts, so dp is the default on every Android target, including targets from `e2e.config.json`.
-- `MobileCoordinates.Px` keeps the same surfaces in physical pixels. Use it on Revyl Android, on daemons older than agent-device 0.21.47, or while migrating a pixel-based suite.
-- Under `Dp`, a device that reports no display density fails every screen read, locate, screenshot, and point action with `UNSUPPORTED_CAPABILITY` naming `Coordinates = MobileCoordinates.Px`.
-- `Screen.Members<MobileScreenMembers>().ViewportAsync()` returns exact points on iOS and whole dp on Android. An Android box is whole physical pixels divided by the density, so it can differ from the layout's dp value by a fraction of a dp (100.19 for a 100 dp height at density 2.625). Compare Android sizes with a tolerance.
-- A hosted device provider's `DeviceLease.Client` may not set `coordinateUnit` or `coordinateDensity`: the lease is refused, because the coordinates follow `MobileOptions.Coordinates`. The built-in providers set neither key.
-- To adopt `Dp` on an existing Android suite, divide hard-coded Android points and `Clip` rectangles by the display density (2.625 on a 420 dpi device), regenerate Android `ToHaveScreenshot` baselines (the default `Scale` saves them at the smaller dp size unless you pass `Scale = ScreenshotScale.Device`), and re-record Android agent steps that tap or swipe at a point.
-
-## Record a transition
-
-`Screen.StartRecordingAsync()` and `Screen.StopRecordingAsync()` record one span of the screen as an `.mp4`, and return the videos: a file `Path` under the attempt's `recordings/`, or a `Url` when a hosted device keeps the recording. The test's `video` must be off, since the engine has one recorder.
-
-```csharp
-public async Task The_sheet_slides_up()
-{
-    await App.OpenAsync();
-    await Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" });
-    await Screen.GetByRole("button", "Open sheet").TapAsync();
-    var videos = await Screen.StopRecordingAsync();
+    try
+    {
+        await MobileContext.SetAirplaneModeAsync(true);
+        await App.OpenAsync();
+        await Expect.That(Screen.GetByText("You are offline")).ToBeVisibleAsync();
+    }
+    finally
+    {
+        await MobileContext.SetAirplaneModeAsync(false);
+    }
 }
 ```
 
-Start it after `App.OpenAsync()`. A recording started after `App.CloseAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true` (off by default, so the recording is the plain screen), except in a device provider's own recording; with it on, that pass can outlast `CleanupTimeout` on a hosted daemon such as Expo Simulators. A pending agent-device screen-recording stop is shared with later callers and the attempt's cleanup: cancelling one caller's wait does not repeat the stop or discard its completion, a failed device stop is sent again by cleanup, and a cancelled caller still reports cancellation.
+See the [mobile reference](/reference/mobile/#device) for every `MobileContext` method (location, biometrics, alerts, orientation, clipboard, foldables, hardware and TV remote buttons, lock, and `UnstableRaw`), plus [`MobileTools`](/reference/mobile/#agent-tools) if you want the agent to use a TV remote or a hinge.
 
-## Dismiss the keyboard
+## Multiple platforms and devices
 
-`Screen.Keyboard.DismissAsync()` presses the keyboard's own dismiss key where it has one (Android, iPad). An iPhone keyboard has none, so it drags a short way, horizontal first and vertical second, then on iOS pans down across the keyboard for an interactive dismissal (the only gesture that can start on a list row, and one that skips fields in a dense SwiftUI form), from the clear point nearest the centre of the screen. A control the captured accessibility tree leaves out, such as pressable text, can still be hit. If the simulator shows a typing tip with several Continue buttons, close the tip manually first. A screen with no clear point above the keyboard, a keyboard whose top is unknown, one iOS can't place on the screen, or one that outlives the drags, fails with `UNSUPPORTED_CAPABILITY`; the message names the alternatives: the app's own Done or close control, or pressing Enter on the field. If the keyboard is still moving, or an incomplete capture leaves its visibility unknown, the call fails with `ENGINE_FAILURE`. A drag may already have moved the screen, so check the target again before tapping.
+Run the same tests on Android with `"platform": "android"` in the config, or with `E2E_MOBILE_PLATFORM=android` and `E2E_MOBILE_APP_PATH`. Boot exactly one simulator or emulator, then run:
 
-`((MobileKeyboard)Screen.Keyboard).IsShownAsync()` returns whether the soft keyboard is on screen. It answers from what agent-device reports for the keyboard (a visibility probe, a measured or derived frame, or proof that there is none), else from the keyboard or a key drawn on screen in the accessibility tree; the suggestion strip alone, as with a hardware keyboard, does not count. Only agent-device's proof answers `false`. A capture that cannot answer fails: `ENGINE_FAILURE` while the keyboard is moving or the tree is incomplete, `UNSUPPORTED_CAPABILITY` when agent-device did not prove the keyboard absent and the tree lists none. It reads the screen as it is now, so after an action that opens or closes the keyboard, poll it with `Expect.Poll`. It changes nothing on the device. Full details are in the [mobile skill reference](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/mobile.md).
-
-## Type into the focused field
-
-`Screen.Keyboard` sends input to whatever field holds focus, with no locator, as a person types on the soft keyboard once a field has it. Prefer `FillAsync` and `PressAsync` on the field's locator when the tree lists it. Use these for a field the tree leaves out, or for input after the app moved focus on its own. Each call is a recorded step, labelled without the typed text.
-
-```csharp
-await Screen.GetByTestId("email-input").TapAsync();
-await Screen.Keyboard.TypeAsync("jane@example.co");
-await Screen.Keyboard.PressAsync("Backspace");
-await Screen.Keyboard.PressAsync("Enter");
+```bash
+xcrun simctl boot "iPhone 17"
+dotnet test
 ```
 
-- `TypeAsync(text)` types plain text into the focused field through the device's text input, never a `Secret`.
-- `PressAsync(key)` presses one key: `Enter` presses the soft keyboard's return key, `Backspace` deletes the character before the cursor, and `Space` or one character is typed.
-- `Locator.PressAsync` takes the same keys on a listed field. It taps the field first when the field has no focus, for any field `FillAsync` types into except a picker `combobox`. A tap gives such a field no focus when it is disabled, so `PressAsync` with a character, `Space`, or `Enter` on one that has none fails with `ACTION_FAILED` and sends nothing: the key would land in whichever field kept focus. For the same reason it refuses `Backspace` on a control that is not an enabled, editable `textbox`, `searchbox`, or `combobox`, since the delete would land in whichever field kept focus. That includes an unclassified iOS element (role `other`, as Compose Multiplatform and Flutter fields read), which may be a container of text, not a field: use `FillAsync` or `ClearAsync` on it.
-- `TypeAsync`, `PressAsync`, and `Screen.Keyboard.DismissAsync()` change the screen, so they count as actions for the transition budget the way a tap does.
+To pick a device, set `E2E_MOBILE_DEVICE` to a UDID (`xcrun simctl list devices available`). With two booted or matching devices the run fails with `AMBIGUOUS_MATCH`.
 
-| Throws | When |
-| --- | --- |
-| `INVALID_ARGUMENT` | `PressAsync` gets a string outside the key grammar. |
-| `ACTION_FAILED` | `Locator.PressAsync` with a character, `Space`, or `Enter` targets a disabled field it would tap first (any field `FillAsync` types into except a picker `combobox`) that has no focus. Nothing is tapped or sent. `Backspace` there stays `UNSUPPORTED_CAPABILITY`. |
-| `UNSUPPORTED_CAPABILITY` | `PressAsync` gets a modifier or a named key other than `Enter`, `Space`, and `Backspace`, such as `Tab`, `Escape`, or an arrow. Or `PressAsync` gets `Backspace` on an Android device a cloud provider leases through agent-device (BrowserStack, TestMu AI, Revyl), where agent-device sends no delete key. Nothing is sent. On a Revyl iOS device, `TypeAsync`, and `PressAsync` with a character, `Space`, or `Backspace`, fail too, because Revyl enters text only at a point; `Locator.PressAsync` has then already tapped the field to focus it. |
-
-## Press a hardware button
-
-`MobileContext.PressButtonAsync(HardwareButton.VolumeUp)` presses one hardware button as a `context.pressButton` step: `HardwareButton.VolumeUp`, `HardwareButton.VolumeDown`, or `HardwareButton.Power`. An Android emulator or phone takes all three, and a physical iPhone or iPad the volume buttons. It counts as an action for the transition budget. It completes once the press is sent, with no volume level or screen state, so assert on what the screen shows next.
+To run test classes in parallel on one platform, give the engine a pool of devices. Each test running at the same time leases its own:
 
 ```csharp
-await MobileContext.PressButtonAsync(HardwareButton.VolumeUp);
-await Expect.That(Screen.GetByRole("slider", new() { Name = "Media" })).ToBeVisibleAsync();
+protected override MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
+    base.CreateMobileOptions(provider) with { Device = null, Devices = ["iPhone 17", "iPhone 17 Pro"] };
 ```
 
-On Android a volume press opens the system volume panel over the app, so the next read shows its sliders until the panel hides itself a few seconds later. `Power` turns the screen off, and the screen cannot be read until it is on again: a read or an action times out. Two quick `Power` presses can trigger the phone's double-press shortcut, which opens the camera on a stock emulator, instead of waking the app.
+Leave `E2E_MOBILE_DEVICE` unset with a pool: it names one device and bypasses the shared pool. In NUnit, mark the classes `[Parallelizable(ParallelScope.Fixtures)]` or put `[assembly: Parallelizable(ParallelScope.Fixtures)]` in the test project; xUnit v3 and TUnit run test classes in parallel by default. The test framework owns parallelism and `e2e.config.json` has no `workers` key; a test waits when the framework runs more tests than the pool has devices. A hosted provider's `MobileAppTest` run still shares one leased device.
 
-| Throws | When |
-| --- | --- |
-| `INVALID_ARGUMENT` | The value is not one of the three buttons. Nothing is sent to the device. |
-| `UNSUPPORTED_CAPABILITY` | The device cannot press that button: an iOS simulator, an Android TV, `Power` on an iPhone or iPad, or a hosted device whose WebDriver backend does not expose the button. |
+Set `E2E_DEVICE` to drive one device in place of the target's `Device` or `Devices` for a single run. For device selection rules in CI, see [`Device`](/reference/mobile/#device-option). To run inside an agent-device session that is already open (`AGENT_DEVICE_SESSION`), see [attach to an open session](/reference/mobile/#attach-to-an-open-session).
 
-There is no agent tool for it: with `Power` the agent could lock the device mid-run.
+Tag device tests, for example `[assembly: Category("Device")]`, so a machine without a device can skip them.
 
-## Press a TV remote button
+## Physical devices
 
-`MobileContext.PressRemoteAsync(RemoteKey.Down)` presses one button of an Android TV or Apple TV remote as a `context.pressRemote` step. The keys are `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, `Home`, `Play`, `Pause`, `PlayPause`, `Stop`, `Rewind`, `FastForward`, `Next`, and `Previous`. A TV has no touch screen: the D-pad moves the focus and `Select` activates what is focused. It counts as an action for the transition budget and completes once the press is sent, so assert on what the screen shows next.
+Connected phones work with the same `MobileEngine`. List connected devices to get the name or hardware id (UDID on iOS, adb serial on Android):
+
+```bash
+npx agent-device devices --platform ios
+```
+
+Then set that name or id in `MobileOptions.Device`, or in `E2E_MOBILE_DEVICE`:
 
 ```csharp
-await MobileContext.PressRemoteAsync(RemoteKey.Down);
-await MobileContext.PressRemoteAsync(RemoteKey.Select);
-await MobileContext.PressRemoteAsync(RemoteKey.PlayPause);
+new MobileOptions { Platform = MobilePlatform.Ios, Device = "QA iPhone", App = new() { BundleId = "com.example.app" } };
 ```
 
-Most Android TV remotes carry one Play button that toggles: that is `PlayPause`. `Play` is the dedicated Play key. On an Apple TV, `Back` and `Menu` are the same Siri Remote button.
+One-time phone setup:
 
-| Throws | When |
-| --- | --- |
-| `INVALID_ARGUMENT` | The value is not a `RemoteKey`. Nothing is sent to the device. |
-| `UNSUPPORTED_CAPABILITY` | The device is not an Android TV or an Apple TV, or the button is one an Apple TV does not take: it takes `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, and `Home`. Android TV takes every button. |
+- **iOS:** Pair and trust the phone, unlock it, and enable Developer Mode. Set `AGENT_DEVICE_IOS_TEAM_ID` to your Apple team id and `AGENT_DEVICE_IOS_BUNDLE_ID` to a unique reverse-DNS id allowed by your signing profile (both `<id>` and `<id>.uitests`). Run `npx agent-device daemon stop` after changing these variables. Use a signed device build for `app.appPath`, not a simulator `.app`. Run `npx agent-device help physical-device` for signing details.
+- **Android:** Enable USB debugging and authorize the phone so `adb devices` lists it as `device`. Use the same `.apk` as on an emulator.
 
-`MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap. `MobileTools.Create`, `TvTools` and `UnstableDeviceSession` take any engine and throw `INVALID_STATE` for one that is not a `MobileEngine`.
-
-## Fold a foldable device
-
-`MobileContext.FoldAsync(FoldPose.HalfOpen)` puts an iPhone Duo simulator or a foldable Android emulator in a hinge pose: `Closed` (the outer display), `HalfOpen`, or `Open` (both on the inner display). Any other device is `UNSUPPORTED_CAPABILITY`. The engine never resets the pose, so a retry and the next test start where the last one left it: fold back in your test's teardown.
-
-```csharp
-await MobileContext.FoldAsync(FoldPose.HalfOpen);
-```
-
-`MobileTools.FoldTools(engines)` adds the hinge as a `fold` agent tool for engines that drive a foldable. It takes a `pose` (`closed`, `half-open`, or `open`) and is recorded as a replay gap. It is a pack of its own, so a config with no foldable offers no hinge. Merge it with the `MobileTools.Create` pack. Both packs must be built over the engine the test runs, so a `MobileAppTest` holds that engine and overrides `CreateEngineDefinition()` and `AgentTools` with it:
-
-```csharp
-private static readonly Engine<MobileResource> s_duo = MobileEngine.Create(
-    new MobileOptions { Platform = MobilePlatform.Ios, Device = "iPhone Duo", App = new() { BundleId = "com.example.shop" } }
-);
-
-protected override IEngineDefinition CreateEngineDefinition() => s_duo;
-
-protected override IReadOnlyDictionary<string, AgentTool> AgentTools =>
-    MobileTools.Create(s_duo).Concat(MobileTools.FoldTools(s_duo)).ToDictionary();
-```
-
-Tools are offered by platform: when a device without a hinge shares the foldable's platform, put the pack on a named agent that the foldable tests select. A pose the agent leaves carries over too, so keep the fold-back.
-
-## Shake the device
-
-`MobileContext.ShakeAsync()` shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer shake on an Android emulator. It resolves once the shake is sent. An app reads the shake the way it reads one on a real device: a React Native dev build opens its dev menu, and an app with a shake handler runs it.
-
-```csharp
-await MobileContext.ShakeAsync();
-await Expect.That(Screen.GetByText("Report a problem")).ToBeVisibleAsync();
-```
-
-| Throws | When |
-| --- | --- |
-| `UNSUPPORTED_CAPABILITY` | The device is not one agent-device can shake: a physical device, a TV or watch target, or a device a provider drives through its own backend, such as a WebDriver session or a provider's own iOS simulator. |
-| `ENGINE_FAILURE` | The Android emulator's console refused the shake, as an image with no accelerometer does. |
-
-## Lock and unlock the screen
-
-`MobileContext.LockAsync()` locks the screen and completes once the device reports it locked: the sleep key on an Android phone or tablet, the lock button on an iPhone or iPad simulator. `MobileContext.UnlockAsync()` unlocks it and completes once the device reports it unlocked. Both are recorded steps (`device.lock`, `device.unlock`) and count as actions for `MobileOptions.TransitionMilliseconds`.
-
-```csharp
-try
-{
-    await MobileContext.LockAsync();
-}
-finally
-{
-    await MobileContext.UnlockAsync();
-}
-await Expect.That(Screen.GetByText("Welcome back")).ToBeVisibleAsync();
-```
-
-To lock the screen for a time, as Appium's `lock(seconds)` does, wait between the two calls.
-
-- `LockAsync` leaves a screen that is already locked locked. A lock that asks for a PIN, pattern, password, or passcode is locked too, but `UnlockAsync` refuses it, so use Swipe on Android and no passcode on iOS.
-- `UnlockAsync` never enters a credential. Nothing brings an app to the front afterwards: check the screen you expect next. A display that is off turns on even when the screen is not locked. On an iPhone simulator with an always-on display, such as the iPhone 17 Pro, the unlock can leave the display off, and on iOS 26.5 the text a later fill types does not reach the app.
-- Both are `UNSUPPORTED_CAPABILITY` on a device agent-device cannot lock: a physical iPhone or iPad, an Android TV or Apple TV, or a device a provider drives through a backend with no lock command (including an agent-device daemon older than the command). `LockAsync` is also `UNSUPPORTED_CAPABILITY` on an Android device whose screen lock is set to None, on Android 16 or newer; set Swipe in Settings > Security.
-- On Android 11 to 15 with the screen lock set to None, `LockAsync` fails with `ENGINE_FAILURE` after about 5 seconds and leaves the display off. On Android 10 or older a lock or unlock that would change the state fails with `ENGINE_FAILURE` before any key is sent.
-- With a PIN, pattern, or password and "Power button instantly locks" off, the keyguard waits for "Lock after screen timeout", up to one minute, which outlasts the default action timeout: the step fails with `ACTION_FAILED`.
-- The engine never unlocks the device for you. A test that fails while the screen is locked leaves it locked for the next test, so unlock in a `finally` block or a teardown. Both run on the app session: after `App.CloseAsync()` they fail with `APP_NOT_OPEN` until `App.OpenAsync()` opens an app, so unlock before you close the app.
-
-### Read the lock state
-
-`MobileContext.IsLockedAsync()` reads whether the screen is currently locked, without changing anything on it: Android's keyguard state on a phone or tablet, SpringBoard's lock state on an iOS simulator (the same state `LockAsync` and `UnlockAsync` wait for). It returns `false` when no lock screen is up, including an Android device whose screen lock is set to None or an iOS simulator whose display turned off without locking. It changes nothing on the device and does not count as an action for `MobileOptions.TransitionMilliseconds`.
-
-```csharp
-await MobileContext.LockAsync();
-Assert.True(await MobileContext.IsLockedAsync());
-await MobileContext.UnlockAsync();
-Assert.False(await MobileContext.IsLockedAsync());
-```
-
-- A device agent-device cannot lock (a physical iPhone or iPad, an Android TV or Apple TV, or a device a provider drives through a backend with no lock-screen status support), or a daemon older than agent-device 0.21.47, is `UNSUPPORTED_CAPABILITY`; a device that cannot report its lock state, or reports an unexpected state, is `ENGINE_FAILURE`.
-- It runs on the app session: after `App.CloseAsync()` it fails with `APP_NOT_OPEN` until `App.OpenAsync()` opens an app.
-
-## Session storage
-
-A setup test that saves a session (`[E2ESetup]`, see [Signing in](/features/signing-in/)) and `Context.Storage.GetAsync()` read a mobile app's persisted data, and `[E2ESession]`, `Context.Storage.SetAsync()`, and `ContextOptions.Storage` restore it. Set a reverse-DNS `App.BundleId` and install the app on every worker device before the restore: a restore runs before the fixtures that call `App.Members<MobileApp>().InstallAsync()`. A provider's storage must call `DeviceStorageContext.OnMutate` before the first write in `SetAsync`, so the engine drops the stale screen references. [Cleanup](#storage-cleanup) also covers failed provider calls.
-
-Local snapshots are an in-memory gzip of a tar, with a 128 MiB payload limit, 1 MiB of extra space for the manifest and tar overhead, and a 64 MiB compressed limit. The engine declares no storage on a physical iOS device, on an iOS target whose host is not macOS, when `AGENT_DEVICE_DAEMON_BASE_URL` selects a remote daemon, and for a provider without `Storage`; `Context.Storage` then fails with `UNSUPPORTED_CAPABILITY`. An [attached agent-device session](#run-in-an-open-agent-device-session) omits save and restore too, because cleanup would wipe data on a device you already have open.
-
-- **iOS:** Use dedicated simulators. A capture reads the live app container, App Groups, and preferences, and backs databases up with `sqlite3 .backup`. A restore replaces the **whole simulator keychain**, and cleanup resets it. Keep the app installed until cleanup finishes: if you uninstall it, the worker cannot verify App Group cleanup and blocks reuse. Reinstall the same build before you retry the cleanup.
-- **Android:** User 0 must be active. A capture stops the app and reads `/data/data/<package>` through `run-as` or root, leaving out `cache`, `code_cache`, and `lib`. Save last, or call `App.OpenAsync()` again. A restore and its cleanup replace all top-level entries except `lib`, without `pm clear`. Permissions and Keystore keys stay on the device, so an app that encrypts with the Keystore needs one worker. External storage, `/data/user_de/0/<package>`, and `AccountManager` accounts are neither captured nor cleared.
-
-A leased device's provider opts in with `IDeviceProvider.Storage` (an `IDeviceProviderStorage`: `GetAsync`, `SetAsync`, `ClearAsync`).
-
-### Storage cleanup
-
-The engine schedules cleanup before it calls a provider's `GetAsync` or `SetAsync`. A failed read or a partial write still needs `ClearAsync` before the device is reused. When a provider rejects a malformed snapshot with a `ConfigurationException("SESSION_INVALID", ...)`, the engine keeps the code and replaces the provider's message.
-
-Before a storage operation the worker writes a receipt in the OS temporary directory. It records pending work and which apps need cleanup, not the snapshot. A replacement worker clears those apps before it reuses the device. When cleanup fails, the worker fails to start with `ENGINE_FAILURE` and retries the cleanup on the next start. When the receipt is unreadable, or a previous worker left an operation pending, that slot cannot be reused in this run: check that the operation has stopped and clean the device before you start a new run. The receipt directory is shared by the workers of a run through `MobilePrepareResult.ReceiptDir`, and the run's finish removes it.
+On a phone, `localhost` refers to the phone itself. Point your app at your machine's LAN address, or forward the port on Android with `adb reverse tcp:<port> tcp:<port>`. Some simulator controls aren't available on physical phones; see [Physical device limits](/reference/mobile/#physical-device-limits).
 
 ## Hosted devices
 
-Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun simulator. `E2E.BrowserStack` (see [BrowserStack](/integrations/browserstack/)), `E2E.Revyl.Mobile` (see [Revyl](/integrations/revyl/)), `E2E.TestMu.Mobile` (see [TestMu AI](/integrations/testmu/)), `E2E.Argent.Mobile` (see [Argent Cloud](/integrations/argent/)), and `E2E.Expo` add other providers. A provider whose service records its devices records the video of an attempt in place of agent-device (`IDeviceProvider.RecordAsync`, whose `ProviderRecording` and related types are in `E2E.Mobile`). A worker keeps its leased device across the attempts that run on it, so a replacement worker resumes the same agent-device session. A worker disposed without reuse permission, or with an unconfirmed agent-device screen recording, closes its session. A provider recording whose stop fails stays with its worker: the next attempt waits for that stop to finish before it records, and a failed stop keeps the attempt from starting. Leased devices warm up in parallel before test timing starts. When one slot fails to lease, the run ends before any test: the engine cancels the `CancellationToken` of the slots still leasing and releases every lease it got, including one returned after that cancel, and the error names the first failure and every sibling that failed for its own reason. A provider's `AcquireAsync` gets a `CancellationToken` that aborts on interrupt or once another slot's acquire failed. The engine closes its sessions and the provider releases its leases at run end. If `PrepareAsync` fails part-way, it closes the sessions it warmed and releases every lease within 30 seconds, and the error names each lease it could not release and each session whose close did not finish; a session whose close was refused is named only when `ReleaseAsync` failed too (a local pool names it always, with the `npx agent-device close --session <name>` recovery under the default session prefix). The release at run end stops waiting once its cleanup budget ends and names each lease still pending. A remote daemon's `BaseUrl` must be `https`, or `http` on a loopback address, when a token goes with it: the client refuses to send the token in cleartext to another host with `INVALID_ARGS` (`insecure_credential_transport`). Reach a remote daemon over https, an SSH tunnel, or Tailscale Serve, or set `AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1`. A `ConfigurationException` thrown by `AcquireAsync` or `ReleaseAsync`, such as a missing API key, fails the run as a configuration error with the provider's code, such as `INVALID_CONFIG` (exit code 2), and the message still names the provider. Any other error is `ENGINE_FAILURE` (exit code 3). Providers must clean up any external recording they leave when they release a lease, since closing an agent-device session cannot guarantee that a cloud recording stopped. See the [mobile sample README](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests) for the full variable list.
+Set `MobileOptions.Provider` to run on cloud simulators, emulators, and phones without managing local devices:
 
-`E2E.Expo` leases hosted iOS simulators and Android emulators from Expo, one per worker slot. `ExpoSimulatorsOptions` sets:
+- [Limrun](/integrations/limrun/) (`E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY`)
+- `E2E.Expo` (Expo Simulators, `ExpoSimulators`)
+- [BrowserStack](/integrations/browserstack/) (`E2E.BrowserStack`)
+- [TestMu AI](/integrations/testmu/) (`E2E.TestMu.Mobile`)
+- [Revyl](/integrations/revyl/) (`E2E.Revyl.Mobile`)
+- [Argent Cloud](/integrations/argent/) (`E2E.Argent.Mobile`)
 
-| Option | Default | Purpose |
-| --- | --- | --- |
-| `ProjectId` | the app config's | The Expo project id, not its slug: `extra.eas.projectId` in `app.json`, `app.config.json`, or a dynamic config evaluated by `expo config`. |
-| `BuildId` | none | A simulator build (`ios.simulator: true`) or APK from Expo Build that Expo installs and launches before the session is ready. Leave the target's `app.appPath` out. Not with `ApplicationArchiveUrl`. |
-| `ApplicationArchiveUrl` | none | An app archive URL Expo downloads and installs in place of `BuildId`. Leave the target's `app.appPath` out. Not with `BuildId`. |
-| `Device` | Expo's pick | iOS device name or UDID (`iPhone 17 Pro`), or an Android AVD hardware profile (`pixel_9`). |
-| `SystemImage` | Expo's pick | Android only. The system image package the emulator boots, as `sdkmanager` names it (`system-images;android-36;google_apis;x86_64`). Combine it with `Device` or use it alone; the value is trimmed. |
-| `MaxIdleTimeMinutes` | `10` | Minutes without an agent-device command before Expo stops the session, which also stops the sessions of a run that died. The default is `10`, or `MaxDurationMinutes - 1` when lower; a limit below `1` omits the idle limit. |
-| `MaxDurationMinutes` | account cap | Minutes a session can run after it is ready. Expo caps it at 40, or 115 on a high-priority plan. |
-| `AgentDeviceVersion` | the port's pinned version | The agent-device version Expo starts the session's daemon at. The default is the version the engine pins (`AgentDeviceVersion.Pinned`). |
-| `Tags` | `[]` | Tags on every session, beside the run's own (`e2e`, `e2e-run:<run id>`, `e2e-target:<target>`). Expo stores them lowercased. |
+Each worker leases one device when the run starts and releases it when the run ends. To integrate another device cloud, see [Write a provider](/reference/mobile/#write-a-provider).
 
-An unknown option is a compile error on `ExpoSimulatorsOptions`. `BuildId` with `ApplicationArchiveUrl`, a blank `SystemImage`, or a `MaxIdleTimeMinutes` not below a `MaxDurationMinutes` passed with it fails the config load with `INVALID_CONFIG`. Both minute limits must be non-negative integers. A `SystemImage` on an iOS target fails the lease with `INVALID_CONFIG` before any session starts.
+## What differs from the web
 
-### Example: a provider for a session API
+| On the web | On a device |
+| --- | --- |
+| `Screen.NavigateAsync("/path")` opens a URL | `App.OpenAsync()` launches `app.bundleId`; `Screen.NavigateAsync(url)` opens a deep link or universal link |
+| `[E2ESetup]` / `[E2ESession]` save browser state | Works on local iOS simulators, local Android emulators and devices, and providers with `Storage` ([Session storage](/reference/mobile/#session-storage)) |
+| Secret input fills password inputs | `type_secret` and `FillAsync(secret)` fill secure fields |
+| Video is a WebM screencast | Video is an MP4, such as `video/001.mp4` (`VideoTouches = true` draws taps), or the provider's video |
+| Cache anchors on the page path | Cache anchors on the app and screen title, such as `app / Settings` |
 
-A typical session API needs three requests: create a session, poll it until the daemon is reachable, and stop it. A provider that fails or is cancelled after it created the session must stop it itself, because the engine calls `ReleaseAsync` only for a lease `AcquireAsync` returned. Give that stop a token of its own: the caller's token may be cancelled already, which is also the case when the request was cancelled while the session was being created.
+Use taps and swipes on native controls; devices don't support `SelectOptionAsync`, `SetInputFilesAsync`, a secondary tap, or key modifiers. See [Known device limitations](/reference/mobile/#known-device-limitations) for platform and framework quirks.
 
-```csharp title="HostedDevices.cs"
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json.Serialization;
-using E2E.Mobile;
+## Troubleshooting
 
-namespace E2E.Docs.Examples.Mobile;
+Device errors include agent-device's underlying message; check that message, not only the e2e error code.
 
-/// <summary>What <see cref="HostedDevices.Create"/> leases from.</summary>
-/// <param name="ServiceUrl">The base URL of the session API.</param>
-/// <param name="Image">The device image the service starts.</param>
-public sealed record HostedDevicesOptions(string ServiceUrl, string Image);
+- **The iOS automation runner is stuck.** Rerun once; if it persists, stop the daemon and reboot the simulator.
+- **`App.OpenAsync()` fails with `TEST_SETUP_FAILED`.** Check `app.bundleId` and that the build is installed on the device.
+- **`InstallAsync()` can't detect the Android package.** Set `app.bundleId` in your config, or export `ANDROID_HOME` and restart the daemon.
+- **Cold-start failures or false `Not.ToBeVisibleAsync()` passes.** Immediate reads like `IsVisibleAsync()` or `CountAsync()` see an empty screen while the app starts. Prefer waiting assertions like `Expect.That(locator).ToBeVisibleAsync()`.
 
-/// <summary>
-/// Upstream's <c>docs/examples/mobile/device-provider.ts</c>, which exports <c>hostedDevices</c>. C# has no free function, so
-/// the holder is a static class (.NET-only name). Leases devices from a service that starts an agent-device daemon per
-/// session. Replace the three requests with your service's API.
-/// </summary>
-public static class HostedDevices
-{
-    /// <summary>Creates the provider (upstream's <c>hostedDevices</c>).</summary>
-    public static IDeviceProvider Create(HostedDevicesOptions options, HttpClient? http = null) =>
-        new HostedDeviceProvider(options, http ?? new HttpClient());
-
-    private sealed class HostedDeviceProvider(HostedDevicesOptions options, HttpClient http) : IDeviceProvider
-    {
-        public string Name => "hosted-devices";
-
-        public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
-        {
-            if (string.IsNullOrEmpty(request.Env.GetValueOrDefault("DEVICE_SERVICE_TOKEN")))
-            {
-                throw new InvalidOperationException("DEVICE_SERVICE_TOKEN is not set");
-            }
-
-            var token = request.Env["DEVICE_SERVICE_TOKEN"]!;
-
-            // If the run is cancelled during creation, we still need the session ID to stop it.
-            cancellationToken.ThrowIfCancellationRequested();
-            string id;
-            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
-            {
-                using var create = new HttpRequestMessage(HttpMethod.Post, $"{options.ServiceUrl}/sessions")
-                {
-                    Content = JsonContent.Create(
-                        new
-                        {
-                            platform = request.Platform.WireName(),
-                            image = options.Image,
-                            name = $"e2e {request.RunId} {request.TargetName} {request.Slot + 1}/{request.Slots}",
-                        }
-                    ),
-                };
-                create.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                using var created = await http.SendAsync(create, timeout.Token).ConfigureAwait(false);
-                if (!created.IsSuccessStatusCode)
-                {
-                    throw new InvalidOperationException($"device service: HTTP {(int)created.StatusCode}");
-                }
-
-                id = (await created.Content.ReadFromJsonAsync<SessionId>(timeout.Token).ConfigureAwait(false))!.Id;
-            }
-
-            try
-            {
-                while (true)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    using var poll = new HttpRequestMessage(HttpMethod.Get, $"{options.ServiceUrl}/sessions/{id}");
-                    poll.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                    using var response = await http.SendAsync(poll, cancellationToken).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        throw new InvalidOperationException($"device service: HTTP {(int)response.StatusCode}");
-                    }
-
-                    var session = (
-                        await response.Content.ReadFromJsonAsync<Session>(cancellationToken).ConfigureAwait(false)
-                    )!;
-                    if (session.Status == "ready" && session.DaemonUrl is not null)
-                    {
-                        if (session.ViewerUrl is not null)
-                        {
-                            request.Log($"watch at {session.ViewerUrl}");
-                        }
-
-                        return new DeviceLease
-                        {
-                            Id = id,
-                            Daemon = new DeviceDaemon(session.DaemonUrl, session.DaemonToken),
-                        };
-                    }
-
-                    if (session.Status != "starting")
-                    {
-                        throw new InvalidOperationException($"device service: session {id} is {session.Status}");
-                    }
-
-                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
-                }
-            }
-            catch (Exception cause)
-            {
-                // Until AcquireAsync returns a lease, the engine cannot call ReleaseAsync for this session. The caller's
-                // token may be cancelled already, so the stop gets a token of its own.
-                try
-                {
-                    await StopAsync(id, token, TimeSpan.FromSeconds(30), CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception cleanup)
-                {
-                    throw new AggregateException(
-                        $"{cause.Message}{Environment.NewLine}{cleanup.Message}",
-                        cause,
-                        cleanup
-                    );
-                }
-
-                throw;
-            }
-        }
-
-        public Task ReleaseAsync(
-            DeviceLease lease,
-            DeviceReleaseContext context,
-            CancellationToken cancellationToken
-        ) => StopAsync(lease.Id, context.Env.GetValueOrDefault("DEVICE_SERVICE_TOKEN") ?? "", null, cancellationToken);
-
-        private async Task StopAsync(string id, string token, TimeSpan? timeout, CancellationToken cancellationToken)
-        {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            if (timeout is { } budget)
-            {
-                limit.CancelAfter(budget);
-            }
-
-            using var stop = new HttpRequestMessage(HttpMethod.Post, $"{options.ServiceUrl}/sessions/{id}/stop");
-            stop.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var response = await http.SendAsync(stop, limit.Token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new InvalidOperationException($"could not stop session {id}: HTTP {(int)response.StatusCode}");
-            }
-        }
-
-        private sealed record SessionId([property: JsonPropertyName("id")] string Id);
-
-        private sealed record Session(
-            [property: JsonPropertyName("status")] string Status,
-            [property: JsonPropertyName("daemonUrl")] string? DaemonUrl,
-            [property: JsonPropertyName("daemonToken")] string? DaemonToken,
-            [property: JsonPropertyName("viewerUrl")] string? ViewerUrl
-        );
-    }
-}
+```bash
+e2e doctor                       # check agent-device, SDKs, devices, and app
+npx agent-device daemon stop     # reset a wedged daemon
+xcrun simctl shutdown <udid> && xcrun simctl boot <udid>
 ```
-
-### Example: a device cloud that agent-device supports
-
-A device cloud that agent-device itself speaks to needs no session API of your own. `AgentDeviceLeases` (`E2E.Mobile.Lease`) starts an agent-device daemon per worker slot with the credentials in `Env`, allocates a lease with the `Selectors` (the device, and the `Provider*` capabilities of its session), keeps it alive while the run holds it, and on release ends the session through the daemon first, within a capped part of the cleanup budget, then stops the daemon, and fails unless agent-device confirms the session ended. The `DeviceReleaseContext` a provider's `ReleaseAsync` gets carries `Timeout`, the remaining cleanup budget when the release starts. A cloud that has an agent-device plugin (since 0.22, `@agent-device/<plugin>`) needs it in the daemon's home: pass `AgentDevicePlugin` (`AssertVersion` before leasing, `PrepareHomeAsync` as `AgentDeviceLeaseRequest.PrepareHome`), as the example does. `TestMuDevices` (`E2E.TestMu.Mobile`) works this way for [TestMu AI](/integrations/testmu/), and `E2E.BrowserStack` for [BrowserStack](/integrations/browserstack/). Each lease keeps its daemon's state in a temporary directory of its own, which the release removes. The leases are made from the `AgentDeviceLeaseOptions` of the cloud's name; `leasesFactory` and `pluginFactory` are only there so a test can stand in for the service.
-
-```csharp title="DeviceCloudProvider.cs"
-using E2E.Mobile;
-using E2E.Mobile.Lease;
-
-/// <summary>What <see cref="DeviceCloudProvider.CloudDevices"/> leases: a device of a cloud agent-device itself speaks to.</summary>
-/// <param name="Provider">agent-device's name for the cloud.</param>
-/// <param name="Plugin">The npm package of its agent-device plugin, such as <c>@agent-device/&lt;plugin&gt;</c> (upstream's <c>plugin</c>, the entry of the package).</param>
-/// <param name="Device">The device, as the cloud's catalog names it.</param>
-/// <param name="OsVersion">The device's OS version.</param>
-/// <param name="App">The app to test, as the cloud names an uploaded build.</param>
-public sealed record CloudDevicesOptions(string Provider, string Plugin, string Device, string OsVersion, string App);
-
-/// <summary>
-/// Upstream's <c>docs/examples/mobile/device-cloud-provider.ts</c>, which exports <c>cloudDevices</c>. C# has no free function, so
-/// the holder is a static class (.NET-only name).
-/// </summary>
-public static class DeviceCloudProvider
-{
-    /// <summary>
-    /// Leases devices from a device cloud agent-device itself speaks to. Each worker slot gets its own agent-device daemon, whose
-    /// runtime for the cloud starts the session when the lease is allocated and ends it on release. <c>Provider</c> is agent-device's
-    /// name for the cloud, and <c>Plugin</c> its agent-device plugin. <paramref name="leasesFactory"/> and
-    /// <paramref name="pluginFactory"/> (.NET-only) make the leases and the plugin, so a test can stand in for the service.
-    /// </summary>
-    public static IDeviceProvider CloudDevices(
-        CloudDevicesOptions options,
-        Func<AgentDeviceLeaseOptions, IAgentDeviceLeases>? leasesFactory = null,
-        Func<string, IAgentDevicePlugin>? pluginFactory = null
-    )
-    {
-        var leases = (leasesFactory ?? (leaseOptions => new AgentDeviceLeases(leaseOptions)))(
-            new AgentDeviceLeaseOptions { Provider = options.Provider, Label = options.Provider }
-        );
-        var plugin = (pluginFactory ?? (name => new AgentDevicePlugin(name)))(options.Plugin);
-        return new CloudDeviceProvider(options, leases, plugin);
-    }
-
-    private sealed class CloudDeviceProvider(
-        CloudDevicesOptions options,
-        IAgentDeviceLeases leases,
-        IAgentDevicePlugin plugin
-    ) : IDeviceProvider
-    {
-        public string Name => options.Provider;
-
-        public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
-        {
-            plugin.AssertVersion(request.AgentDeviceVersion);
-            var token = request.Env.GetValueOrDefault("CLOUD_TOKEN");
-            if (string.IsNullOrEmpty(token))
-            {
-                throw new InvalidOperationException("CLOUD_TOKEN is not set");
-            }
-
-            return await leases
-                .AcquireAsync(
-                    request,
-                    new AgentDeviceLeaseRequest
-                    {
-                        // The daemon's runtime reads the credentials from its environment.
-                        Env = new Dictionary<string, string> { ["CLOUD_TOKEN"] = token },
-                        Selectors = new LeaseSelectors
-                        {
-                            Device = options.Device,
-                            ProviderOsVersion = options.OsVersion,
-                            ProviderApp = options.App,
-                        },
-                        Summary = $"{options.Device}, {request.Platform.WireName()} {options.OsVersion}",
-
-                        // The daemon loads the plugin from a home of its own.
-                        PrepareHome = plugin.PrepareHomeAsync,
-                    },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-        }
-
-        public Task ReleaseAsync(
-            DeviceLease lease,
-            DeviceReleaseContext context,
-            CancellationToken cancellationToken
-        ) => leases.ReleaseAsync(lease, context, cancellationToken);
-    }
-}
-```
-
-## Known device limitations
-
-- A device node exposes only `label`, `resource-id`, `class`, `placeholder`, and Android's `content-desc` through `GetAttributeAsync()`. On a device, `label` is the accessibility label: on iOS the device's own label, so an empty field whose placeholder was folded out keeps its full label; on Android the content description, or the node's text when there is no description. An empty Android field showing only its hint has no `label`, and neither does one whose content description equals its hint. `resource-id` is the node's test id, the Android resource id or the iOS accessibility identifier (what Appium reads as `name`). `class` is the Android class name, or the iOS element type without the `XCUIElementType` prefix, such as `TextField`. `content-desc` is Android only, and missing when the content description equals the visible text or hint, because agent-device reports it only when it differs. On an iOS device cloud that serves an Appium page source, agent-device falls back to Appium's `name` for both values, so `resource-id` and `label` can each return the other's value there. For the text a field holds, use `InputValueAsync()`.
-- `Locator.DoubleTapAsync` and `Screen.DoubleTapAtAsync` on iOS are two taps about 285 to 335 ms apart. Give a double-tap detector a window of 350 ms or more.
-- `SwipeAsync` scrolls the smallest visible scroll container under the screen's center, or the whole screen, by `Distance` of that box along `Direction`; a node swipe runs across the node's own box. Each touch drag lasts `Duration`, whole milliseconds from 16 through 10000; larger distances than 0.65 of the container split into equal drags. See [Scrolling](#scrolling).
-- `ScrollIntoViewAsync` drags an element clipped at the top or bottom edge of its nearest scroll container toward the middle. See [Scrolling](#scrolling).
-- `ScrollToAsync(edge)` drags from the middle of the node's box, or of the screen on `Screen`, up to three drags between two reads, until a read after a drag matches the one before it. agent-device waits for the content to rest before each read, and a `progressbar` or `status` node does not count. See [Scrolling to an edge](/docs/#scrolling-to-an-edge).
-- A node `SwipeAsync` runs inside the node's box cut off above the soft keyboard, as `ScrollToAsync` does, and fails with `ACTION_FAILED` before anything is sent when the keyboard covers the whole node or is up with unknown bounds.
-
-## Scrolling
-
-- A scroll container is a visible scroll view, table, collection view, Android list (`RecyclerView`, `ListView`, `GridView`), or any view Android marks as scrollable.
-- Screen swipes scroll the smallest scroll container under the screen's center, or the whole screen if none is there. A vertical screen swipe can still hit a horizontal carousel under the center, except Android's `HorizontalScrollView`. When that happens, call `locator.SwipeAsync()` on the vertical list instead.
-- `scrollIntoView` drags an element vertically toward the middle of its nearest scroll container when the top or bottom edge cuts it off. An element taller than its container moves only until it fills the container.
-- Elements already inside their container don't move, even if a sticky header or footer covers them. Elements outside a scroll container don't move either, and a list already at the top won't trigger pull-to-refresh.
-- `scrollIntoView` moves elements vertically only, so horizontally clipped elements stay put. On iOS, an element inside a horizontal carousel targets the carousel instead of the vertical list around it and doesn't move.
-- An element behind the soft keyboard counts as clipped and scrolls above the keyboard, unless the device reports no keyboard bounds.
-- `TapAsync(new TapOptions { Count = n })` for 3 or more is `multiTap`: `n` presses at the same cadence as a double tap, so the same short-window caveat applies. A `Count` above agent-device's 200 is `UNSUPPORTED_CAPABILITY` before any press. At about 285 ms a press on iOS, 200 presses take about a minute, past the default action timeout of 30 s, so pass a longer `Timeout` for a large `Count`.
 
 ## Next
 
 <CardGrid>
+  <LinkCard title="Mobile engine reference" href={`${import.meta.env.BASE_URL}reference/mobile/`} description="Every option, MobileContext method, test ids by framework, and custom providers." />
   <LinkCard title=".NET MAUI" href={`${import.meta.env.BASE_URL}get-started/maui/`} description="AutomationId, a Debug DevFlow attach, and the MAUI build." />
 </CardGrid>

@@ -5,6 +5,11 @@ description: "What the e2e .NET port redacts, and what the explorer and the MCP 
 
 This page ports the parts of upstream's `docs/reference/security.mdx` (e2e-inc/e2e, `17a2e46`, #1711) that cover behavior the .NET port has. Rules of features the port lacks (serial groups, the runner, `cache.store`) have no counterpart here.
 
+## Reference
+
+<details>
+<summary>Show the security rules</summary>
+
 ## Redaction
 
 Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, and a tool's description.
@@ -72,7 +77,7 @@ The keys your model provider or coding agent signs in with are redacted from the
 
 ## Mobile session storage
 
-A saved mobile session is app data and, on iOS, the whole simulator keychain: treat it as a credential, like a [storage Blob](#storage-blobs). The local backend reads and replaces data only on a local iOS simulator on macOS and on a local Android emulator or device, never on a physical iOS device, a remote daemon, or an attached agent-device session. A snapshot is a bounded gzip of a tar: the engine refuses one with a compressed layer inside it, an entry that leaves the app's directory (an absolute path, `..`, a link that points outside), a protected container path, a device node, or more than 128 MiB, before anything on the device changes, and `INVALID_STATE` names the reason without echoing the bytes. A device provider's storage error text stays in the exception's cause, never in `EngineException.Message`, and a snapshot is never logged or cached. The cleanup receipt a worker writes in the OS temporary directory names app ids and whether an operation is pending, never the snapshot, and is owner-only. See [Session storage](/get-started/mobile/#session-storage).
+A saved mobile session is app data and, on iOS, the whole simulator keychain: treat it as a credential, like a [storage Blob](#storage-blobs). The local backend reads and replaces data only on a local iOS simulator on macOS and on a local Android emulator or device, never on a physical iOS device, a remote daemon, or an attached agent-device session. A snapshot is a bounded gzip of a tar: the engine refuses one with a compressed layer inside it, an entry that leaves the app's directory (an absolute path, `..`, a link that points outside), a protected container path, a device node, or more than 128 MiB, before anything on the device changes, and `INVALID_STATE` names the reason without echoing the bytes. A device provider's storage error text stays in the exception's cause, never in `EngineException.Message`, and a snapshot is never logged or cached. The cleanup receipt a worker writes in the OS temporary directory names app ids and whether an operation is pending, never the snapshot, and is owner-only. See [Session storage](/reference/mobile/#session-storage).
 
 ## Storage Blobs
 
@@ -141,3 +146,5 @@ The password in `app.basicAuth`, a `Secrets.Get(name)` handle or a plain string,
 - A project tool keeps the schema given to it, so whether it strips or rejects an undeclared key is up to that schema.
 - A call to a tool the step doesn't offer, or with an undeclared argument on a built-in tool that declares fields, never runs. The model reads the refusal as the call's result and tries again.
 - Over `e2e mcp`, `back` and `dismiss_keyboard` take no arguments: they drop any they are given and run. `observe` stays strict.
+
+</details>
