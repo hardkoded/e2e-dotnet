@@ -138,11 +138,29 @@ public sealed class ThroughTheElementTargetTests
                         "() => document.getElementById('box').getAttribute('aria-checked')"
                     )
                 );
-                await session.PerformAsync(await BySelectorAsync(session, "#internal"), new LocatorAction.Check(), CancellationToken.None);
-                await session.PerformAsync(await BySelectorAsync(session, "#internal"), new LocatorAction.Check(), CancellationToken.None);
-                Assert.Equal("true", await EvaluateAsync<string>(session, "() => document.getElementById('internal').dataset.state"));
-                await session.PerformAsync(await BySelectorAsync(session, "#held"), new LocatorAction.Uncheck(), CancellationToken.None);
-                Assert.Equal("false", await EvaluateAsync<string>(session, "() => document.getElementById('held').dataset.state"));
+                await session.PerformAsync(
+                    await BySelectorAsync(session, "#internal"),
+                    new LocatorAction.Check(),
+                    CancellationToken.None
+                );
+                await session.PerformAsync(
+                    await BySelectorAsync(session, "#internal"),
+                    new LocatorAction.Check(),
+                    CancellationToken.None
+                );
+                Assert.Equal(
+                    "true",
+                    await EvaluateAsync<string>(session, "() => document.getElementById('internal').dataset.state")
+                );
+                await session.PerformAsync(
+                    await BySelectorAsync(session, "#held"),
+                    new LocatorAction.Uncheck(),
+                    CancellationToken.None
+                );
+                Assert.Equal(
+                    "false",
+                    await EvaluateAsync<string>(session, "() => document.getElementById('held').dataset.state")
+                );
             }
         );
     }

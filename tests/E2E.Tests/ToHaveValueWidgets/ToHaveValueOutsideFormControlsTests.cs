@@ -13,7 +13,8 @@ namespace E2E.Tests.ToHaveValueWidgets;
 [Collection(BrowserCollection.Name)]
 public sealed class ToHaveValueOutsideFormControlsTests
 {
-    private const string Refused = "no value (not a form control, or a label of a secure field whose value is withheld)";
+    private const string Refused =
+        "no value (not a form control, or a label of a secure field whose value is withheld)";
 
     private static readonly string Page = string.Concat(
         """<div role="slider" aria-label="Volume" aria-valuenow="50" tabindex="0"></div>""",
@@ -101,16 +102,18 @@ public sealed class ToHaveValueOutsideFormControlsTests
         // 'never runs a range widget value getter while finding another field'
         await RunWithScreenAsync("", async session =>
         {
-            await session.Web().EvaluateAsync<object>(
-                """
-                () => {
-                  customElements.define('upload-progress', class extends HTMLElement {
-                    get value() { throw new Error('upload-progress: not ready'); }
-                  });
-                  document.body.innerHTML = '<label>Email <input value="ada@example.test"></label><upload-progress role="progressbar" aria-label="Upload"></upload-progress>';
-                }
-                """
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """
+                    () => {
+                      customElements.define('upload-progress', class extends HTMLElement {
+                        get value() { throw new Error('upload-progress: not ready'); }
+                      });
+                      document.body.innerHTML = '<label>Email <input value="ada@example.test"></label><upload-progress role="progressbar" aria-label="Upload"></upload-progress>';
+                    }
+                    """
+                );
             var email = session.Screen.GetByLabel("Email", exact: true);
             await Expect.That(email).ToHaveCountAsync(1);
             await Expect.That(email).ToHaveValueAsync("ada@example.test");
@@ -119,21 +122,23 @@ public sealed class ToHaveValueOutsideFormControlsTests
         // 'never runs a customized built-in value getter'
         await RunWithScreenAsync("", async session =>
         {
-            await session.Web().EvaluateAsync<object>(
-                """
-                () => {
-                  customElements.define('throwing-progress', class extends HTMLProgressElement {
-                    get value() { throw new Error('upload not ready'); }
-                  }, { extends: 'progress' });
-                  customElements.define('percent-progress', class extends HTMLProgressElement {
-                    get value() { return 100; }
-                  }, { extends: 'progress' });
-                  document.body.innerHTML = '<input aria-label="Email" value="ada">' +
-                    '<progress is="throwing-progress" aria-label="Upload" value="1" max="10"></progress>' +
-                    '<progress is="percent-progress" aria-label="Percent" value="20" max="10"></progress>';
-                }
-                """
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """
+                    () => {
+                      customElements.define('throwing-progress', class extends HTMLProgressElement {
+                        get value() { throw new Error('upload not ready'); }
+                      }, { extends: 'progress' });
+                      customElements.define('percent-progress', class extends HTMLProgressElement {
+                        get value() { return 100; }
+                      }, { extends: 'progress' });
+                      document.body.innerHTML = '<input aria-label="Email" value="ada">' +
+                        '<progress is="throwing-progress" aria-label="Upload" value="1" max="10"></progress>' +
+                        '<progress is="percent-progress" aria-label="Percent" value="20" max="10"></progress>';
+                    }
+                    """
+                );
             Assert.Equal("ada", await session.Screen.GetByLabel("Email", exact: true).InputValueAsync());
             await Expect.That(session.Screen.GetByRole("progressbar", "Upload")).ToHaveValueAsync("1");
             await Expect.That(session.Screen.GetByRole("progressbar", "Percent")).ToHaveValueAsync("10");
@@ -142,23 +147,29 @@ public sealed class ToHaveValueOutsideFormControlsTests
         // 'reads a form control adopted from another frame as before'
         await RunWithScreenAsync("", async session =>
         {
-            await session.Web().EvaluateAsync<object>(
-                """
-                () => {
-                  const frame = document.createElement('iframe');
-                  document.body.append(frame);
-                  const moved = frame.contentDocument.createElement('input');
-                  moved.type = 'number';
-                  moved.setAttribute('aria-label', 'Moved number');
-                  moved.setAttribute('aria-valuetext', 'Unset');
-                  Object.assign(window, { adopted: moved });
-                  document.body.append(moved);
-                }
-                """
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """
+                    () => {
+                      const frame = document.createElement('iframe');
+                      document.body.append(frame);
+                      const moved = frame.contentDocument.createElement('input');
+                      moved.type = 'number';
+                      moved.setAttribute('aria-label', 'Moved number');
+                      moved.setAttribute('aria-valuetext', 'Unset');
+                      Object.assign(window, { adopted: moved });
+                      document.body.append(moved);
+                    }
+                    """
+                );
             Assert.Equal(
                 "false",
-                await session.Web().EvaluateAsync<string>("() => [...document.querySelectorAll('[aria-label=\"Moved number\"]')].map((el) => el instanceof HTMLElement).join()")
+                await session
+                    .Web()
+                    .EvaluateAsync<string>(
+                        "() => [...document.querySelectorAll('[aria-label=\"Moved number\"]')].map((el) => el instanceof HTMLElement).join()"
+                    )
             );
             Assert.Equal("", await session.Screen.GetByLabel("Moved number", exact: true).InputValueAsync());
         });
@@ -166,23 +177,29 @@ public sealed class ToHaveValueOutsideFormControlsTests
         // 'clamps a progress adopted from another frame'
         await RunWithScreenAsync("", async session =>
         {
-            await session.Web().EvaluateAsync<object>(
-                """
-                () => {
-                  const frame = document.createElement('iframe');
-                  document.body.append(frame);
-                  const moved = frame.contentDocument.createElement('progress');
-                  moved.setAttribute('aria-label', 'Moved');
-                  moved.setAttribute('value', '20');
-                  moved.setAttribute('max', '10');
-                  Object.assign(window, { adopted: moved });
-                  document.body.append(moved);
-                }
-                """
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """
+                    () => {
+                      const frame = document.createElement('iframe');
+                      document.body.append(frame);
+                      const moved = frame.contentDocument.createElement('progress');
+                      moved.setAttribute('aria-label', 'Moved');
+                      moved.setAttribute('value', '20');
+                      moved.setAttribute('max', '10');
+                      Object.assign(window, { adopted: moved });
+                      document.body.append(moved);
+                    }
+                    """
+                );
             Assert.Equal(
                 "false",
-                await session.Web().EvaluateAsync<string>("() => [...document.querySelectorAll('[aria-label=\"Moved\"]')].map((el) => el instanceof HTMLElement).join()")
+                await session
+                    .Web()
+                    .EvaluateAsync<string>(
+                        "() => [...document.querySelectorAll('[aria-label=\"Moved\"]')].map((el) => el instanceof HTMLElement).join()"
+                    )
             );
             await Expect.That(session.Screen.GetByRole("progressbar", "Moved")).ToHaveValueAsync("10");
         });

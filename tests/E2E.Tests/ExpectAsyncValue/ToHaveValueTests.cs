@@ -65,12 +65,18 @@ public sealed class ToHaveValueTests
         var locator = ScreenFixture.Create(Heading).GetByRole("heading");
         var error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).ToHaveValueAsync(""));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control, or a label of a secure field whose value is withheld)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
         error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).Not.ToHaveValueAsync("Title"));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control, or a label of a secure field whose value is withheld)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
     }
@@ -83,12 +89,18 @@ public sealed class ToHaveValueTests
             .GetByRole("link");
         var error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).ToHaveValueAsync("Docs"));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control, or a label of a secure field whose value is withheld)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
         error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).Not.ToHaveValueAsync(""));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control, or a label of a secure field whose value is withheld)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
     }

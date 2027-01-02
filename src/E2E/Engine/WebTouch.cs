@@ -2427,7 +2427,10 @@ internal static class WebTouch
         var targetFrame = await ElementFrameAsync(target).ConfigureAwait(false);
         var from = await ActionableTargetAsync(page, source, budget, enabled: true, scroll: true, dialogOpen)
             .ConfigureAwait(false);
-        if (await target.IsVisibleAsync().ConfigureAwait(false) && !await ReachableAsync(target, budget).ConfigureAwait(false))
+        if (
+            await target.IsVisibleAsync().ConfigureAwait(false)
+            && !await ReachableAsync(target, budget).ConfigureAwait(false)
+        )
         {
             // The finger cannot scroll once it is down, so the target comes into view first, and the source stays with it when both fit.
             await ScrollIntoViewNearestAsync(target, budget).ConfigureAwait(false);

@@ -2636,10 +2636,19 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         {
             "below the viewport and a fixed bottom bar" => (0, (height / 2) - 60, height + 30, 60, "bottom"),
             "below the viewport, under a fixed top bar" => (0, height / 2, height + 40, 60, "top"),
-            "partly on screen, too tall to show whole with the source" => (1, height + 20, (2 * height) - 40, 200, "none"),
+            "partly on screen, too tall to show whole with the source" => (
+                1,
+                height + 20,
+                (2 * height) - 40,
+                200,
+                "none"
+            ),
             _ => (1, (2 * height) - 130, height - 100, 150, "bottom"),
         };
-        var nav = bar == "none" ? "" : $"<nav style=\"position:fixed;left:0;right:0;{bar}:0;height:60px;background:#ccc\"></nav>";
+        var nav =
+            bar == "none"
+                ? ""
+                : $"<nav style=\"position:fixed;left:0;right:0;{bar}:0;height:60px;background:#ccc\"></nav>";
         await own.Page.EvaluateAsync(
             """
             ([html, height, scrolled]) => {

@@ -331,7 +331,9 @@ public sealed class GrammarTypeToolReplaceContractTests
     )
     {
         var context = Context(
-                tap ? [ExecutorVerb.Tap, ExecutorVerb.Type, ExecutorVerb.TypeText] : [ExecutorVerb.Type, ExecutorVerb.TypeText]
+                tap
+                    ? [ExecutorVerb.Tap, ExecutorVerb.Type, ExecutorVerb.TypeText]
+                    : [ExecutorVerb.Type, ExecutorVerb.TypeText]
             )
             .On("TypeAsync", _ => Task.FromException(NotFillable(refusal)));
         var result = await CallAsync(Tools(context), "type", new { target = "n1", value = "a" });

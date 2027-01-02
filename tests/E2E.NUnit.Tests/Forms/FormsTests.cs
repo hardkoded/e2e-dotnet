@@ -121,7 +121,9 @@ public sealed class FormsTests : E2ETest
         await Expect.That(city).ToHaveValueAsync("Warsaw");
         await Expect.That(note).ToHaveValueAsync("Hellosaw");
         await Expect.That(rich).ToHaveTextAsync("Hello bigNestedsaw");
-        await Expect.That(WebContext.Locator("""[aria-label="Rich"] [contenteditable="true"]""")).ToHaveTextAsync("Nested");
+        await Expect
+            .That(WebContext.Locator("""[aria-label="Rich"] [contenteditable="true"]"""))
+            .ToHaveTextAsync("Nested");
         await Expect.That(WebContext.Locator("""[aria-label="Lines"] p:last-child""")).ToHaveTextAsync("saw");
         await Expect.That(amount).ToHaveValueAsync("25");
         await Expect.That(draft).ToHaveTextAsync("saw");

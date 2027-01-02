@@ -192,7 +192,11 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                     await WriteAsync(
                         response,
                         "<!doctype html><div contenteditable onfocus=\""
-                            + (context.Request.Url.Query == "?microtask" ? $"queueMicrotask(() => {{ {Rebuild} }})" : Rebuild)
+                            + (
+                                context.Request.Url.Query == "?microtask"
+                                    ? $"queueMicrotask(() => {{ {Rebuild} }})"
+                                    : Rebuild
+                            )
                             + "\">Before <b>Old</b> after</div>"
                     );
                     return;

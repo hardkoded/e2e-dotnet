@@ -439,12 +439,7 @@ internal sealed class NavigationError(PlaywrightException cause, string url, Ope
     /// Awaits a navigation Playwright runs, raising its failure as a <see cref="NavigationError"/>. A closed target, a crash, a protocol
     /// failure and an address the browser cannot take are not the app's answer, so they stay as they are.
     /// </summary>
-    public static async Task<T> RaiseAsync<T>(
-        Func<Task<T>> navigation,
-        IPage page,
-        string url,
-        OperationBudget budget
-    )
+    public static async Task<T> RaiseAsync<T>(Func<Task<T>> navigation, IPage page, string url, OperationBudget budget)
     {
         using var documents = new DocumentRequests(page);
         try

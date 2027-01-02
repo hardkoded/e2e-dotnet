@@ -1383,7 +1383,9 @@ public sealed class Locator
         return ActAsync(
             "locator.dragTo",
             async (deadline, token) =>
-                new LocatorAction.DragTo((await target.ResolveDropTargetAsync(deadline, token).ConfigureAwait(false)).Ref),
+                new LocatorAction.DragTo(
+                    (await target.ResolveDropTargetAsync(deadline, token).ConfigureAwait(false)).Ref
+                ),
             options,
             null,
             null,
@@ -2237,8 +2239,7 @@ public sealed class Locator
         {
             return await ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false);
         }
-        catch (TestException cause)
-            when (cause.Code == "LOCATOR_NOT_FOUND" && Query.ExpressionHints().Role is not null)
+        catch (TestException cause) when (cause.Code == "LOCATOR_NOT_FOUND" && Query.ExpressionHints().Role is not null)
         {
             var message = TextRules.WithHint(
                 cause.Message,

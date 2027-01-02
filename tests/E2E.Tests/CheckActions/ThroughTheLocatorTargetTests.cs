@@ -130,9 +130,15 @@ public sealed class ThroughTheLocatorTargetTests
                 );
                 await session.Web().Locator("#internal").CheckAsync();
                 await session.Web().Locator("#internal").CheckAsync();
-                Assert.Equal("true", await session.Web().EvaluateAsync<string>("() => document.getElementById('internal').dataset.state"));
+                Assert.Equal(
+                    "true",
+                    await session.Web().EvaluateAsync<string>("() => document.getElementById('internal').dataset.state")
+                );
                 await session.Web().Locator("#held").UncheckAsync();
-                Assert.Equal("false", await session.Web().EvaluateAsync<string>("() => document.getElementById('held').dataset.state"));
+                Assert.Equal(
+                    "false",
+                    await session.Web().EvaluateAsync<string>("() => document.getElementById('held').dataset.state")
+                );
             }
         );
     }

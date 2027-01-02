@@ -1183,7 +1183,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     await routes.Engine.PerformAsync(
                         await LinkAsync(routes, name),
                         new LocatorAction.Tap(),
-                        OperationContext.Test with { Timeout = TimeSpan.FromSeconds(5) },
+                        OperationContext.Test with
+                        {
+                            Timeout = TimeSpan.FromSeconds(5),
+                        },
                         CancellationToken.None
                     );
                     Assert.Equal(routes.Site.Origin + "/loading-links", await routes.Context.UrlAsync());
@@ -1224,7 +1227,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 await routes.Engine.PerformAsync(
                     await LinkAsync(routes, "Next"),
                     new LocatorAction.Tap(),
-                    OperationContext.Test with { Timeout = TimeSpan.FromSeconds(5) },
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromSeconds(5),
+                    },
                     CancellationToken.None
                 );
                 Assert.Equal(routes.Site.Origin + "/next", await routes.Context.UrlAsync());

@@ -6550,23 +6550,23 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                         NavigationError.RaiseAsync(
                                             // A replaced page whose history did not come back has no document to reload: it loads the
                                             // crashed one's URL.
-                                            () => crashedUrl is null
-                                            || page.Url == crashedUrl
-                                                ? page.ReloadAsync(
-                                                    new PageReloadOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                    }
-                                                )
-                                                : page.GotoAsync(
-                                                    crashedUrl,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                    }
-                                                ),
+                                            () =>
+                                                crashedUrl is null || page.Url == crashedUrl
+                                                    ? page.ReloadAsync(
+                                                        new PageReloadOptions
+                                                        {
+                                                            WaitUntil = WaitUntilState.Load,
+                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                        }
+                                                    )
+                                                    : page.GotoAsync(
+                                                        crashedUrl,
+                                                        new PageGotoOptions
+                                                        {
+                                                            WaitUntil = WaitUntilState.Load,
+                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                        }
+                                                    ),
                                             page,
                                             crashedUrl ?? page.Url,
                                             budget

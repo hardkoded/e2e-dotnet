@@ -169,7 +169,9 @@ public sealed class APageThatNavigatesItselfDuringANavigationTests : IAsyncLifet
         }
 
         await client.Screen.GetByRole("button", "Go").ClickAsync();
-        var failure = await Assert.ThrowsAsync<TestException>(() => client.Screen.Members<WebScreenMembers>().ReloadAsync());
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            client.Screen.Members<WebScreenMembers>().ReloadAsync()
+        );
         Assert.Equal("ACTION_FAILED", failure.Code);
         Assert.Equal(
             $"navigation failed: net::ERR_ABORTED at {_url}/page: the page replaced it with its own navigation to {_url}/own",

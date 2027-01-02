@@ -128,7 +128,10 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
                     Expect
                         .That(screen.GetByRole("heading", new RoleOptions { Level = 1 }))
                         .ToHaveValueAsync("Dashboard", timeout: Fast),
-                ["expected: value \"Dashboard\"", "observed: no value (not a form control, or a label of a secure field whose value is withheld)"]
+                [
+                    "expected: value \"Dashboard\"",
+                    "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                ]
             ),
             (
                 "toHaveValue never normalizes the value",
