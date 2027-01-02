@@ -78,6 +78,6 @@ public sealed class Dashboard : E2ETest
 - Mark a setup test `[E2ESetup]` with unique session names, and save every name it declares. If a setup fails, the tests that need its session are skipped.
 - Restoring a session doesn't open the app: call `Screen.NavigateAsync` on web, or `App.OpenAsync` on mobile, first.
 - On web, a session captures cookies, local storage, and IndexedDB, not server state. On local simulators and emulators it captures persisted app data (use dedicated iOS simulators, since the snapshot includes the simulator keychain; see [session storage](/reference/mobile/#session-storage)).
-- Sessions last one run, are encrypted on disk with a key held in memory, and are deleted at cleanup. An engine without storage support fails with `UNSUPPORTED_CAPABILITY`.
+- Sessions last one run, are encrypted on disk with a key held in memory, and are deleted at cleanup when your test project derives an `E2ERunFixture`. An engine without storage support fails with `UNSUPPORTED_CAPABILITY`.
 
 For the setup contract, setup ordering, `[E2ESessions]`, and engine support, see [saved sessions](/reference/config/#saved-sessions).

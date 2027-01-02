@@ -172,7 +172,7 @@ record Order(int Total);
 
 ### Replay recorded steps
 
-Set `Cache` on the launch and pass a stable `Name` for each flow to record and replay `ActAsync` steps with zero model calls. Recordings save when the context closes if the step's replay checks passed; follow an `ActAsync` with a check such as `WaitForAsync()` or `AssertAsync()` so a later failure doesn't drop its recording. See [`Cache`](/reference/core/#cache) and [Caching](/features/caching/).
+To record and replay `ActAsync` steps with zero model calls, set `Cache` in the options of `Launch.Prepare`, then launch each flow with a stable name, `Launch.LaunchAsync(prepared, new ContextOptions { Name = "checkout" })`. Recordings save when the context closes if the step's replay checks passed; follow an `ActAsync` with a check such as `WaitForAsync()` or `AssertAsync()` so a later failure doesn't drop its recording. See [`Cache`](/reference/core/#cache) and [Caching](/features/caching/).
 
 ## Use in another test runner
 

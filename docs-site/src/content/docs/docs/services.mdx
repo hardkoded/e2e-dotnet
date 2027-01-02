@@ -35,6 +35,7 @@ public static class Services
 Add each service to the config with `WithService`. To start your app after a dependency is ready, serve the app from a [`Define.Server` service](/reference/config/#run-a-server-as-a-service) that lists the dependency in `Needs`, and read its value in `EnvFunction`:
 
 ```csharp
+var config = E2EConfig.Load("e2e.config.json");
 var mail = Services.Mail();
 config = config
     .WithService("mail", mail)

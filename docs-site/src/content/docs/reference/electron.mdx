@@ -532,7 +532,7 @@ await members.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 - Waits for the screen's window's URL, polling until `timeout` or else the test's remaining timeout.
 - A string is an absolute URL, compared as one. An Electron app has no base URL, so a string with no scheme is refused. A string is never a glob: use a `Regex` for a pattern.
 - The wait goes on through a navigation and through the window closing while the app still runs.
-- For any other condition of the page, such as a computed style, poll [`EvaluateAsync()` on the screen members](#windows-and-the-active-window) with `Expect.PollAsync`.
+- For any other condition of the page, such as a computed style, poll [`EvaluateAsync()` on the screen members](#windows-and-the-active-window) with `Expect.Poll`.
 
 | Throws | When |
 | --- | --- |
