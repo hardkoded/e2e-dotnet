@@ -226,7 +226,7 @@ public sealed class ProjectExpressionTests
                     .ProjectExpression(
                         ChainRecording.Page(),
                         expression,
-                        new ProjectionOptions("data-testid", FrameHidden: true)
+                        new ProjectionOptions("data-testid", FrameHidden: true) { FrameUnrendered = true }
                     )
                     .Locator
             );

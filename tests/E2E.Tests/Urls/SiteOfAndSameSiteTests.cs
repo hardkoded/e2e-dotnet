@@ -38,4 +38,13 @@ public sealed class SiteOfAndSameSiteTests
         Assert.False(InternalUrls.SameSite("https://evil.test/", "tester.army"));
         Assert.False(InternalUrls.SameSite("null", "tester.army"));
     }
+
+    [Fact]
+    public void Puts_a_blob_URL_on_the_site_of_the_origin_that_made_it()
+    {
+        Assert.True(InternalUrls.SameSite("blob:https://app.tester.army/0b5e2f4c", "tester.army"));
+        Assert.True(InternalUrls.SameSite("blob:http://127.0.0.1:4000/0b5e2f4c", "127.0.0.1"));
+        Assert.False(InternalUrls.SameSite("blob:https://evil.test/0b5e2f4c", "tester.army"));
+        Assert.False(InternalUrls.SameSite("blob:null/0b5e2f4c", "tester.army"));
+    }
 }

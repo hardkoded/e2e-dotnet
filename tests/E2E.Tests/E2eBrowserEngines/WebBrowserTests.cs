@@ -114,6 +114,31 @@ public sealed class WebBrowserTests
         Assert.Equal(2, await options.CountAsync());
         Assert.True(await options.First().IsVisibleAsync());
         Assert.True(await options.Last().IsHiddenAsync());
+
+        await web.EvaluateAsync<object>(
+            """
+            () => {
+              document.open();
+              document.write('<div id="host"></div><button onclick="window.open(\'/popup\')">Open popup</button>');
+              document.close();
+              document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<button>Rewritten</button>';
+              return null;
+            }
+            """
+        );
+        Assert.Equal(1, await screen.GetByRole("button", new() { Name = "Rewritten" }).CountAsync());
+
+        var popup = await web.WaitForScreenAsync(() =>
+            screen.GetByRole("button", new() { Name = "Open popup" }).ClickAsync()
+        );
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (await popup.GetByTestId("ready").CountAsync() != 1 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Equal(1, await popup.GetByTestId("ready").CountAsync());
+        Assert.Equal(1, await popup.GetByRole("button", new() { Name = "Popup pay" }).CountAsync());
     }
 
     [Theory]
@@ -516,6 +541,8 @@ public sealed class WebBrowserTests
             {
                 "/api/total" => """{"total":1}""",
                 "/report" => "a,b",
+                "/popup" =>
+                    """<!doctype html><div id="host"></div><script>host.attachShadow({ mode: 'closed' }).innerHTML = '<button>Popup pay</button>'</script><p id="ready" data-testid="ready"></p>""",
                 "/echo" => context.Request.Headers["cookie"] ?? "",
                 "/agent" => context.Request.Headers["user-agent"] ?? "",
                 _ => null,

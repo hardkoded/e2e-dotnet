@@ -20,7 +20,7 @@ internal static class ShownSelector
 
     /// <summary>
     /// The engine behind <c>e2e-shown=</c>: the query root itself when the reader's hidden mode answers shown, else nothing
-    /// (<see cref="ReadSemantics.HiddenMode"/>). The reader is embedded as source because a selector engine, like the reader, is one
+    /// (<c>shownInTree</c> of <see cref="ReadSemantics.Prelude"/>, upstream's <c>read(element, { mode: 'hidden' })</c>). The reader is embedded as source because a selector engine, like the reader, is one
     /// self-contained page function. Upstream's <c>SHOWN_SELECTOR_ENGINE_SOURCE</c>.
     /// </summary>
     public static readonly string ShownSelectorEngineSource = $$"""
@@ -31,7 +31,6 @@ internal static class ShownSelector
           const readerOf = () => {
         {{ReadSemantics.PlainAttributeKey}}
         {{ReadSemantics.Prelude}}
-        {{ReadSemantics.HiddenMode}}
             return shownInTree;
           };
           const queryAll = (root) => (root.nodeType === 1 && readerOf()(root) ? [root] : []);
