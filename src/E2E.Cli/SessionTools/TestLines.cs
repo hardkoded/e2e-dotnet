@@ -79,7 +79,7 @@ internal sealed class TestLineOptions
 /// repeats the action in a test, so a coding agent can write the test while it walks the flow instead of calling
 /// <c>locate</c> for every control afterwards. The locator comes from the target as the newest observation listed it, read
 /// before the action runs, since the action may remove it. It is tried in the order the skill recommends (role and name,
-/// label, placeholder, text, test id) against the live screen, as <c>locate</c> tries one: a locator that matches the target
+/// label, placeholder, text, then the live node's test id) against the live screen, as <c>locate</c> tries one: a locator that matches the target
 /// and nothing else is printed, one that matches its twins too is narrowed (to the nodes that render, under a container, or
 /// by position, in that order), and otherwise the result says why there is no line. The point tools print the line of the
 /// listed control they act on by id, or <c>Screen.TapAtAsync</c> for a bare tap, and say why there is none otherwise. The
@@ -372,8 +372,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
 
     /// <summary>
     /// The queries a node's own fields give, in the order the skill recommends: role and name, then label, placeholder, text,
-    /// and test id. Upstream's <c>nodeQueries</c>; its tree carries no test id, so it reads the id off the live node, where the
-    /// port's tree has it.
+    /// Upstream's <c>nodeQueries</c>. A test id is not one of them: it is read off the live node the queries reach.
     /// </summary>
     internal static IReadOnlyList<LocateArgs> NodeQueries(SemanticNode node, Func<string, string> redact)
     {
@@ -1466,10 +1465,14 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     )
     {
         var self = Identity(target, withText, redact);
+        var frame = target.FramePath ?? [];
         var twins = new List<SemanticNode>();
         void Walk(SemanticNode node)
         {
-            if (Identity(node, withText, redact) == self)
+            if (
+                Identity(node, withText, redact) == self
+                && (node.FramePath ?? []).SequenceEqual(frame, StringComparer.Ordinal)
+            )
             {
                 twins.Add(node);
             }
