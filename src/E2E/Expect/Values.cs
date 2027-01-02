@@ -430,7 +430,7 @@ public sealed class ValueExpectation<T>
     /// <summary>Requires a numeric lower bound.</summary>
     [OverloadResolutionPriority(1)]
     public void ToBeGreaterThan(double expected) =>
-        Compare("toBeGreaterThan", expected, actual => actual > expected, "greater than");
+        Compare("toBeGreaterThan", expected, order => order > 0, "greater than");
 
     /// <summary>Requires a numeric lower bound, as a <see cref="BigInteger"/> compared exactly.</summary>
     public void ToBeGreaterThan(BigInteger expected) =>
@@ -439,7 +439,7 @@ public sealed class ValueExpectation<T>
     /// <summary>Requires a numeric lower bound, inclusive.</summary>
     [OverloadResolutionPriority(1)]
     public void ToBeGreaterThanOrEqual(double expected) =>
-        Compare("toBeGreaterThanOrEqual", expected, actual => actual >= expected, "greater than or equal to");
+        Compare("toBeGreaterThanOrEqual", expected, order => order >= 0, "greater than or equal to");
 
     /// <summary>Requires a numeric lower bound, inclusive, as a <see cref="BigInteger"/> compared exactly.</summary>
     public void ToBeGreaterThanOrEqual(BigInteger expected) =>
@@ -447,8 +447,7 @@ public sealed class ValueExpectation<T>
 
     /// <summary>Requires a numeric upper bound.</summary>
     [OverloadResolutionPriority(1)]
-    public void ToBeLessThan(double expected) =>
-        Compare("toBeLessThan", expected, actual => actual < expected, "less than");
+    public void ToBeLessThan(double expected) => Compare("toBeLessThan", expected, order => order < 0, "less than");
 
     /// <summary>Requires a numeric upper bound, as a <see cref="BigInteger"/> compared exactly.</summary>
     public void ToBeLessThan(BigInteger expected) => Compare("toBeLessThan", expected, order => order < 0, "less than");
@@ -456,7 +455,7 @@ public sealed class ValueExpectation<T>
     /// <summary>Requires a numeric upper bound, inclusive.</summary>
     [OverloadResolutionPriority(1)]
     public void ToBeLessThanOrEqual(double expected) =>
-        Compare("toBeLessThanOrEqual", expected, actual => actual <= expected, "less than or equal to");
+        Compare("toBeLessThanOrEqual", expected, order => order <= 0, "less than or equal to");
 
     /// <summary>Requires a numeric upper bound, inclusive, as a <see cref="BigInteger"/> compared exactly.</summary>
     public void ToBeLessThanOrEqual(BigInteger expected) =>
@@ -595,22 +594,29 @@ public sealed class ValueExpectation<T>
     }
 
     /// <summary>The one body of the four ordering matchers: a number on the left, a phrase for the message.</summary>
-    private void Compare(string name, double expected, Func<double, bool> holds, string phrase)
+    private void Compare(string name, double expected, Func<int, bool> holds, string phrase)
     {
         var actual = NumberOf(name, allowBigInt: true);
-        Check(
-            holds(actual),
-            () => $"expected {ValueFormat.Number(actual)} to be {phrase} {ValueFormat.Number(expected)}",
-            () => $"expected {ValueFormat.Number(actual)} not to be {phrase} {ValueFormat.Number(expected)}"
-        );
+        // A BigInteger value is compared without rounding it, as JavaScript compares a bigint with a number.
+        var order =
+            _actual is BigInteger big ? -OrderOf(expected, big)
+            : double.IsNaN(actual) || double.IsNaN(expected) ? null
+            : (int?)actual.CompareTo(expected);
+        Ordered(order, holds, phrase, ValueFormat.Number(expected));
     }
 
     private void Compare(string name, BigInteger expected, Func<int, bool> holds, string phrase)
     {
-        var actual = NumberOf(name, allowBigInt: true);
-        var order = OrderOf(_actual!, expected);
-        var shown = _actual is BigInteger big ? big.ToString(CultureInfo.InvariantCulture) : ValueFormat.Number(actual);
-        var bound = expected.ToString(CultureInfo.InvariantCulture);
+        _ = NumberOf(name, allowBigInt: true);
+        Ordered(OrderOf(_actual!, expected), holds, phrase, expected.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private void Ordered(int? order, Func<int, bool> holds, string phrase, string bound)
+    {
+        // A float prints as a number does; an integer or a decimal prints every digit.
+        var shown = _actual is float or double
+            ? ValueFormat.Number(Convert.ToDouble(_actual, CultureInfo.InvariantCulture))
+            : Convert.ToString(_actual, CultureInfo.InvariantCulture);
         Check(
             order is { } sign && holds(sign),
             () => $"expected {shown} to be {phrase} {bound}",
