@@ -10,8 +10,11 @@ namespace E2E;
 /// <summary>How a <c>toHaveScreenshot</c> call captures the screen or one locator's box on it.</summary>
 internal static partial class ScreenshotAssertion
 {
-    /// <summary>One capture, or why there is none yet.</summary>
-    private readonly record struct Capture(RgbaImage? Image, string? Missing);
+    /// <summary>One capture, or why there is none yet; <c>Moved</c> says which match or mask moved since the capture before.</summary>
+    private readonly record struct Capture(RgbaImage? Image, string? Missing, string? Moved = null);
+
+    /// <summary>Where one capture cut its match and painted each mask, in image pixels. Upstream's <c>Boxes</c>.</summary>
+    private sealed record Boxes(ImageBox? Target, IReadOnlyList<IReadOnlyList<ImageBox>> Masks);
 
     // --- capturing ---
 
@@ -36,6 +39,11 @@ internal static partial class ScreenshotAssertion
 
         /// <summary>Null until a locator's match is measured against the viewport; then whether it is compared on a full-page capture.</summary>
         private bool? _wholePage;
+
+        private Boxes? _previous;
+
+        /// <summary>Why the last scroll that ran out of time said the match could not be scrolled into view.</summary>
+        private string? _unscrolled;
 
         /// <summary>
         /// One engine read on the window's budget, which the read is given and the token also ends: a read that ends on that is the
@@ -159,84 +167,119 @@ internal static partial class ScreenshotAssertion
             // How far the page is scrolled on a full page: where the viewport, and every node rect, sits in the image.
             var scroll = shot.Scroll ?? new Point(0, 0);
 
-            // Upstream cuts the image to the keep before the masks and mask regions are painted, and takes
-            // the mask and region boxes relative to that cut: `corner` is its clipped box in image pixels.
-            var corner = new Point(0, 0);
-            var (wholeWidth, wholeHeight) = (image.Width, image.Height);
-            if (cut.Keep is { } keep)
+            // The cut is of the uncut image, which every mask and region box is placed on.
+            ImageBox? crop = null;
+            if (cut.Keep is { } kept)
             {
-                var cutBox = ScaleBox(ScrolledBox(keep.Box, keep.Scrolls, scroll), boxScale);
-                if (ImageOps.ClipBox(image.Width, image.Height, cutBox) is { } clipped)
-                {
-                    image = ImageOps.CropImage(image, clipped);
-                    corner = new Point(clipped.X, clipped.Y);
-                }
-                else
-                {
-                    return keep.Outside(image);
-                }
+                crop = ImageOps.ClipBox(
+                    image.Width,
+                    image.Height,
+                    ScaleBox(ScrolledBox(kept.Box, kept.Scrolls, scroll), boxScale)
+                );
             }
 
-            if (call.Masks.Count > 0)
+            var corner = crop ?? new ImageBox(0, 0, image.Width, image.Height);
+            var painted = (await MaskBoxesAsync(cancellationToken).ConfigureAwait(false))
+                .Select(
+                    IReadOnlyList<ImageBox> (rects) =>
+                        rects
+                            .Select(rect => PaintedBox(DeviceBox(Shift(rect, scroll), boxScale), image, corner))
+                            .OfType<ImageBox>()
+                            .ToList()
+                )
+                .ToList();
+
+            var boxes = painted
+                .SelectMany(rects => rects)
+                .Select(box => new BoundingBox(box.X + corner.X, box.Y + corner.Y, box.Width, box.Height))
+                .ToList();
+            if (boxes.Count > 0)
             {
-                var masks = new List<BoundingBox>();
-                foreach (var mask in call.Masks)
-                {
-                    var hiddenKeepBox = store.DomClasses && !InNestedDocument(mask.Query);
-                    masks.AddRange(
-                        (
-                            await screen
-                                .Engine.ReadAllNowAsync(mask.Query, cancellationToken, reads)
-                                .ConfigureAwait(false)
-                        )
-                            .Where(node =>
-                                node.Rect is not null && (hiddenKeepBox || LocatorEngine.IsNodeVisible(node))
-                            )
-                            .Select(node =>
-                            {
-                                // Upstream's `paintedSpan`: the [first, last] image pixel span the browser paints
-                                // for the node's rect, then relative to the cut.
-                                var rect = node.Rect!;
-                                var (left, right) = PaintedSpan(
-                                    rect.X + scroll.X,
-                                    rect.Width,
-                                    boxScale,
-                                    store.DomClasses
-                                );
-                                var (top, bottom) = PaintedSpan(
-                                    rect.Y + scroll.Y,
-                                    rect.Height,
-                                    boxScale,
-                                    store.DomClasses
-                                );
-                                return new BoundingBox(left - corner.X, top - corner.Y, right - left, bottom - top);
-                            })
-                    );
-                }
-
-                image = ImageOps.FillBoxes(image, masks, call.MaskColor);
-            }
-
-            // Clipped to the uncut image first, so a region falls on the same pixels whatever the call keeps.
-            if (call.MaskRegions.Count > 0)
-            {
-                var regionsScroll = cut.Keep?.Scrolls == true;
-                var boxes = new List<BoundingBox>();
-                foreach (var region in call.MaskRegions)
-                {
-                    var box = ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale);
-                    if (ImageOps.ClipBox(wholeWidth, wholeHeight, box) is { } pixels)
-                    {
-                        boxes.Add(
-                            new BoundingBox(pixels.X - corner.X, pixels.Y - corner.Y, pixels.Width, pixels.Height)
-                        );
-                    }
-                }
-
                 image = ImageOps.FillBoxes(image, boxes, call.MaskColor);
             }
 
-            return new Capture(image, null);
+            // Painted on the uncut image, so a region falls on the same pixels whatever the call keeps.
+            if (call.MaskRegions.Count > 0)
+            {
+                var regionsScroll = cut.Keep?.Scrolls == true;
+                image = ImageOps.FillBoxes(
+                    image,
+                    call.MaskRegions.Select(region => ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale)),
+                    call.MaskColor
+                );
+            }
+
+            if (cut.Keep is not { } keep)
+            {
+                return new Capture(image, null, MovedSince(new Boxes(null, painted)));
+            }
+
+            return crop is { } clipped
+                ? new Capture(ImageOps.CropImage(image, clipped), null, MovedSince(new Boxes(clipped, painted)))
+                : keep.Outside(image);
+        }
+
+        /// <summary>
+        /// A mask's box in the kept part of the image. Its edges are rounded to pixels on the uncut image, before the corner is taken off, so
+        /// the crop never changes which pixels a mask covers.
+        /// </summary>
+        private static ImageBox? PaintedBox(BoundingBox box, RgbaImage image, ImageBox corner) =>
+            ImageOps.ClipBox(image.Width, image.Height, box) is { } whole
+                ? ImageOps.ClipBox(
+                    corner.Width,
+                    corner.Height,
+                    new BoundingBox(whole.X - corner.X, whole.Y - corner.Y, whole.Width, whole.Height)
+                )
+                : null;
+
+        /// <summary>The boxes each mask's matches have now, one list a mask. Upstream's <c>maskBoxes</c>.</summary>
+        private async Task<List<List<BoundingBox>>> MaskBoxesAsync(CancellationToken cancellationToken)
+        {
+            var boxes = new List<List<BoundingBox>>();
+            foreach (var mask in call.Masks)
+            {
+                var hiddenKeepBox = store.DomClasses && !InNestedDocument(mask.Query);
+                var nodes = await screen
+                    .Engine.ReadAllNowAsync(mask.Query, cancellationToken, reads)
+                    .ConfigureAwait(false);
+                boxes.Add(
+                    nodes
+                        .Where(node => node.Rect is not null && (hiddenKeepBox || LocatorEngine.IsNodeVisible(node)))
+                        .Select(node => node.Rect!)
+                        .ToList()
+                );
+            }
+
+            return boxes;
+        }
+
+        /// <summary>Which match or mask sits elsewhere than on the capture before; null when none does. Upstream's <c>movedSince</c>.</summary>
+        private string? MovedSince(Boxes current)
+        {
+            var previous = _previous;
+            _previous = current;
+            if (previous is null)
+            {
+                return null;
+            }
+
+            if (subject is not null && previous.Target != current.Target)
+            {
+                return subject.Query.Describe()
+                    + " moved between the last two screenshots, so its crop never held still. If an animation moves it, compare a container that holds still, or stop the animation first";
+            }
+
+            for (var index = 0; index < call.Masks.Count; index++)
+            {
+                if (!previous.Masks[index].SequenceEqual(current.Masks[index]))
+                {
+                    return "the mask "
+                        + call.Masks[index].Query.Describe()
+                        + " moved between the last two screenshots, so it was painted in a different place on each. If an animation moves it, cover its area with maskRegions, or stop the animation first";
+                }
+            }
+
+            return null;
         }
 
         /// <summary>One observation with its pixels, within the window. Upstream's <c>observePixels</c>.</summary>
@@ -295,6 +338,14 @@ internal static partial class ScreenshotAssertion
             factor == 1
                 ? rect
                 : new BoundingBox(rect.X * factor, rect.Y * factor, rect.Width * factor, rect.Height * factor);
+
+        /// <summary>The image pixels the browser paints for a node's rect, in logical units, at <paramref name="scale"/> image pixels per unit.</summary>
+        private BoundingBox DeviceBox(BoundingBox rect, double scale)
+        {
+            var (left, right) = PaintedSpan(rect.X, rect.Width, scale, store.DomClasses);
+            var (top, bottom) = PaintedSpan(rect.Y, rect.Height, scale, store.DomClasses);
+            return new BoundingBox(left, top, right - left, bottom - top);
+        }
 
         /// <summary>
         /// The [first, last] image pixel span that covers every device pixel the browser paints for a rect of
@@ -374,6 +425,30 @@ internal static partial class ScreenshotAssertion
                             cancellationToken
                         )
                         .ConfigureAwait(false);
+                }
+                catch (E2EException ex)
+                    when (!cancellationToken.IsCancellationRequested
+                        && (
+                            (
+                                ex.Code == "ACTION_FAILED"
+                                && ex.InnerException is null
+                                && reads.Deadline.Expired(screen.Clock.GetUtcNow())
+                            ) || (ex.InnerException is { } inner && Swipe.ScrollIntoViewGaveUp(inner))
+                        )
+                    )
+                {
+                    if (ex.InnerException is EngineException { Code: EngineErrorCodes.NotActionable } refused)
+                    {
+                        _unscrolled = refused.Message;
+                    }
+
+                    var reason = _unscrolled ?? "it was not in view and still before the timeout";
+                    return Cut.Absent(
+                        shown
+                            + " cannot be cropped: "
+                            + reason
+                            + ". If an animation moves it, compare a container that holds still, or stop the animation first"
+                    );
                 }
                 catch (TestException ex) when (ex.Code == "LOCATOR_NOT_FOUND")
                 {

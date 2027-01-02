@@ -41,9 +41,10 @@ internal sealed class ScreenEngine
 
                 var observation = await ObserveCoreAsync(null, call.Signal).ConfigureAwait(false);
                 var located = Unwrap(expression);
-                return E2E.LocatorResolver.Resolve(observation, located, located.IncludeHidden);
+                return LocateNodes?.Invoke(located)
+                    ?? E2E.LocatorResolver.Resolve(observation, located, located.IncludeHidden);
             },
-            Perform = (_, _, _) => Task.CompletedTask,
+            Perform = (node, action, call) => OnPerform?.Invoke(node, action, call) ?? Task.CompletedTask,
             Actions = new EngineActions
             {
                 Kinds = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
@@ -71,6 +72,15 @@ internal sealed class ScreenEngine
     public Func<Task>? BeforeCapture { get; set; }
 
     public bool WithSecureField { get; init; }
+
+    /// <summary>The nodes a locator finds, in place of the tree's.</summary>
+    public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? LocateNodes { get; init; }
+
+    /// <summary>Runs on every look that asks for pixels, before the screen is read (upstream's fake <c>observe</c>).</summary>
+    public Action? OnObservePixels { get; init; }
+
+    /// <summary>What an action does (upstream's fake <c>perform</c>).</summary>
+    public Func<NodeRef, LocatorAction, EngineCall, Task>? OnPerform { get; init; }
 
     /// <summary>Upstream's <c>domClasses</c>: the located nodes are DOM elements.</summary>
     public bool DomClasses { get; init; }
@@ -174,6 +184,7 @@ internal sealed class ScreenEngine
         EngineScreenshot? pixels = null;
         if (options?.Pixels == true)
         {
+            OnObservePixels?.Invoke();
             Asked.Add(options);
             Captures++;
             if (BeforeCapture is { } before)

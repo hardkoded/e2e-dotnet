@@ -13,8 +13,9 @@ internal static class Masks
 {
     /// <summary>
     /// Upstream's <c>placeMasks</c>: holds the document and each shadow root in it still for a screenshot. It hides the text caret in each root,
-    /// reaching the closed shadow roots the init script records, and stops animations: a finite one jumps to its end, an endless one holds
-    /// before its start and delay, drawn without the animation. A scroll-driven one keeps the progress its scroller gives it.
+    /// reaching the closed shadow roots the init script records, and stops animations: a finite one jumps to its end. An endless one is drawn
+    /// without the animation: a CSS one is cancelled, so the page sees `animationcancel` and not `animationend`, and any other holds before
+    /// its start and delay. A scroll-driven one keeps the progress its scroller gives it.
     /// <see cref="RemoveMasks"/> lets an endless one go on from where it was, still under the page's `animation-play-state`. A field whose
     /// inline style sets `caret-color` with `!important` gets an inline transparent caret for the hold, and its style attribute is restored after.
     /// </summary>
@@ -42,6 +43,19 @@ internal static class Masks
             }
             return undefined;
           };
+          // The `animation-play-state` the page's style gives a CSS animation now; undefined for one it no longer shows, or
+          // for any other animation.
+          const cssPlayState = (animation) => {
+            const { effect } = animation;
+            if (typeof CSSAnimation !== 'function' || !(animation instanceof CSSAnimation) || !(effect instanceof KeyframeEffect) || effect.target === null) return undefined;
+            const style = getComputedStyle(effect.target, effect.pseudoElement);
+            let box = effect.target;
+            while (box !== null && getComputedStyle(box).display === 'contents') box = box.assignedSlot ?? box.parentElement ?? (box.parentNode instanceof ShadowRoot ? box.parentNode.host : null);
+            if (style.display === 'none' || (box !== null && !box.checkVisibility())) return undefined;
+            const index = style.animationName.split(', ').lastIndexOf(animation.animationName);
+            const states = style.animationPlayState.split(', ');
+            return index < 0 ? undefined : states[index % states.length];
+          };
           const adopted = [];
           const visit = (root) => {
             adopted.push(root);
@@ -62,11 +76,20 @@ internal static class Masks
               if (style.getPropertyValue('caret-color') === 'transparent' && style.getPropertyPriority('caret-color') === 'important') style.setProperty('caret-color', value, 'important');
               if (untouched && rawGetAttribute.call(element, 'style') !== text) rawSetAttribute.call(element, 'style', text);
             }
-            for (const { animation, time, rate, fill } of held) {
+            for (const { animation, time, rate, fill, cancelled } of held) {
               try {
                 if (fill !== undefined) fill.effect.updateTiming({ fill: fill.mode });
                 animation.playbackRate = rate;
-                if (time !== null) animation.currentTime = time;
+                if (cancelled === undefined) {
+                  if (time !== null) animation.currentTime = time;
+                } else if (time !== null) {
+                  const state = cssPlayState(animation);
+                  if (state === undefined) continue;
+                  const now = animation.timeline?.currentTime ?? null;
+                  const scripted = animation.playState === 'idle' ? cancelled.paused : animation.playState === 'paused';
+                  if ((state === cancelled.state ? scripted : state === 'paused') || now === null) animation.currentTime = time;
+                  else animation.startTime = Number(now) - Number(time) / rate;
+                }
               } catch {
                 // The animation's element is gone.
               }
@@ -107,6 +130,13 @@ internal static class Masks
                   const start = animation.startTime;
                   // A paused animation is not started: setting startTime would play it.
                   if (animation.pending && start !== null && animation.playState !== 'paused') animation.startTime = start;
+                  // A CSS animation is cancelled, not moved before its start, which would fire `animationend` on an endless one.
+                  const state = time === null ? undefined : cssPlayState(animation);
+                  if (state !== undefined) {
+                    held.push({ animation, time, rate: animation.playbackRate, cancelled: { state, paused: animation.playState === 'paused' } });
+                    animation.cancel();
+                    continue;
+                  }
                   const { effect } = animation;
                   const { delay = 0, fill = 'auto' } = effect.getTiming();
                   if (fill === 'backwards' || fill === 'both') {

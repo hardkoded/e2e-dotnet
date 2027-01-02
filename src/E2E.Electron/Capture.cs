@@ -162,7 +162,8 @@ internal static partial class Capture
             var size = page.EvaluateAsync<Size>(NodeOps.ViewportSize);
             var pixelRatio = page.EvaluateAsync<double>(Masks.PixelRatio);
             await Task.WhenAll(metrics, size, pixelRatio).ConfigureAwait(false);
-            var scrolled = (await metrics.ConfigureAwait(false)).GetProperty("cssVisualViewport");
+            var layoutMetrics = await metrics.ConfigureAwait(false);
+            var scrolled = layoutMetrics.GetProperty("cssVisualViewport");
             var (width, height) = (
                 (await size.ConfigureAwait(false))!.Width,
                 (await size.ConfigureAwait(false))!.Height
@@ -178,7 +179,7 @@ internal static partial class Capture
             {
                 clip = new
                 {
-                    x = scrolled.GetProperty("pageX").GetDouble() * zoom,
+                    x = (scrolled.GetProperty("pageX").GetDouble() + LeftOverflow(layoutMetrics)) * zoom,
                     y = scrolled.GetProperty("pageY").GetDouble() * zoom,
                     width = width * zoom,
                     height = height * zoom,
@@ -285,7 +286,7 @@ internal static partial class Capture
                 Convert.FromBase64String(data.GetProperty("data").GetString()!),
                 new PageShot(
                     kept.Width,
-                    scrolled.GetProperty("pageX").GetDouble(),
+                    scrolled.GetProperty("pageX").GetDouble() + LeftOverflow(metrics),
                     scrolled.GetProperty("pageY").GetDouble()
                 )
             );
@@ -314,6 +315,20 @@ internal static partial class Capture
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// How far the page overflows to the left of where it starts, as a right-to-left one does, in CSS pixels; a capture's coordinates start
+    /// that far left of the viewport at rest. Upstream's inline <c>layout.pageX - visual.pageX &gt;= 1</c> test.
+    /// </summary>
+    private static double LeftOverflow(System.Text.Json.JsonElement metrics)
+    {
+        var visual = metrics.GetProperty("cssVisualViewport");
+        var layout = metrics.GetProperty("cssLayoutViewport");
+        return layout.GetProperty("pageX").GetDouble() - visual.GetProperty("pageX").GetDouble() >= 1
+            ? metrics.GetProperty("cssContentSize").GetProperty("width").GetDouble()
+                - visual.GetProperty("clientWidth").GetDouble()
+            : 0;
     }
 
     /// <summary>The part of <paramref name="box"/> inside <paramref name="bounds"/>; null when none of it is. Upstream's <c>overlap</c>.</summary>

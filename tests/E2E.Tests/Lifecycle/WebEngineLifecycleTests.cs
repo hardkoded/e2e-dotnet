@@ -395,6 +395,47 @@ public sealed class WebEngineLifecycleTests
         Assert.NotNull(snapshot.Pixels);
         Assert.Equal("loaded", await FontsStatusAsync());
 
+        await page.EvaluateAsync(
+            """
+            () => new Promise((resolve) => {
+              const frame = document.createElement('iframe');
+              frame.srcdoc = '<p>framed</p>';
+              frame.addEventListener('load', () => resolve(), { once: true });
+              document.body.append(frame);
+            })
+            """
+        );
+        Task<string> LoadFrameFontAsync(string url) =>
+            page.EvaluateAsync<string>(
+                """
+                (source) => {
+                  const view = document.querySelector('iframe').contentWindow;
+                  const face = new view.FontFace('Late', `url(${source})`);
+                  view.document.fonts.add(face);
+                  face.load().catch(() => undefined);
+                  return view.document.fonts.status;
+                }
+                """,
+                site.Url.TrimEnd('/') + url
+            );
+        Task<string> FrameFontsStatusAsync() =>
+            page.EvaluateAsync<string>("() => document.querySelector('iframe').contentDocument.fonts.status");
+
+        Assert.Equal("loading", await LoadFrameFontAsync("/late-font?frame"));
+        await session.ScreenshotAsync(CancellationToken.None);
+        Assert.Equal("loaded", await FrameFontsStatusAsync());
+
+        // Long enough never to load within the test, short enough not to outlive the run.
+        Assert.Equal("loading", await LoadFrameFontAsync("/late-font?ms=60000&frame"));
+        await session.ScreenshotAsync(
+            OperationContext.Test with
+            {
+                Timeout = TimeSpan.FromSeconds(6),
+            },
+            CancellationToken.None
+        );
+        Assert.Equal("loading", await FrameFontsStatusAsync());
+
         Assert.Equal("loading", await LoadFontAsync("/late-font?ms=6000"));
         await session.ScreenshotAsync(
             OperationContext.Test with
