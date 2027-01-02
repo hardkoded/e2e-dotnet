@@ -946,6 +946,7 @@ public sealed class LocatorExpect
                     _ => Verdict.Strict(matches.Count),
                 },
             cancellationToken,
+            MissingFrame.Empty,
             guard: guard
         );
     }

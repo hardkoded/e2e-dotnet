@@ -9,22 +9,13 @@ namespace E2E.Tests.ContextCreate;
 /// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('toHaveScreenshot on a made context').</summary>
 public sealed class ToHaveScreenshotOnAMadeContextTests
 {
-    /// <summary>Where the run keeps the screenshots: beside this test file, as the matcher keeps them beside the file a call was made from.</summary>
-    private static string Snapshots([System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
-        file + "-snapshots";
-
     [Fact]
     public async Task Keeps_its_screenshots_beside_the_test_file_the_unnamed_ones_under_the_contexts_name()
     {
         var engine = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true, Pixels = true });
         var project = RunProject.CreateProject();
-        var snapshots = Snapshots();
-        // Written beside the test file, so a run starts from none and leaves none.
-        if (Directory.Exists(snapshots))
-        {
-            Directory.Delete(snapshots, recursive: true);
-        }
-
+        // Beside the file the test is registered in.
+        var snapshots = Path.Combine(project.Dir, RunProject.SuiteFile + "-snapshots");
         try
         {
             var outcome = await RunProject.RunExistingAsync(
@@ -78,10 +69,6 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
         finally
         {
             project.Cleanup();
-            if (Directory.Exists(snapshots))
-            {
-                Directory.Delete(snapshots, recursive: true);
-            }
         }
     }
 }

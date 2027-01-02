@@ -41,6 +41,7 @@ public sealed class SerialAttemptRecordProvenanceTests
                         Kind = TestKind.Test,
                         Title = title,
                         TitlePath = [title],
+                        ScreenshotTitleShared = false,
                         DeclarationIndex = declarationIndex,
                         File = file,
                         Id = $"{file}::{title}",

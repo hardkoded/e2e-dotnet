@@ -136,7 +136,8 @@ internal sealed class ScreenProject : IDisposable
                     {
                         ProjectRoot = Directory,
                         TargetName = "fake",
-                        Title = title,
+                        TitlePath = [title],
+                        TitleShared = false,
                         ResultsDirectory = ResultsOf(title),
                         TestFileOf = _ => "tests/" + file + ".e2e.ts",
                         Observe = (options, budget, token) => session.ObserveAsync(options, budget, token),

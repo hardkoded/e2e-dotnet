@@ -79,6 +79,7 @@ internal static class SelectKit
             Kind = setup ? TestKind.Setup : TestKind.Test,
             Title = decl.Title,
             TitlePath = titlePath,
+            ScreenshotTitleShared = false,
             DeclarationIndex = index,
             Sessions = decl.Sessions ?? [],
             Tags = [.. decl.DescribeTags.Concat(decl.Tags).Distinct()],

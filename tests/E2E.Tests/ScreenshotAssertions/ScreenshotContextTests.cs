@@ -19,7 +19,8 @@ public sealed class ScreenshotContextTests
         {
             ProjectRoot = Root,
             TargetName = "web",
-            Title = "t",
+            TitlePath = ["t"],
+            TitleShared = false,
             ResultsDirectory = Path.Combine(Root, "results"),
             PathTemplate = template ?? SnapshotPath.DefaultSnapshotPathTemplate,
             Observe = (_, _, _) => throw new InvalidOperationException("nothing is captured"),
@@ -57,7 +58,8 @@ public sealed class ScreenshotContextTests
         {
             ProjectRoot = Root,
             TargetName = "..",
-            Title = "t",
+            TitlePath = ["t"],
+            TitleShared = false,
             ResultsDirectory = Path.Combine(Root, "results"),
             PathTemplate = "{target}/{arg}{ext}",
             Observe = (_, _, _) => throw new InvalidOperationException("nothing is captured"),
@@ -79,7 +81,8 @@ public sealed class ScreenshotContextTests
         {
             ProjectRoot = Root,
             TargetName = "..\\outside",
-            Title = "t",
+            TitlePath = ["t"],
+            TitleShared = false,
             ResultsDirectory = Path.Combine(Root, "results"),
             PathTemplate = "{target}/{arg}{ext}",
             Observe = (_, _, _) => throw new InvalidOperationException("nothing is captured"),

@@ -34,6 +34,11 @@ internal sealed class ScreenEngine
                 EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, call.Signal).ConfigureAwait(false)),
             Locate = async (expression, call) =>
             {
+                if (LocateError is { } error)
+                {
+                    throw error();
+                }
+
                 var observation = await ObserveCoreAsync(null, call.Signal).ConfigureAwait(false);
                 var located = Unwrap(expression);
                 return LocateNodes?.Invoke(located)
@@ -57,6 +62,9 @@ internal sealed class ScreenEngine
     /// <summary>The screen of the next capture.</summary>
     public Func<EngineScreenshot?> Current { get; set; } = () => Shot(White, Blue);
 
+    /// <summary>What every locate throws, when a test sets it (upstream's fake <c>locate</c>).</summary>
+    public Func<Exception>? LocateError { get; init; }
+
     /// <summary>Every look that asked for pixels, as it asked (upstream's <c>asked</c>).</summary>
     public List<ObserveOptions> Asked { get; } = [];
 
@@ -79,6 +87,9 @@ internal sealed class ScreenEngine
 
     /// <summary>The box the tree gives the button.</summary>
     public BoundingBox ButtonRect { get; init; } = Button;
+
+    /// <summary>The box the tree gives the clock.</summary>
+    public BoundingBox ClockRect { get; init; } = new(300, 10, 50, 10);
 
     /// <summary>The clock is hidden and keeps its box.</summary>
     public bool ClockHidden { get; init; }
@@ -149,7 +160,7 @@ internal sealed class ScreenEngine
                 Name: "Clock",
                 TestId: "clock",
                 States: ClockHidden ? new SemanticNodeStates(Hidden: true) : null,
-                Rect: new BoundingBox(300, 10, 50, 10)
+                Rect: ClockRect
             ),
         ];
         if (WithSecureField)

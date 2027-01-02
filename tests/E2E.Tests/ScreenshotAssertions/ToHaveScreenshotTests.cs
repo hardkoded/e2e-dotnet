@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -443,6 +444,18 @@ public sealed class ToHaveScreenshotTests
         using var project = new ScreenProject(new ScreenEngine());
         Assert.Null(await project.RunAsync("home", "home", Home, update: true));
         Assert.True(File.Exists(Path.Combine(project.Snapshots("home"), "home" + Suffix + ".png")));
+    }
+
+    [Fact]
+    public async Task Replaces_a_stored_screenshot_that_is_not_a_PNG_under_update()
+    {
+        using var project = new ScreenProject(new ScreenEngine());
+        var stored = Path.Combine(project.Snapshots("home"), "home" + Suffix + ".png");
+        Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+        File.WriteAllText(stored, "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 123\n");
+        var result = await project.RunAsync("home", "home", Home, update: true);
+        Assert.Null(result);
+        Assert.Equal(ScreenEngine.Width, ReadPng(stored).Width);
     }
 
     [Fact]
@@ -1244,6 +1257,25 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Fails_a_locator_under_a_missing_frame_as_an_assertion_not_a_missing_locator()
+    {
+        var engine = new ScreenEngine
+        {
+            LocateError = () =>
+                new EngineException(EngineErrorCodes.FrameNotFound, "no frame matches \"#late\"", retryable: true),
+        };
+        using var project = new ScreenProject(engine);
+        var error = await project.RunAsync("framed", "framed", async screen =>
+        {
+            await Expect
+                .That(screen.GetByRole("button"))
+                .ToHaveScreenshotAsync("button", new ScreenshotOptions { Timeout = TimeSpan.FromMilliseconds(300) });
+        });
+        Assert.Equal("ASSERTION_FAILED", error?.Code);
+        Assert.Contains("no node matches", error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Opens_a_locator_and_a_screen_screenshot_failure_with_the_callers_message_when_none_is_stored_in_CI_too_and_on_a_mismatch()
     {
         var engine = new ScreenEngine();
@@ -1309,14 +1341,83 @@ public sealed class ToHaveScreenshotTests
         Assert.Contains("not.toHaveScreenshot failed\nno stored screenshot", page.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Partial: upstream also declares <c>mode A#</c> with <c>platforms: []</c>, and a test registered in memory has no platforms option.
+    /// </summary>
     [Fact]
-    public async Task Scales_fractional_maskRegions_to_device_pixels_with_scale_device_on_a_screen_a_clip_a_locator_and_a_full_page()
+    public async Task Partial_gives_tests_whose_titles_differ_only_in_symbols_unnamed_screenshots_of_their_own_and_keeps_the_names_that_did_not_collide()
     {
-        var engine = new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) };
+        var engine = new ScreenEngine();
+        using var project = new ScreenProject(engine);
+        static async Task Screenshot(E2ESession session)
+        {
+            await session.Screen.NavigateAsync("/");
+            await Expect
+                .That(session.Screen)
+                .ToHaveScreenshotAsync(new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) });
+        }
+
+        var checkout = string.Concat(Enumerable.Repeat("checkout ", 13));
+        await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = project.Directory,
+                RawConfig = """
+                {
+                  "cache": "off",
+                  "targets": [
+                    { "name": "fake", "app": { "url": "https://app.test" } },
+                    { "name": "other", "app": { "url": "https://app.test" } }
+                  ]
+                }
+                """,
+                NoCache = true,
+                Tests = new InMemoryTests(
+                    "tests/symbols.e2e.ts",
+                    [
+                        .. new[] { "theme C", "theme C++", "theme D", checkout + "C++", checkout + "C#" }.Select(
+                            title => new InMemoryTest(title, Screenshot)
+                        ),
+                        new InMemoryTest("C", Screenshot) { Scopes = [new InMemoryScope([], [], "theme")] },
+                        new InMemoryTest("mode A", Screenshot) { Targets = ["fake"] },
+                        new InMemoryTest("mode A+", Screenshot) { Targets = ["other"] },
+                    ]
+                ),
+                DeclaredEngines = new Dictionary<string, Engine<object>>
+                {
+                    ["fake"] = engine.Engine,
+                    ["other"] = engine.Engine,
+                },
+                Env = new Dictionary<string, string?> { ["CI"] = "" },
+            }
+        );
+
+        var files = Directory.GetFiles(project.Snapshots("symbols")).Select(file => Path.GetFileName(file)).ToList();
+        var cut = string.Concat(Enumerable.Repeat("checkout-", 11)) + "c";
+        var platform = ScreenshotContext.OperatingSystemName();
+        Assert.Equal(3, files.Count(file => Regex.IsMatch(file, $"^theme-c-[0-9a-f]{{8}}-1-fake-")));
+        Assert.Contains($"theme-d-1{Suffix}.png", files);
+        Assert.Contains($"{cut}-23f101c4-1{Suffix}.png", files);
+        Assert.Contains($"{cut}-c92879d6-1{Suffix}.png", files);
+        Assert.Contains($"mode-a-1{Suffix}.png", files);
+        Assert.Contains($"mode-a-1-other-{platform}.png", files);
+    }
+
+    [Fact]
+    public async Task Scales_fractional_maskRegions_to_device_pixels_with_scale_device_on_a_screen_a_clip_a_locator_and_a_full_page_and_covers_a_fractional_dom_mask_snapped_either_way_but_none_of_a_collapsed_one()
+    {
+        var engine = new ScreenEngine
+        {
+            DomClasses = true,
+            ClockRect = new BoundingBox(161.25, 11.6, 101.6, 40.8),
+            Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2),
+        };
         using var project = new ScreenProject(engine);
         var paged = new ScreenEngine
         {
             FullPage = true,
+            DomClasses = true,
+            ClockRect = new BoundingBox(50.25, 120.5, 30, 0),
             Current = () => ScreenEngine.Page(ScreenEngine.Height * 3, 600, 2),
         };
         using var onPage = new ScreenProject(paged);
@@ -1354,6 +1455,17 @@ public sealed class ToHaveScreenshotTests
                                 MaskColor = "#00ff00",
                             }
                         );
+                    await Expect
+                        .That(screen)
+                        .ToHaveScreenshotAsync(
+                            "masked",
+                            new ScreenScreenshotOptions
+                            {
+                                Scale = ScreenshotScale.Device,
+                                Mask = [screen.GetByTestId("clock")],
+                                MaskColor = "#00ff00",
+                            }
+                        );
                 },
                 update: true
             )
@@ -1373,6 +1485,7 @@ public sealed class ToHaveScreenshotTests
                                 Scale = ScreenshotScale.Device,
                                 Clip = new ScreenshotClip(0, 650, 200, 100),
                                 MaskRegions = [new ScreenshotClip(10.5, 700.5, 10, 10)],
+                                Mask = [screen.GetByTestId("clock")],
                                 MaskColor = "#00ff00",
                             }
                         ),
@@ -1402,6 +1515,14 @@ public sealed class ToHaveScreenshotTests
             (project, "clipped", (200, 200), (60, 80), (79, 100), ScreenEngine.Blue),
             (project, "button", ((int)button.Width * 2, (int)button.Height * 2), (41, 1), (60, 21), ScreenEngine.Blue),
             (onPage, "page", (400, 200), (21, 101), (40, 120), ScreenEngine.White),
+            (
+                project,
+                "masked",
+                (ScreenEngine.Width * 2, ScreenEngine.Height * 2),
+                (322, 23),
+                (525, 104),
+                ScreenEngine.White
+            ),
         ];
         foreach (var (owner, name, size, first, last, around) in cases)
         {

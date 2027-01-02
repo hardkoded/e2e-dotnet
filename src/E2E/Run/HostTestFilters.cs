@@ -825,6 +825,8 @@ internal static class HostTestFilters
                     Id = id,
                     Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
                     Focused = focused[index],
+                    // A framework test's screenshots are named by its session (see E2EFixture.ScreenshotTitleShared), not from this collection.
+                    ScreenshotTitleShared = false,
                     Options = new ResolvedTestOptions(
                         test.Scope?.Platforms,
                         test.Scope?.Targets,

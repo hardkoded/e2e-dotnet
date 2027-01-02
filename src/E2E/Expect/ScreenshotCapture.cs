@@ -183,7 +183,7 @@ internal static partial class ScreenshotAssertion
                 .Select(
                     IReadOnlyList<ImageBox> (rects) =>
                         rects
-                            .Select(rect => PaintedBox(ScaleBox(Shift(rect, scroll), boxScale), image, corner))
+                            .Select(rect => PaintedBox(DeviceBox(Shift(rect, scroll), boxScale), image, corner))
                             .OfType<ImageBox>()
                             .ToList()
                 )
@@ -339,6 +339,47 @@ internal static partial class ScreenshotAssertion
                 ? rect
                 : new BoundingBox(rect.X * factor, rect.Y * factor, rect.Width * factor, rect.Height * factor);
 
+        /// <summary>The image pixels the browser paints for a node's rect, in logical units, at <paramref name="scale"/> image pixels per unit.</summary>
+        private BoundingBox DeviceBox(BoundingBox rect, double scale)
+        {
+            var (left, right) = PaintedSpan(rect.X, rect.Width, scale, store.DomClasses);
+            var (top, bottom) = PaintedSpan(rect.Y, rect.Height, scale, store.DomClasses);
+            return new BoundingBox(left, top, right - left, bottom - top);
+        }
+
+        /// <summary>
+        /// The [first, last] image pixel span that covers every device pixel the browser paints for a rect of
+        /// <paramref name="length"/> starting at <paramref name="start"/>: first is the rounded start times
+        /// <paramref name="scale"/>, last is the rounded end times <paramref name="scale"/>; with
+        /// <paramref name="snapsToLogicalPixels"/> the span is widened to the whole logical pixels around
+        /// start and end. A zero length gives [0, 0]. Upstream's <c>paintedSpan</c>.
+        /// </summary>
+        private static (int First, int Last) PaintedSpan(
+            double start,
+            double length,
+            double scale,
+            bool snapsToLogicalPixels
+        )
+        {
+            if (length == 0)
+            {
+                return (0, 0);
+            }
+
+            // `Math.floor(value + 0.5)` is JavaScript's `Math.round`: half rounds up.
+            var end = start + length;
+            var first = (int)Math.Floor(start * scale + 0.5);
+            var last = (int)Math.Floor(end * scale + 0.5);
+            if (!snapsToLogicalPixels)
+            {
+                return (first, last);
+            }
+
+            var left = Math.Min(first, (int)Math.Floor(Math.Floor(start + 0.5) * scale));
+            var right = Math.Max(last, (int)Math.Ceiling(Math.Floor(end + 0.5) * scale));
+            return (left, right);
+        }
+
         /// <summary>
         /// The cut of a region of the screen. A clip with nothing of the viewport inside it fails at once, since the viewport does not grow while
         /// the call waits; one past the end of a page is missing, since the page may still. Upstream's <c>regionCut</c>.
@@ -370,7 +411,7 @@ internal static partial class ScreenshotAssertion
         {
             var shown = Subject(match);
             var (node, _) = await screen
-                .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                .Engine.TryReadAsync(match.Query, cancellationToken, reads, MissingFrame.Empty)
                 .ConfigureAwait(false);
             if (node is not null && store.ScrollsIntoView && !_scrolled)
             {
@@ -417,7 +458,7 @@ internal static partial class ScreenshotAssertion
 
                 _scrolled = true;
                 (node, _) = await screen
-                    .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                    .Engine.TryReadAsync(match.Query, cancellationToken, reads, MissingFrame.Empty)
                     .ConfigureAwait(false);
             }
             else if (node is not null && store.ScrollsIntoView && !reads.Deadline.Expired(screen.Clock.GetUtcNow()))
@@ -450,7 +491,7 @@ internal static partial class ScreenshotAssertion
                 }
 
                 (node, _) = await screen
-                    .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                    .Engine.TryReadAsync(match.Query, cancellationToken, reads, MissingFrame.Empty)
                     .ConfigureAwait(false);
             }
 

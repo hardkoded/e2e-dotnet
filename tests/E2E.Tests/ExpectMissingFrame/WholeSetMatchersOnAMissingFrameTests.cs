@@ -100,5 +100,6 @@ public sealed class WholeSetMatchersOnAMissingFrameTests : IDisposable
         var button = ClosedFrame(TimeSpan.FromMilliseconds(400));
         await Expect.That(button).ToHaveCountAsync(1);
         await Expect.That(button).ToHaveTextAsync(new TextMatch[] { "Pay" });
+        await Expect.That(ClosedFrame(TimeSpan.FromMilliseconds(400))).ToHaveTextAsync("Pay");
     }
 }

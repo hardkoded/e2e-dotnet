@@ -98,6 +98,9 @@ internal sealed record CollectedTest
     /// <summary>Whether the positionals selected this test (always, with none); an unselected setup test still runs when a selected test consumes its session.</summary>
     public bool Selected { get; init; } = true;
 
+    /// <summary>Whether the test shares its unnamed screenshot title with another test of the same dashed stem (upstream's <c>screenshotTitleShared</c>, <c>collect/collect.ts</c>).</summary>
+    public required bool ScreenshotTitleShared { get; init; }
+
     /// <summary>
     /// The test's options once resolved (upstream's <c>resolveOptions(test, config)</c>, which the port does not have yet: no group chain and
     /// no resolved config). .NET-only: a collected test carries its result.
