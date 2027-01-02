@@ -223,6 +223,37 @@ public sealed class RequestTrackerHubAndCreateRequestTrackerTests
     }
 
     [Fact]
+    public async Task Keeps_a_stopped_tracker_waiting_for_a_request_that_started_before_stop_and_is_still_being_admitted()
+    {
+        var hub = new RequestTrackerHub(new BackgroundHandlers());
+        var tracker = Create(hub, new TestStep());
+        var ready = new TaskCompletionSource();
+        hub.Request(
+            new object(),
+            new TrackedRequestFacts(
+                new WebRequest
+                {
+                    Url = "http://localhost/api/blob",
+                    Method = "POST",
+                    Headers = new Dictionary<string, string>(),
+                },
+                "fetch",
+                DateTimeOffset.UtcNow
+            ),
+            ready.Task
+        );
+
+        var waiting = tracker.WaitForAsync(
+            new TrackedRequestWaitOptions { Stage = TrackedRequestStage.Request, Timeout = TimeSpan.FromSeconds(2) }
+        );
+        await tracker.StopAsync();
+        ready.SetResult();
+
+        var request = await waiting;
+        Assert.Equal(("http://localhost/api/blob", TrackedRequestState.Pending), (request.Url, request.State));
+    }
+
+    [Fact]
     public async Task Does_not_read_the_body_when_a_losing_predicate_resumes_after_waitFor_settled()
     {
         var hub = new RequestTrackerHub(new BackgroundHandlers());

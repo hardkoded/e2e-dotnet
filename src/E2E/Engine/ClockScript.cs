@@ -25,9 +25,25 @@ internal static class ClockScript
 
           const NativeDate = Date;
           const nativeDateNow = NativeDate.now;
-          const nativePerfNow = performance.now.bind(performance);
-          const { mark: nativeMark, measure: nativeMeasure } = performance;
-          const realNow = () => Math.ceil(nativePerfNow());
+          const perfKeys = ["now", "timeOrigin", "mark", "measure", "getEntries", "getEntriesByName", "getEntriesByType"];
+          const perfPrototype = Reflect.getPrototypeOf(performance);
+          const onPrototype = perfPrototype !== null && Reflect.getOwnPropertyDescriptor(perfPrototype, "now") !== undefined && Reflect.isExtensible(perfPrototype)
+            && perfKeys.every((key) => Reflect.getOwnPropertyDescriptor(perfPrototype, key)?.configurable !== false);
+          const perfTarget = onPrototype ? perfPrototype : performance;
+          const pageKeys = onPrototype ? perfKeys : [];
+          const lockedKey = pageKeys.find((key) => Reflect.getOwnPropertyDescriptor(performance, key)?.configurable === false);
+          if (lockedKey !== undefined) throw new Error(`Cannot redefine property: ${lockedKey}`);
+          const pagePerformance = Reflect.getOwnPropertyDescriptor(globalThis, "performance")?.get;
+          const currentPerformance = () => pagePerformance === undefined ? performance : Reflect.apply(pagePerformance, globalThis, []);
+          const nativePerfNow = Reflect.get(perfPrototype !== null && Reflect.getOwnPropertyDescriptor(perfPrototype, "now") !== undefined ? perfPrototype : perfTarget, "now", performance);
+          const nativeTimeOrigin = perfPrototype === null ? undefined : Reflect.getOwnPropertyDescriptor(perfPrototype, "timeOrigin")?.get;
+          const originOf = (page) => nativeTimeOrigin === undefined ? 0 : Reflect.apply(nativeTimeOrigin, page, []);
+          const firstOrigin = originOf(performance);
+          const { mark: nativeMark, measure: nativeMeasure } = perfTarget;
+          const realNow = () => {
+            const page = currentPerformance();
+            return Math.ceil(Reflect.apply(nativePerfNow, page, []) + originOf(page) - firstOrigin);
+          };
           const builtins = {
             setTimeout: window.setTimeout.bind(window),
             clearTimeout: window.clearTimeout.bind(window),
@@ -35,13 +51,24 @@ internal static class ClockScript
             cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
           };
           const tasks = [];
-          const channel = new MessageChannel();
-          channel.port1.addEventListener("message", () => tasks.shift()?.());
-          channel.port1.start();
-          const ping = channel.port2.postMessage.bind(channel.port2);
+          let port;
+          let ping = () => {};
+          let channelDocument;
+          const openChannel = () => {
+            port?.close();
+            const channel = new MessageChannel();
+            port = channel.port1;
+            port.addEventListener("message", () => tasks.shift()?.());
+            port.start();
+            ping = channel.port2.postMessage.bind(channel.port2, null);
+            channelDocument = Reflect.get(globalThis, "document");
+            for (let i = 0; i < tasks.length; i++) ping();
+          };
+          openChannel();
           const postTask = (task) => {
+            if (Reflect.get(globalThis, "document") !== channelDocument) openChannel();
             tasks.push(task);
-            ping(null);
+            ping();
           };
           const timers = new Map();
           let nextId = 1_000_000_000;
@@ -217,7 +244,7 @@ internal static class ClockScript
               return key === "now" && value === nativeDateNow ? now : value;
             },
           });
-          Object.defineProperties(performance, {
+          Object.defineProperties(perfTarget, {
             now: { value: elapsed, writable: true, configurable: true },
             timeOrigin: { get: () => timeOrigin ?? 0, configurable: true },
             mark: {
@@ -250,8 +277,9 @@ internal static class ClockScript
             });
           }
           for (const key of ["getEntries", "getEntriesByName", "getEntriesByType"]) {
-            Object.defineProperty(performance, key, { value: () => [], writable: true, configurable: true });
+            Object.defineProperty(perfTarget, key, { value: () => [], writable: true, configurable: true });
           }
+          for (const key of pageKeys) Reflect.deleteProperty(performance, key);
           if (typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
             const proto = Intl.DateTimeFormat.prototype;
             const nativeFormat = Object.getOwnPropertyDescriptor(proto, "format")?.get;

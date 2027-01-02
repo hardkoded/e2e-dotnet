@@ -19,7 +19,7 @@ public sealed class FeedTrackedRequestsTests
         List<TrackedResponseSource> sources = [];
         hub.Register(
             new TrackerSink(
-                static (_, _) => { },
+                static (_, _, _) => { },
                 (_, source) => sources.Add(source),
                 static (_, _, _) => { },
                 static () => { }
