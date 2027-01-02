@@ -97,6 +97,9 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     /// <summary>Containers tried, nearest first, to narrow a locator that matches the target's twins too.</summary>
     private const int MaxContainers = 3;
 
+    /// <summary>The most matches a probe reads to tell twins apart. Upstream's <c>MAX_READ_MATCHES</c>.</summary>
+    private const int MaxReadMatches = 50;
+
     /// <summary>CSS pixels a match's center may sit outside the target's box and still be the target.</summary>
     private const double BoxSlack = 1;
 
@@ -1231,8 +1234,9 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         CancellationToken token
     )
     {
-        var matches = await ResolveAsync(resolve, expression, listed.Node, token).ConfigureAwait(false);
-        var count = matches.Count;
+        var nodes = await ResolveAsync(resolve, expression, listed.Node, token).ConfigureAwait(false);
+        var matches = nodes.Take(MaxReadMatches).ToList();
+        var count = nodes.Count;
         var target = listed.Node;
         // An engine may answer a locator with more text than its observation lists (a desktop container reads what it holds), so the text
         // counts only where the observation shows one of its own.
@@ -1240,11 +1244,11 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         var withText = text is not null && text != Clean(target.Name, _options.Redact);
         var self = Identity(target, withText, _options.Redact);
         var alike = Enumerable
-            .Range(0, count)
+            .Range(0, matches.Count)
             .Where(index => Identity(matches[index], withText, _options.Redact) == self)
             .ToList();
         var twins = TwinsOf(within, target, withText, _options.Redact);
-        if (alike.Count == twins.Count)
+        if (matches.Count == count && alike.Count == twins.Count)
         {
             var turn = twins.FindIndex(twin => ReferenceEquals(twin, target));
             var likes = alike.Select(index => matches[index]).ToList();
@@ -1260,7 +1264,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             }
         }
 
-        var boxed = Enumerable.Range(0, count).Where(index => CenteredIn(matches[index], target)).ToList();
+        var boxed = Enumerable.Range(0, matches.Count).Where(index => CenteredIn(matches[index], target)).ToList();
         return new Probe(count, boxed.Count == 1 ? boxed[0] : -1, false, matches);
     }
 

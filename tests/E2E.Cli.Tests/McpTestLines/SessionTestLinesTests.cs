@@ -355,7 +355,7 @@ public sealed class SessionTestLinesTests
         var mail = new Fake("n62", "group", TestId: "mail", Y: 300);
         var session = new TestLineHarness(
             [folders, mail],
-            [folders with { Text = "Inbox" }, mail with { Text = "Hello" }]
+            resolve: Matches(folders with { Text = "Inbox" }, mail with { Text = "Hello" })
         );
         Assert.Equal(
             "Test line: await Screen.GetByTestId(\"mail\").TapAsync();",
