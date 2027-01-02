@@ -402,7 +402,7 @@ complete screen read shows a new page of content; a small change, such as one
 line, does not count. The first swipe, swipes on a specific list, and later taps
 keep the configured budget.
 
-Full reference: docs/get-started/mobile.mdx.
+Full reference: docs/get-started/mobile.mdx and docs/reference/mobile.mdx.
 
 ## Windows targets
 

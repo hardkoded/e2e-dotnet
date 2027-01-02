@@ -115,16 +115,16 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | --- | --- |
 | `tapOn: "Text"`, `tapOn: { id: x }` | `Screen.GetByText("Text").TapAsync()`, `Screen.GetByTestId("x").TapAsync()`, see [Rewrite selectors](#rewrite-selectors) |
 | `index: 2`, `containsDescendants`, `childOf` | `.Nth(2)`, `.Filter(has: other)`, `parent.GetByText("Text")` |
-| `tapOn: { point: "x,y" }` | `Screen.TapAtAsync(new Point(x, y))` in points on iOS and [density-independent pixels (dp)](/get-started/mobile/#coordinates) by default on Android, `Screen.TapAtAsync(new ScreenPoint("50%", "50%"))` for `point: "50%,50%"`; inside a node, `.TapAsync(new TapOptions { Position = new Point(x, y) })` |
+| `tapOn: { point: "x,y" }` | `Screen.TapAtAsync(new Point(x, y))` in points on iOS and [density-independent pixels (dp)](/reference/mobile/#coordinates) by default on Android, `Screen.TapAtAsync(new ScreenPoint("50%", "50%"))` for `point: "50%,50%"`; inside a node, `.TapAsync(new TapOptions { Position = new Point(x, y) })` |
 | `retryTapIfNoChange`, `waitToSettleTimeoutMs` | `MobileOptions.SettleMilliseconds` and `TransitionMilliseconds`, engine-wide; no per-call knob |
 | `doubleTapOn`, `longPressOn` | `.DoubleTapAsync()`, `.LongPressAsync(new LongPressOptions { Duration = ... })` |
 | `inputText`, `pressKey: Enter` after a `tapOn` | `.FillAsync("text")`, `.PressAsync("Enter")` on the field's locator |
-| `eraseText: N`, `pressKey: backspace` | `.PressAsync("Backspace")` on the field's locator, N times for `eraseText: N`. A bare `eraseText` erases up to 50 characters; `.ClearAsync()` empties the whole field. On an Android device from BrowserStack, TestMu AI, or Revyl, and on Revyl iOS, Backspace is [`UNSUPPORTED_CAPABILITY`](/get-started/mobile/#type-into-the-focused-field): `FillAsync` the shorter text there |
+| `eraseText: N`, `pressKey: backspace` | `.PressAsync("Backspace")` on the field's locator, N times for `eraseText: N`. A bare `eraseText` erases up to 50 characters; `.ClearAsync()` empties the whole field. On an Android device from BrowserStack, TestMu AI, or Revyl, and on Revyl iOS, Backspace is [`UNSUPPORTED_CAPABILITY`](/reference/mobile/#keyboard): `FillAsync` the shorter text there |
 | `inputText`, `pressKey` with no field | `Screen.Keyboard.TypeAsync("text")`, `Screen.Keyboard.PressAsync("Enter")`, `Screen.Keyboard.PressAsync("Backspace")` |
 | `inputRandomEmail`, `inputRandomText`, `faker` | `Values.Unique(...)` around a value in `Params`, so the cache still replays; any .NET faker library for the rest |
 | `copyTextFrom`, `pasteText` | `await locator.TextContentAsync()`, then `.FillAsync(text)` |
 | `swipe: { direction: UP }`, `scroll` | `Screen.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down })`, or `locator.SwipeAsync(...)` inside one node. Maestro uses finger direction, and e2e uses content direction; `Distance` defaults to 0.5 of the container and `Duration` to 400 ms |
-| `swipe: { start, end }`, `scrollUntilVisible` | `Screen.SwipeAsync(new SwipePathOptions { From = new Point(x1, y1), To = new Point(x2, y2) })` in points on iOS, [density-independent pixels (dp)](/get-started/mobile/#coordinates) by default on Android, or percentages (`new ScreenPoint("50%", "80%")`), `Screen.ScrollUntilVisibleAsync(locator, new ScrollUntilVisibleOptions { Direction = ... })` |
+| `swipe: { start, end }`, `scrollUntilVisible` | `Screen.SwipeAsync(new SwipePathOptions { From = new Point(x1, y1), To = new Point(x2, y2) })` in points on iOS, [density-independent pixels (dp)](/reference/mobile/#coordinates) by default on Android, or percentages (`new ScreenPoint("50%", "80%")`), `Screen.ScrollUntilVisibleAsync(locator, new ScrollUntilVisibleOptions { Direction = ... })` |
 
 ### Assertions and flows
 
@@ -146,7 +146,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 - Maestro reads text and id as case-insensitive regular expressions. `GetByText` and `GetByTestId` match the whole string, case included. Write `GetByText(new Regex("^mute account$", RegexOptions.IgnoreCase))`, or `exact: false` for a substring of text.
 - Maestro taps the first of several matches. e2e fails with `LOCATOR_AMBIGUOUS`, so add `.First()` when the first match is what you mean.
 - `IsVisibleAsync()` replaces `optional` and `runFlow: { when }`. It checks the screen once without waiting and fails on multiple matches, so add `Visible = true` or `.First()` if a hidden duplicate may exist.
-- `below`, `above`, `leftOf`, and `rightOf` have no port, see [Not planned](#not-planned). `Filter(has:)` and chaining match nothing on a plain React Native `View` on iOS, see [Known device limitations](/get-started/mobile/#known-device-limitations).
+- `below`, `above`, `leftOf`, and `rightOf` have no port, see [Not planned](#not-planned). `Filter(has:)` and chaining match nothing on a plain React Native `View` on iOS, see [Known device limitations](/reference/mobile/#known-device-limitations).
 
 ## What e2e doesn't have yet
 
@@ -158,15 +158,15 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | --- | --- |
 | `permissions: { all }`, the grant-all default, names such as `bluetooth` and `storage` | Name each permission in `app.permissions`, or accept the prompt with `MobileContext.AlertAsync(AlertAction.Accept)` |
 | `pressKey: tab` | Tap the next field |
-| `addMedia` | On an iOS simulator, `xcrun simctl addmedia` on `MobileContext.UnstableRaw.DeviceId` (the simulator's UDID) before `App.OpenAsync()`; Android is unchecked. `OpenAsync` restarts the app, so import the media before the flow navigates to the picker, or navigate back to it afterwards. See [Photos for a picker test](/get-started/mobile/#photos-for-a-picker-test) |
-| `scrollUntilVisible: { centerElement, visibilityPercentage }` | No exact match. On a device, `ScrollUntilVisibleAsync` stops at the first visible match and drags it toward the middle of its container only when an edge cuts it off ([Scrolling](/get-started/mobile/#scrolling)) |
+| `addMedia` | On an iOS simulator, `xcrun simctl addmedia` on `MobileContext.UnstableRaw.DeviceId` (the simulator's UDID) before `App.OpenAsync()`; Android is unchecked. `OpenAsync` restarts the app, so import the media before the flow navigates to the picker, or navigate back to it afterwards. See [Photos for a picker test](/reference/mobile/#photos-for-a-picker-test) |
+| `scrollUntilVisible: { centerElement, visibilityPercentage }` | No exact match. On a device, `ScrollUntilVisibleAsync` stops at the first visible match and drags it toward the middle of its container only when an edge cuts it off ([Scrolling](/reference/mobile/#scrolling)) |
 | Device logs and crash reports beside a failure | `adb logcat` or `xcrun simctl spawn <udid> log stream`, collected in a `[SetUp]` or `InitializeAsync` |
 | `maestro hierarchy` as a terminal command | A one-line test that calls `Screen.DebugAsync()` |
-| `--device-locale` | `MobileContext.SetLocaleAsync("de-DE")` before `App.OpenAsync()`, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
-| Maestro Cloud | Your CI with a [hosted device provider](/get-started/mobile/#hosted-devices) |
+| `--device-locale` | `MobileContext.SetLocaleAsync("de-DE")` before `App.OpenAsync()`, see [Run the app in another language](/reference/mobile/#setlocaleasync) |
+| Maestro Cloud | Your CI with a [hosted device provider](/reference/mobile/#hosted-devices) |
 | `pressKey: Remote Dpad Up`, `Down`, `Left`, `Right`, `Remote Dpad Center` | `MobileContext.PressRemoteAsync(RemoteKey.Up)`, `Down`, `Left`, `Right`, `Select` |
-| `pressKey: Remote Media Play Pause`, `Remote Media Stop`, `Remote Media Next`, `Remote Media Previous`, `Remote Media Rewind`, `Remote Media Fast Forward`, `Remote Menu` | `MobileContext.PressRemoteAsync(RemoteKey.PlayPause)`, `Stop`, `Next`, `Previous`, `Rewind`, `FastForward`, `Menu`; see [Press a TV remote button](/get-started/mobile/#press-a-tv-remote-button) for the rest |
-| `pressKey: power`, `volume up`, `volume down` | `MobileContext.PressButtonAsync(HardwareButton.Power)`, `VolumeUp`, `VolumeDown`; not on an iOS simulator. See [Press a hardware button](/get-started/mobile/#press-a-hardware-button) |
+| `pressKey: Remote Media Play Pause`, `Remote Media Stop`, `Remote Media Next`, `Remote Media Previous`, `Remote Media Rewind`, `Remote Media Fast Forward`, `Remote Menu` | `MobileContext.PressRemoteAsync(RemoteKey.PlayPause)`, `Stop`, `Next`, `Previous`, `Rewind`, `FastForward`, `Menu`; see [Press a TV remote button](/reference/mobile/#pressremoteasync) for the rest |
+| `pressKey: power`, `volume up`, `volume down` | `MobileContext.PressButtonAsync(HardwareButton.Power)`, `VolumeUp`, `VolumeDown`; not on an iOS simulator. See [Press a hardware button](/reference/mobile/#pressbuttonasync) |
 | JUnit `properties`, `--format html`, a JUnit path with `--output` | Ids in categories or the title; each failed test gets a `trace.md` page under `.e2e/results/`; copy the logger's output after the run |
 | `--shards`, `--shard-split` | The framework's parallelism on one machine; the port has no `--shard` |
 | `--device` on the command line | `E2E_MOBILE_DEVICE` |
@@ -199,7 +199,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 
 - Maestro grants every permission when it launches the app. e2e grants none unless you name it, so a ported flow meets system prompts Maestro never showed. Name each one in `app.permissions`, with `grant`, `deny`, and `reset` for Maestro's `allow`, `deny`, and `unset`.
 - Tests get no agent-device client. Every call goes through `Screen`, `App`, `Device`, or the agent, so e2e records and redacts it. `MobileContext.UnstableRaw` is the unstable exception: its calls are not steps, so the report and trace leave them out, the agent cache does not replay them, nothing redacts their arguments, and nothing waits for the screen to settle after one.
-- `[E2ESetup]` and `[E2ESession]` work on local iOS simulators, Android emulators, and an `IDeviceProvider` that sets `Storage`; a physical iOS device and a provider without `Storage` sign in inside the test or in `[SetUp]`. See [Session storage](/get-started/mobile/#session-storage).
+- `[E2ESetup]` and `[E2ESession]` work on local iOS simulators, Android emulators, and an `IDeviceProvider` that sets `Storage`; a physical iOS device and a provider without `Storage` sign in inside the test or in `[SetUp]`. See [Session storage](/reference/mobile/#session-storage).
 
 ## Next
 

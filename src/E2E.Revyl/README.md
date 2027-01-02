@@ -28,7 +28,7 @@ Create a Web app in Revyl, for example with `revyl app create --name "My site" -
 | `Viewport` | 1280 by 800 | CSS pixels, 320 to 3840 by 240 to 2160. The browser keeps it for the whole session. Set the web engine's `Viewport = null`. |
 | `IdleTimeoutSeconds` | `600` | Seconds without activity before Revyl ends a session the run left open, at least 60. |
 
-Limits: every attempt starts a new session on one browser context; the CDP URL works once, so a dropped connection fails the attempt; downloads are unavailable; the site must be reachable from Revyl's network. An attempt that records video gets Revyl's own recording as `video/recording.mp4`, and stopping it ends the session. When the run ends, the sweep stops the sessions of workers that died.
+Limits: every attempt starts a new session on one browser context; the CDP URL works once, so a dropped connection fails the attempt; downloads are unavailable; the site must be reachable from Revyl's network. An attempt that records video gets Revyl's own recording as `video/001.mp4`, and stopping it ends the session. When the run ends, the sweep stops the sessions of workers that died.
 
 ## Mobile devices
 

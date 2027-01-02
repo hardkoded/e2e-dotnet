@@ -127,7 +127,7 @@ dictionary. A config file cannot declare one as code.
 ## Cached runs
 
 A step that calls a read-only tool (`mutates: false`) can replay from the
-[cache](/features/caching/) without calling the model.
+[cache](/reference/config/#limits-and-gaps) without calling the model.
 
 On replay, e2e runs the tool again with the recorded input and compares the new
 output with the recorded one. If the output matches, replay continues,

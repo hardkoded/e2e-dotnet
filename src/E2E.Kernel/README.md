@@ -26,7 +26,7 @@ Set `KERNEL_API_KEY` in the environment that starts the tests, such as a CI secr
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `Scope` | `Worker` | `Worker`: one browser per worker slot for the run. `Attempt`: a fresh browser per test attempt, retries included. An attempt browser rules out `Headers`, `BasicAuth`, and `UserAgent`. |
-| `Replay` | `true` | Whether an attempt that records video gets a Kernel replay of the browser's screen, saved as `video/replay.mp4`. `false`: the web engine's screencast of the page. |
+| `Replay` | `true` | Whether an attempt that records video gets a Kernel replay of the browser's screen, saved as `video/001.mp4`. `false`: the web engine's screencast of the page. |
 | `ReplayParams` | none | Kernel's start-replay body (`Framerate`, `MaxDurationInSeconds`, `RecordAudio`). |
 
 Size the screen with Kernel's `Viewport` and set the web engine's `Viewport = null`, so the page takes the window's size.
@@ -39,7 +39,7 @@ What the provider does:
 - Logs `browser <id>, watch at <live view URL>` as each browser is created.
 - Deletes a browser that arrives after its request was cancelled, and treats one Kernel no longer knows as already deleted.
 - Saves downloads under `/tmp/e2e-downloads` on the browser's own disk and reads a finished file back through Kernel's browser filesystem API. `Browser.WaitForDownloadAsync` reads a download through it.
-- Kernel replays headed browsers only. With `Headless = true`, or `Replay = false`, the provider does not record. An attempt that records video starts the replay and saves it as `video/replay.mp4`; a browser that is not replayed gets the engine's screencast of the page.
+- Kernel replays headed browsers only. With `Headless = true`, or `Replay = false`, the provider does not record. An attempt that records video starts the replay and saves it as `video/001.mp4`; a browser that is not replayed gets the engine's screencast of the page.
 
 There is no Kernel .NET SDK, so the provider calls Kernel's REST API with `HttpClient`. The wire format was read from the `@onkernel/sdk` source and has not been checked against a live Kernel account.
 

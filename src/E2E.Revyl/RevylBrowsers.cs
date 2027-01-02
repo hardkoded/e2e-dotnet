@@ -177,7 +177,7 @@ public sealed class RevylBrowsers : IBrowserProvider
 
     /// <summary>
     /// Revyl records every web session from its start. Stopping the recording stops the session, since Revyl publishes the
-    /// recording only then, and saves it as the attempt's <c>recording.mp4</c>.
+    /// recording only then, and saves it as the attempt's <c>video/001.mp4</c>.
     /// </summary>
     public async Task<ProviderRecording?> RecordAsync(
         BrowserLease lease,

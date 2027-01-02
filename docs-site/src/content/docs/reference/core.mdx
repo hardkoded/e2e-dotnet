@@ -16,7 +16,7 @@ Console.WriteLine(await context.Screen.GetByTestId("sale-price").TextContentAsyn
 
 ## LaunchAsync
 
-Prepares an engine, starts a worker on it, and returns the first context. The first launch of the web engine downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), an `EngineHandle`, or an `Engine<TWorkerData>` (such as the engine `WebEngine.Create` returns).
+Prepares an engine, starts a worker on it, and returns the first context. The first launch of the web engine downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`; `WebEngineAdapter` is one, with `context.Members<WebFixtures>().App` a `WebApp` that has `BaseUrl` always set; a mobile target's device members are `context.Members<Device>()`; the Electron and desktop fixtures add nothing of their own), an `EngineHandle`, or an `Engine<TWorkerData>` (such as the engine `WebEngine.Create` returns).
 
 `LaunchAsync` runs independently of the test runner, even inside a test: the test does not close the context or include its steps, screenshots, or videos in the report. Close each context with `await using` or `CloseAsync()`. For automatic cleanup and reporting, call the test's [`LaunchAsync`](/reference/context/#launchasync).
 
@@ -41,13 +41,46 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 - `Storage` is what `context.Storage.GetAsync()` read on a context of the same engine and app, restored into the first context. The same `Blob` object, in the same process, is checked as [`Storage.SetAsync`](#storage) checks it.
 - `Agents` are the agents `context.Agent` runs. Tools are `AgentTool` values: a tool factory is `INVALID_CONFIG`, since a program starts no services. The AI SDK decision provider loads on the first agent call.
 - `Cache` is the replay cache of `Agent.ActAsync`. See [Replay recorded steps](/docs/core/#replay-recorded-steps).
-- `Headed` shows the browser window, or brings a desktop app to the front when it opens. A device ignores it.
+- `Headed` shows the browser window, or brings a desktop app to the front when it opens. A device ignores it. A desktop app otherwise launches in the background: an app that opens no window there, like a document-based app, needs `Headed = true` or a `DesktopEngine` with `DesktopOptions.PhysicalInput`. [macOS](/get-started/macos/) covers windows and keyboard input, and the permissions the desktop engine needs.
 - `Signal` (and the token `LaunchAsync` takes) cancels opening and operations on every context. A cancel while the engine is preparing waits for the preparation to settle, up to the cleanup timeout, so a launch right after it finds the slot free. A preparation still running then keeps the engine busy until it settles. You still need to close each open context.
 - `ArtifactsDir` is where screenshots, downloads, and recordings go, from `Cwd`. The default directory is deleted when the first context closes. If removal fails, `CloseAsync` reports the path and reason through `OnEvent` as a `SessionEvent.Notice`, or writes it to stderr without a listener; only other cleanup failures make it throw. A directory you specify is kept.
 - `Env` is the environment `Secrets` and the app resolve against, the process environment by default. An engine reads the process environment itself.
 - `OnEvent` hears what happened outside operations, on any context of the launch: `SessionEvent.Notice`, `Console`, `PageError`, `Network`, `System`, `Navigation`, and `Failure`. `Network` carries `Method`, `Url`, `Status`, `Error`, `StatusText`, `ResourceType`, `DurationMs`, `StartedAt`, `ContentType`, `ResponseBytes`, and, for a traced 4xx or 5xx response, `ResponseBody`. Every event arrives with secrets redacted, and what the listener throws is ignored. `SessionEvent.Failure` is a failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that context fails before it reaches the engine, and if it is still pending at `CloseAsync()`, closing fails. A `Failure` arrives as a copy of the error with its code, its message redacted, and no inner exception.
 
-`LaunchAsync` installs no signal handlers. For Ctrl-C, cancel your own token from your `Console.CancelKeyPress` handler and close each context with `await using` or in `finally`.
+Behavior of a launch:
+
+| Rule | Behavior |
+| --- | --- |
+| Ownership | Launches may share one engine instance: each `LaunchAsync` call starts a worker of its own, and the last launch to close shuts it down. |
+| Contexts | `Launch.Prepare` shares one worker: each `LaunchAsync(prepared)` opens another context on it, any number at once. Each context closes alone; disposing the prepared runtime ends the engine. |
+| App launch | Nothing opens until `context.App.OpenAsync()`. A `Screen` read or action before that fails with `APP_NOT_OPEN`. |
+| Devices | Each `MobileEngine` launch claims its own device session. See [Several launches on devices](#several-launches-on-devices). |
+| Timeouts | Actions, waits, and reads default to 30 seconds; `App.OpenAsync()` and `App.RestartAsync()` default to 120 seconds, and the engine's start to 60 seconds. Override with `LaunchOptions.Timeout`. |
+| Cancellation | Pass a `CancellationToken` to `LaunchAsync`, or set `LaunchOptions.Signal` or `ContextOptions.Signal`, to stop what is running. |
+| Ctrl-C | `LaunchAsync` installs no signal handlers. Cancel your own token from your `Console.CancelKeyPress` handler to cancel work, and close each context with `await using` or in `finally`. |
+| App links | On a device, `LaunchApp.LinkBase` (an absolute URL or a scheme such as `shopapp://`, with no query or fragment) makes `context.Screen.NavigateAsync("/orders/42")` open `shopapp://orders/42` in the pinned app. An absolute link opens as given; a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link is `POLICY_DENIED`. An engine with no link hook, such as `WebEngineAdapter`, refuses a link base with `INVALID_CONFIG`. |
+| Events | `LaunchOptions.OnEvent` hears progress as `SessionEvent.Notice`, what the app does on its own as `Console`, `PageError`, `Network`, `System`, and `Navigation`, and a background failure as `Failure`, each with the launch's secrets redacted. A `Failure` is a failure on a path no call awaited, such as a throwing route handler: it can fail a call already in progress, otherwise the next call into that context fails before it reaches the engine, and if it is still pending at `CloseAsync()`, closing fails. A listener that throws is ignored. Launches may share one engine instance, each on a worker of its own. |
+| Window | `LaunchOptions.Headed` shows the browser window; the default is hidden. A device ignores it. |
+| Files | Screenshots and downloads go to a temp folder that's deleted when the last context closes. If removal fails, `CloseAsync` reports the path and reason through `LaunchOptions.OnEvent` as a `SessionEvent.Notice`, or writes it to stderr without a listener; only other cleanup failures make it throw. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A launch's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
+| Closing | `CloseAsync` is idempotent and throws an `AggregateException` of the failures closing found. It cancels the calls still running: each fails with `CANCELLED`, and an action, a wait, or an `App` or agent call names itself in the message, such as `the context was disposed of while app.open "/" was running`. A cut call is not a failure of the close. A direct `LaunchAsync` that fails and cannot clean up either throws an `AggregateException` of the launch failure, then each cleanup failure, with the launch failure's code in `Data["code"]`. |
+
+`LaunchAsync` with an `EngineHandle` (`EngineManifest.DefineEngine(...)`) follows the same ownership rules, and the handle's `StartAttempt` and `EndAttempt` own each attempt, so an attempt whose start fails still ends. Closing a context ends the worker, the engine, and the temporary artifacts directory, and throws an `AggregateException` of what closing found.
+
+On Ctrl-C, the interrupted call throws `CANCELLED` and `await using` closes each context as the program leaves its block. When opening contexts in parallel (`Task.WhenAll`), keep every task and close each context that opened, even if another call failed. A context you hold no handle to keeps the worker and the temporary files alive.
+
+```csharp
+using var stop = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    stop.Cancel();
+};
+await using var context = await Launch.LaunchAsync(
+    WebEngine.Create(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" }, Signal = stop.Token }
+);
+await context.App.OpenAsync();
+```
 
 If `LaunchAsync` fails and cannot clean up either, it throws an `AggregateException` that holds the launch failure first, then each cleanup failure. The launch failure's code, when it has one, is in `Data["code"]`.
 
@@ -122,7 +155,7 @@ A failed operation, including a window read such as `ScreensAsync()` or `WindowS
 
 ### Agent
 
-Configure agents by name in `LaunchOptions.Agents`. The same [agent methods](/reference/agent/) work in a program and a test. Calls use `default` unless a call names another agent. A built-in agent can replay recordings without a model. Live calls without a model throw `MODEL_UNAVAILABLE`.
+Configure agents by name in `LaunchOptions.Agents`. An entry is an `AgentOptions`: a model instance (from `AgentConfig.CreateModel()` for a model id and provider), judge, or executor on the entry. Its `Tools` take `AgentTool` values only: a tool factory in an entry is `INVALID_CONFIG`, since a program starts no services. There is no default model: a built-in agent can replay recordings without a model, while a call that needs a model fails with `MODEL_UNAVAILABLE` when the entry sets none, unless the entry's executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call names another agent with the `Agent` option. The same [agent methods](/reference/agent/) work in a program and a test. Calls use `default` unless a call names another agent.
 
 ### Storage
 
@@ -134,7 +167,7 @@ The context's persisted storage as one `Blob`: cookies and local storage on a br
 | `SetAsync(storage)` | `Task` |
 | `ClearAsync()` | `Task` |
 
-`SetAsync` replaces the whole storage with what `GetAsync()` returned, and `ClearAsync` empties it. Open the app again with `App.OpenAsync()` afterward. The blob holds credentials in the clear: keep it out of logs and version control. Restored in the same process, the same `Blob` object `GetAsync()` returned has the secret values of the context that read it redacted, is refused with `SESSION_MISMATCH` by a context of another engine, engine version, or app, and with `SESSION_EXPIRED` once the storage it holds has expired. A copy (`Blob.FromBytes(...)`) or bytes loaded from disk carry none of these, so configure the secrets on the restoring context. A blob that holds no storage the engine wrote is refused with `SESSION_INVALID`. An engine with no storage to read fails `GetAsync` and `SetAsync` with `UNSUPPORTED_CAPABILITY`, and so does a mobile device that cannot keep storage (a physical iOS device, a remote daemon, an attached session, or a provider without `Storage`); a supported mobile device reads and replaces the app's persisted data, see [Session storage](/get-started/mobile/#session-storage).
+`SetAsync` replaces the whole storage with what `GetAsync()` returned, and `ClearAsync` empties it. Call `App.OpenAsync()` before using locators afterward: both replace the browser user context and discard its tabs without reopening the app. On iOS, `ClearAsync` resets the app and leaves keychain items in place, so the app may stay signed in, and a restored session replaces the whole simulator keychain. The `Blob` can also go to `ContextOptions.Storage` of a prepared launch or `LaunchOptions.Storage` of a later one. It also carries when the storage expires, and if addresses such as `localhost` and `127.0.0.1` differ between the two launches, set the same `LaunchOptions.AppIdentity`. The blob holds credentials in the clear: keep it out of logs and version control. Restored in the same process, the same `Blob` object `GetAsync()` returned has the secret values of the context that read it redacted, is refused with `SESSION_MISMATCH` by a context of another engine, engine version, or app, and with `SESSION_EXPIRED` once the storage it holds has expired. A copy (`Blob.FromBytes(...)`) or bytes loaded from disk carry none of these, so configure the secrets on the restoring context. A blob that holds no storage the engine wrote is refused with `SESSION_INVALID`. An engine with no storage to read fails `GetAsync` and `SetAsync` with `UNSUPPORTED_CAPABILITY`, and so does a mobile device that cannot keep storage (a physical iOS device, a remote daemon, an attached session, or a provider without `Storage`); a supported mobile device reads and replaces the app's persisted data, see [Session storage](/reference/mobile/#session-storage).
 
 ```csharp
 var storage = await context.Storage.GetAsync();
@@ -183,7 +216,75 @@ Set `LaunchOptions.Cache` to a `CacheConfig`, or to a bare `CacheMode`. Leave it
 | `Strict` | `bool` | `false` |
 | `Store` | `IStepCache` | the file store |
 
-[Replay recorded steps](/docs/core/#replay-recorded-steps) says how a recording is keyed and when it is saved.
+Entries are keyed by the context name, instruction, params, app, agent, how many times the context made that call, and the previous `ActAsync` call's key in the attempt. `LaunchOptions.Cache` also takes a bare `CacheMode` (for example `CacheMode.ReadWrite`): an unset `Mode` defaults to `ReadWrite`, or `ReadOnly` in CI, while an explicit mode is honored as written.
+
+Pass a value that changes between runs as a param: a value the agent reads off the screen is decided by the model again on each run.
+
+Recordings are saved when the context closes if the step's replay checks passed. A failed agent step drops unconfirmed recordings. Follow an `ActAsync` with a check such as `WaitForAsync()` or `AssertAsync()` so a later failure doesn't drop its recording.
+
+If you catch an agent failure, it affects only that step and the actions that had finished without a later passing check confirming them when it failed. Actions still running can be confirmed by a later check. A locator timeout or an unreachable model (`MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`) leaves existing recordings in place. If you catch a provider outage and then an action fails, e2e still evicts replays that were unconfirmed when the action failed. See [Replay cache](/features/caching/) for how replay and self-healing work.
+
+`Directory` is relative to the `Cwd` the launch was given. `Strict` means `ActAsync` never calls the model: a recording replays only when its replay checks hold, else it fails with `REPLAY_STALE`, a step with no replayable recording fails with `REPLAY_MISSING`, and nothing is written. See [Caching](/features/caching/).
+
+## Secrets
+
+Give secret values to `LaunchAsync`, then fill them by name. A launch shares its secret values with every context open beside it while it is open, so a context redacts a value only another launch was given, and a launch redacts the `secrets` the run's config declares, and what a context learned (a provider's value, a one-time code) is redacted in the contexts beside it while a launch is open. A context a test opened with `LaunchAsync` keeps what it learned shared until the test ends, even if the test closes it earlier, so the test's own screen still redacts it. What a context holds stays its own: its storage Blob carries the values the context knows, the launch's configured values included, and none it only borrows through shared redaction.
+
+`context.Secrets.Get(name)` returns the secret of that name. A name the launch lacks returns a deferred handle: filling it (or passing it to `act`) fails with `SECRET_UNAVAILABLE`, naming `launch({ secrets })`. An entry whose value is `null` reads the `E2E_SECRET_<NAME>` variable of the same name (from `LaunchOptions.Env`, else the process environment), and a value given in code wins over the variable. A secret computed at fill time goes in `LaunchOptions.SecretProviders`, by name; it is asked on every fill, and its value is redacted from then on in every context open beside it until the last one closes. A provider wins over the variable too. Giving one name in both `Secrets` and `SecretProviders` is `INVALID_CONFIG`.
+
+```csharp
+await using var shop = await Launch.LaunchAsync(WebEngine.Create(), new LaunchOptions
+{
+    App = new LaunchApp { Url = "https://shop.example.com" },
+    Secrets = new Dictionary<string, string?> { ["API_TOKEN"] = null },
+    SecretProviders = new Dictionary<string, SecretProvider>
+    {
+        ["ONE_TIME_CODE"] = async cancellationToken => await Totp.NextAsync(cancellationToken),
+    },
+});
+```
+
+Every context in the program redacts the values of every launch open in it. A value is at least 6 characters. It never appears in the errors a context throws, including their `Details`, in `Screen.TreeAsync()`, or in what the agent reads. A read your code asks for, such as `TextContentAsync()`, returns the page's text as it is. A storage Blob carries the values its context knew, so a launch given none of them still redacts them after restoring it.
+
+## Errors
+
+Every failure is an `E2EException` with a `Code`. A step that fails in a context throws it classified and redacted, with no report around it: an engine's own failure is `ENGINE_FAILURE`, and a cause that held a secret value is rebuilt with it replaced.
+
+| Code | When |
+| --- | --- |
+| `LOCATOR_NOT_FOUND` | Nothing matched before the timeout. A wait that ran out has this code too. |
+| `ACTION_FAILED` | The action did not finish. It may still have reached the app, so do not repeat a payment. |
+| `APP_UNREACHABLE` | Nothing answered at the app's URL. |
+| `CANCELLED` | A token aborted the operation, or the context is disposed of (a call still running when it closes fails with `the context was disposed of while <call> was running`): an action, a read, or an app call on a disposed context fails with the message `the context is disposed of`. |
+| `ENGINE_FAILURE` | A launch after a context's cleanup failed, or after one was cut off while the engine still opened it, which retires the runtime: close the remaining contexts, then launch or prepare again. |
+| `SESSION_MISMATCH` | Storage restored on another engine, engine version, or app. |
+| `SESSION_EXPIRED` | Storage past its expiry. |
+| `SESSION_INVALID` | A `Blob` that holds no storage the engine wrote. |
+| `SECRET_UNAVAILABLE` | A secret name the config does not declare. |
+
+[Errors](/reference/errors/) lists every code.
+
+## Several launches on devices
+
+Without a `Session` option, each `MobileEngine` launch drives its device under an agent-device session of its own, named after the launch's own run id (`e2e-h<host>-p<pid>-<run id>-t<target hash>-0`, where the hash is of the target's name). A launch never takes over a device another session holds, whether that is another launch or a worker of a test run.
+
+- Boot one free device per launch. Inside a test, the run's workers hold their devices first: by default a local run drives as many booted devices as it has workers and test files. Locally, leave one free with fewer workers, or name each target's or launch's devices in `Device`. In CI (`CI=true`), leaving an extra unpinned booted device fails with `INVALID_CONFIG`, so set `Device` on each target and launch.
+- Two launches that open at the same moment can pick the same free device. The later one fails with `ENGINE_FAILURE`. Open device launches one after another.
+- A launch holds its device from the moment its app opens. A target that names only `AppPath` opens no app at launch, so a second launch launched before the first one opens its app can pick the same device. Call `App.Members<MobileApp>().InstallAsync()` and then `App.OpenAsync()` on each launch's context before you launch the next one, or name each launch's device in its `Device` option.
+- If a program is killed, the next run automatically closes orphaned local sessions whose owner pid is gone. A launch in a still-running process whose context fails to close its session throws from `CloseAsync` an error naming that session; later launches and test runs skip that device until that process exits or you close the session by hand. Replace `SESSION` with that name:
+
+```bash
+npx agent-device close --session "SESSION"
+```
+
+## In another test runner
+
+See [Use in another test runner](/docs/core/#use-in-another-test-runner) for an example.
+
+- Prepare one engine for each test class (or assembly) and launch one context for each test. Close the context in the test's teardown: closing a context closes only it, and the prepared engine stays up for the next launch.
+- There is no config file, report, or trace: `e2e.config.json` is not read, so the app, the secrets, and the agents come from `PrepareOptions` and `LaunchOptions`, and your runner owns collection, retries, assertions, and reporting.
+- Pass your runner's `CancellationToken` to `LaunchAsync` so a test timeout cancels the operations still running. `LaunchOptions.Timeout` bounds each operation; a context has no deadline of its own.
+- For the replay cache, call `Launch.LaunchAsync(engine, new LaunchOptions { Cache = ..., Agents = ... })`, and follow `context.Agent.ActAsync` with a check such as `Locator.WaitForAsync` so the recording is saved when the context closes.
 
 ## Related
 

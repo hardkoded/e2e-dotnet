@@ -3,13 +3,13 @@ title: Services
 description: "Start dependencies such as an email API before your app runs with e2e services, and use them from your .NET tests."
 ---
 
-A service starts something your tests need, like an email API, a database, an OAuth provider, a tunnel, or your app itself. Build your own with `Define.DefineService`, or use [`Define.Server`](#run-a-server-as-a-service) for a server you start with a command. Services start before the tests and stop after them. You can use them in a test run and `e2e explore`, and in [`e2e mcp`](#services-in-e2e-mcp). This ports upstream's `defineService`, `services`, and the `services` fixture (`docs/services.mdx`).
+A service starts something your tests need before the engines open your app, and stops it after they close it. Use [`Define.Server`](/reference/config/#run-a-server-as-a-service) for a process you start with a command, or `Define.DefineService` for custom setup like a mock API, database, or tunnel. Services work in a test run, `e2e explore`, and [`e2e mcp`](/reference/config/#services-in-e2e-mcp). This ports upstream's `defineService`, `services`, and the `services` fixture (`docs/services.mdx`).
 
 A service is code, so the config file cannot hold one. Set it on the config in code, as you set a secret provider.
 
 ## Define a service
 
-Call `Define.DefineService` with an async iterator. Start the dependency before `yield return`, yield the object your config and tests need, and put the cleanup after it. Yield exactly once. Pass `context.Signal` to anything you start or stop, so it stops waiting when startup is cancelled or a [timeout](#timeouts-and-cancellation) runs out.
+Call `Define.DefineService` with an async iterator. Start the dependency before `yield return`, yield the object your config and tests need, and put the cleanup after it. Yield exactly once. Pass `context.Signal` to anything you start or stop, so it stops waiting when startup is cancelled or a [timeout](/reference/config/#timeouts-and-cancellation) runs out.
 
 ```csharp
 public sealed record Email(string Url, IReadOnlyList<string> Sent);
@@ -30,177 +30,9 @@ public static class Services
 }
 ```
 
-## Run a server as a service
-
-`Define.Server` is a service that spawns a process, such as a dev server, polls it until it answers, and yields a `ServerValue` (`Url` and `Port`).
-
-```csharp
-var config = E2EConfig
-    .Load("e2e.config.json")
-    .WithService(
-        "api",
-        Define.Server(
-            new ServerOptions
-            {
-                Executable = "node",
-                ArgsFunction = (context, _) =>
-                    Task.FromResult<IReadOnlyList<string>>(["api.mjs", "--port", context.Port.ToString()]),
-                ReadyPath = "/health",
-            }
-        )
-    );
-```
-
-A test reads where it listens with `Context.Services.Get<ServerValue>("api").Url`. `ArgsFunction` and `EnvFunction` receive the port and the values of the services in `Needs`, so you can pass both as command-line flags or environment variables.
-
-Without `Port`, each start picks a free one; pass it to the process with `ArgsFunction` or `EnvFunction`, as `{port}` is not a placeholder here. Runs in one process that hold the same config, targets, and run environment share the server.
-
-| Option | Default |
-| --- | --- |
-| `Executable` | required |
-| `Args` or `ArgsFunction` | none |
-| `Env` or `EnvFunction` | none |
-| `Cwd` | the project root |
-| `InheritEnv` | none |
-| `Port` | a free port each run picks |
-| `Host` | `127.0.0.1` |
-| `ReadyPath` | `/` |
-| `StartupTimeout` | 60 seconds |
-| `ShutdownTimeout` | 10 seconds |
-| `Log` | output discarded |
-| `ReuseExisting` | `false`; needs `Port`; ignored in CI |
-| `AutoStart`, `Needs` | as for any service |
-
-The server is ready once `ReadyPath` answers with a 200 to 499 status. The process starts without a shell and gets only `PATH`, `HOME`, the temp variables, `SystemRoot`, `COMSPEC`, `Env`, and what `InheritEnv` names. A null value in `Env` is dropped. The functions receive the port and the values of the services in `Needs`, and get `StartupTimeout` together; the readiness probe then gets its own.
-
-- `INVALID_CONFIG`: an option that is not valid, neither a fixed port nor a function, or a function that throws.
-- `APP_ALREADY_RUNNING`: `ReadyPath` already answers and `ReuseExisting` is not set.
-- `APP_UNREACHABLE`: the server does not become ready, exits, or a function does not return in time.
-
-When a server exits on its own after it is ready, `e2e mcp` logs a warning and the next session starts it again. A test run does not start it again: see [When a server exits during a run](#when-a-server-exits-during-a-run).
-
-## When a server exits during a run
-
-A target depends on a service when the service starts on its own, when the target lists it in `needs` or names it in `app.service`, or when a service it lists needs it. Once a server exits, or a service calls `Fail`, the targets that depend on it run no more tests.
-
-Under NUnit, xUnit, and TUnit:
-
-- The test that is running has its engine calls cancelled and fails with `APP_UNREACHABLE` when it ends.
-- Each later test on those targets fails with the same error before a session opens. The framework owns the queue, so they are failed, not skipped.
-
-In a run the port drives itself, the running test ends `interrupted`, the queued tests are skipped with the cause `infrastructure-unavailable`, and the failure is one run error. The other targets go on.
-
-## Open a served app
-
-A web target names the service that serves its app with `app.service`, in place of `app.url`:
-
-```json
-{ "targets": [{ "name": "web", "platform": "web", "app": { "service": "frontend" } }] }
-```
-
-```csharp
-var config = E2EConfig
-    .Load("e2e.config.json")
-    .WithService(
-        "frontend",
-        Define.Server(
-            new ServerOptions
-            {
-                Executable = "node",
-                ArgsFunction = (context, _) =>
-                    Task.FromResult<IReadOnlyList<string>>(["app.mjs", "--port", context.Port.ToString()]),
-                AutoStart = false,
-            }
-        )
-    );
-```
-
-- The service's value must have a string `url`: a `ServerValue`, a dictionary or JSON object with `"url"`, or an object with a `Url` property. It must be an `http` or `https` URL.
-- A target declares exactly one of `app.url` and `app.service`. The service must be in `services`.
-- A run that uses the target starts the service first, even with `AutoStart = false`, and the target sees its value.
-- Set `AutoStart = false` on the server, so it starts only for the targets that name it in `app.service` or `needs`. By default it also starts when you run only other targets, and if it can't start or crashes, their tests stop too.
-- `e2e explore`, `e2e mcp`, and `e2e session` load the config file without your code, so they refuse a file that names a service only the code adds. If you also use them, name the service in a file that only the tests load.
-- A run fixture (`E2ERunFixture`) loads the file without your code too. Derive it and override `Config` to return the config with `WithService`, or a run that selects tests (`[Only]`, last-failed, changed-since) fails with `INVALID_CONFIG`.
-- The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set the target's `appIdentity` to override it. The target's `environment` defaults to `test`.
-- [`LaunchAsync`](/reference/context/#launchasync) can open another target that uses `app.service`, when the run started the services that target needs. The context sees that target's services only.
-
-## Open the app from your own service
-
-`app.service` works with any service that yields a string `url`, not only `Define.Server`. Use `Define.DefineService` when your app setup goes beyond a single command and port, like a reverse proxy, a tunnel, or a preview deployment. You can yield functions next to `Url` for your tests to call:
-
-```csharp
-public sealed record Preview(string Url, Func<string, bool, Task> SetFlag);
-
-var preview = Define.DefineService(StartPreview, startupTimeout: TimeSpan.FromMinutes(3));
-
-static async IAsyncEnumerable<Preview> StartPreview(ServiceStartContext context)
-{
-    var deployment = await Deployment.CreateAsync(context.Env["PREVIEW_TOKEN"], context.Signal);
-    yield return new Preview(deployment.Url, deployment.SetFlagAsync);
-    await deployment.RemoveAsync();
-}
-```
-
-The `url` must use `http` or `https`. The replay cache keys on `service:preview` instead of the URL, so recordings still match when the address changes between runs.
-
-## Add it to the config
-
-```csharp
-var config = E2EConfig.Load("e2e.config.json").WithService("mail", Services.Mail());
-```
-
-Independent services start in parallel, and each waits only for its [needs](#use-a-service-in-another-service). When the run ends, services stop in reverse of the order they started, before any service they need. A name set twice keeps its place and takes the later service. A `null` service starts nothing. The config digest holds each service's name, `autoStart`, and `needs`, so adding, removing, or renaming a service, or changing those two, changes the digest.
-
-## Start a service for some targets
-
-Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value. A run starts only the services its targets that have tests to run see or need.
-
-```csharp
-var payments = Define.DefineService(Start, null, null, false);
-var config = E2EConfig.Parse(
-    """
-    { "targets": [ { "name": "shop", "app": { "url": "http://localhost:3000" }, "needs": { "payments": true } } ] }
-    """,
-    dir,
-    _ => null
-).WithService("payments", payments);
-```
-
-A target without the service in its `needs` does not see the service's value. A `needs` name that is not a service fails the config load.
-
-## Use a service in another service
-
-If a service uses other services, pass them as `needs` to `Define.DefineService`: a dictionary keyed by the names the services have in the config. Independent services start in parallel, so `needs` is what makes a dependency ready before this service starts, even one with `autoStart: false` or whose value you do not read. e2e stops them after the service that needs them. `start` gets their values in `context.Services`:
-
-```csharp
-var backend = Define.DefineService(StartBackend, autoStart: false);
-var seed = Define.DefineService(
-    context => StartSeed(context),
-    autoStart: false,
-    needs: new Dictionary<string, Service> { ["backend"] = backend }
-);
-
-static async IAsyncEnumerable<Seed> StartSeed(ServiceStartContext context)
-{
-    var backend = context.Services.Get<Backend>("backend");
-    yield return new Seed(await backend.CreateUser("ada"));
-}
-
-var config = E2EConfig
-    .Parse(json, dir, _ => null)
-    .WithService("backend", backend)
-    .WithService("seed", seed);
-```
-
-Each key must be the name the service has in the config, and each value the same object the config has under that name: a second `DefineService` call with the same options is a different service. A key or value that does not match, a service that is not in the config, and services that need each other in a cycle fail with `INVALID_CONFIG` before any service starts. Services that become ready to start together start in the order you added them.
-
-If you relied on the order services were added to start a dependency first, list it in `needs`.
-
-A service with `autoStart: false` starts when a target that runs tests lists it in `needs`, or when a service that starts needs it. A target sees every `autoStart: true` service plus the ones it lists in `needs`: with `needs: { "seed": true }`, `shop` tests read `seed`, while `backend` is not there because `shop` does not list it. In .NET a service is in the process that started it, so `start` gets the objects the other services yielded, not copies.
-
 ## Pass the service to the app
 
-Serve the app from a [`server()` service](#run-a-server-as-a-service) that lists the dependency in `Needs`, and read its value in `EnvFunction`:
+Add each service to the config with `WithService`. To start your app after a dependency is ready, serve the app from a [`Define.Server` service](/reference/config/#run-a-server-as-a-service) that lists the dependency in `Needs`, and read its value in `EnvFunction`:
 
 ```csharp
 var mail = Services.Mail();
@@ -233,64 +65,70 @@ config = config
 - An `E2EException` the function throws keeps its code. Any other error is `INVALID_CONFIG`.
 - A server the runner did not start (`ReuseExisting`) keeps the environment it was started with.
 
+Without `Port`, each start picks a free one, and a web target with `"app": { "service": "app" }` opens the app there. Independent services start in parallel and stop in reverse dependency order.
+
 ## Use the service in tests
 
-The `Services` member of the test context holds the values by name. A test runs in the process that started the services, so a value is the object the service yielded.
+The `Services` member of the test context holds the values by name:
 
 ```csharp
 var mail = Context.Services.Get<Email>("mail");
 ```
 
-`ServiceValues` is also an `IReadOnlyDictionary<string, object>`. `Get<T>` throws `KeyNotFoundException` for a name the config does not have.
+A test runs in the process that started the services, so a value is the object the service yielded, and parallel tests share it. Keep them isolated by giving each test its own data, such as a new inbox address, instead of wiping shared state after each test.
 
-## Use a service in agent tools
+A `Define.Server` service yields a `ServerValue` (`Url` and `Port`). Use [`Request`](/reference/request/) for the app your target opens, or read `Context.Services.Get<ServerValue>("api").Url` to call a second server.
 
-An agent tool can call a service too. Give `AgentOptions.ToolFactories` an `AgentToolFactory` (or `config.WithToolFactories(factories, agent)` on the config), as [Project tools](/features/project-tools/) shows. Every agent's factories are called with the started services before any app command starts, so a factory that throws starts no app command and releases its hold on the services (they stop only when no other holder remains).
+## Open the app from your own service
 
-## Timeouts and cancellation
+A web target with `"app": { "service": "preview" }` opens the URL that service yields (see [Open a served app](/reference/config/#open-a-served-app)). `app.service` works with any service that yields a string `url`, not only `Define.Server`. Use `Define.DefineService` when your app setup goes beyond a single command and port, like a reverse proxy, a tunnel, or a preview deployment. You can yield functions next to `Url` for your tests to call:
 
-A service that's slow to start or stop might need more time. Pass the timeouts as `TimeSpan` arguments to `Define.DefineService`:
+```csharp
+public sealed record Preview(string Url, Func<string, bool, Task> SetFlag);
 
-- `startupTimeout`: how long `Start` can take to reach its yield. The default is 60 seconds.
-- `shutdownTimeout`: how long the code after the yield can take to finish. The default is 10 seconds.
+var preview = Define.DefineService(StartPreview, startupTimeout: TimeSpan.FromMinutes(3));
 
-`StartupTimeout` counts from when the services in `Needs` are ready. `context.Signal` is cancelled when:
+static async IAsyncEnumerable<Preview> StartPreview(ServiceStartContext context)
+{
+    var deployment = await Deployment.CreateAsync(context.Env["PREVIEW_TOKEN"], context.Signal);
+    yield return new Preview(deployment.Url, deployment.SetFlagAsync);
+    await deployment.RemoveAsync();
+}
+```
 
-- `Start` does not reach its yield within `startupTimeout`.
-- Another service fails to start while this one is still starting.
-- Ctrl+C is pressed during startup in a test run, `e2e explore`, or `e2e mcp`.
-- The `open_session` call is cancelled during startup, and no other session is waiting for the same service.
-- The code after the yield does not finish within `shutdownTimeout`.
-- Ctrl+C is pressed a second time in a test run or `e2e explore`, during the tests or while services are stopping.
+The `url` must use `http` or `https`. The replay cache keys on `service:preview` instead of the URL, so recordings still match when the address changes between runs.
 
-A `Define.Server` service stops once its process has exited, so its port is free again.
+## Start a service only for targets that need it
 
-`context` also has `ProjectRoot`, `Env` (the environment of the run: a fixture's `RunEnvironment`, or the process's), `Notice(message)` to print a progress line with the service's name in front, and `Fail(cause)` to report that the service broke after it yielded. Runs in one process with different environments do not share a service: each starts its own.
+Pass `autoStart: false` so a service starts only when a target names it in `app.service` or `needs`, or when another service that starts needs it:
 
-For the context members, see [`ServiceStartContext`](/api/E2E/ServiceStartContext/).
+```csharp
+var payments = Define.DefineService(Start, null, null, false);
+var config = E2EConfig.Parse(
+    """
+    { "targets": [ { "name": "shop", "app": { "url": "http://localhost:3000" }, "needs": { "payments": true } } ] }
+    """,
+    dir,
+    _ => null
+).WithService("payments", payments);
+```
 
-## When a service fails
+A target without the service in its `needs` does not see the service's value. A `needs` name that is not a service fails the config load.
 
-The [error reference](/reference/errors) lists the failure codes:
+<a id="use-a-service-in-another-service" />
+<a id="use-a-service-in-agent-tools" />
+<a id="services-in-e2e-mcp" />
+<a id="timeouts-and-cancellation" />
 
-- `SERVICE_START_FAILED`: the iterator threw before it yielded, finished without yielding, or did not yield within `startupTimeout`. In a run, the services still starting are cancelled, the ones already started are stopped, and no app command starts. In a session, the session does not open, and the services started for it are cancelled or stopped while those other sessions use keep running.
-- `INVALID_SERVICE_VALUE`: a service yielded `null`.
-- `SERVICE_STOP_FAILED`: the code after the yield threw, yielded a second time, or did not finish within `shutdownTimeout`. It is a cleanup error. A service that fails to stop never skips the ones before it.
-- Runtime crash via `context.Fail(cause)`: after the yield, the targets that depend on the service run no more tests (`APP_UNREACHABLE` for errors that are not e2e errors). See [When a server exits during a run](#when-a-server-exits-during-a-run). In `e2e mcp` it logs a warning, and the next session starts the service again.
+## Use a service from another service or tool
 
-## Services in `e2e mcp`
+- **In another service:** pass `needs` to `Define.DefineService` (or set `ServerOptions.Needs`) so the dependency starts first, stops last, and appears on `context.Services`. See [Use a service in another service](/reference/config/#use-a-service-in-another-service).
+- **In agent tools:** give `AgentOptions.ToolFactories` an `AgentToolFactory`. See [Use a service in agent tools](/reference/config/#use-a-service-in-agent-tools).
+- **In `e2e mcp`:** sessions share running services. See [Services in `e2e mcp`](/reference/config/#services-in-e2e-mcp).
 
-`e2e mcp` starts each service that a session's target sees or needs with the first session that needs it, shares that service with the sessions that need it, and stops it after the last one closes. A service with `autoStart: false` starts when the first session opens for a target that lists it in `needs`, and stops when the last session using it closes. A session's opening text names only the services it sees. An app command holds the services its `env` function read until the command stops, so closing a session never stops a service a command running for another session still uses. If you edit the config while sessions are open, the running services don't change: a new session joins a running service as it is, and your changes to it apply after the last session using it closes and a new one opens. A session reads the values through its test context.
+For timeouts, cancellation, failure codes, and what happens when a server exits, see [Services](/reference/config/#services) in the config reference.
 
-## What you can build with services
+## Next
 
-Beyond a basic mock or dev server, you can wrap any dependency, environment, or test helper in a service.
-
-- **Full-stack boot on free ports**: chain a database, an API `Define.Server`, and a web `Define.Server` with `Needs`, and share one frontend across several web targets without port collisions.
-- **Tunnels and preview deployments**: yield a `url` from a tunnel or preview service and open it with `app.service`. Set a fixed `appIdentity` to keep recordings matching when you switch between `app.url` and `app.service`.
-- **Per-test database isolation**: hold one connection pool in a service and yield functions that create, seed, and delete a tenant, so parallel tests do not collide.
-- **Third-party API emulation**: run [emulate](/integrations/emulate/) for Resend, GitHub, Stripe, Google, Twilio, Slack, or AI providers, or your own HTTP mock wired into `EnvFunction`, and assert on the captured requests.
-- **Server-side fault injection**: put a programmable proxy service between your app and its API, with methods that fail or delay the next request.
-- **Webhooks, job queues, clocks, and flags**: sign and send inbound webhooks, capture outbound ones, drain background jobs, or control a clock or flag service your app reads.
-- **Observability and agent tools**: collect telemetry in a service and fail a test on a silent server error, or expose narrow read-only methods as [agent tools](/features/project-tools/).
-
+- [Config reference](/reference/config/#services): `Define.Server`, `needs`, timeouts, and error codes.
+- [Project tools](/features/project-tools/): give the agent tools that call a service.

@@ -13,6 +13,10 @@ import { Aside } from '@astrojs/starlight/components';
 
 A `macos` target runs on macOS 13 or later only. A config with one still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes a desktop target on Linux stops with `UNSUPPORTED_CAPABILITY` before any test starts. On Windows the engine drives Windows apps, so a target whose app is a `.app` bundle fails at start.
 
+:::tip[Example project]
+[`samples/DesktopCalculator`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/DesktopCalculator) tests the Calculator app that ships with macOS.
+:::
+
 ## Prerequisites
 
 - A Mac with macOS 13 or later and the .NET 10 or 11 SDK. You don't need Rust or Xcode.

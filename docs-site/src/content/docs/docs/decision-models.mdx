@@ -3,9 +3,9 @@ title: Decision models
 description: "Run bounded e2e actions with a decision model and a small text model instead of a full LLM agent, to cut cost and latency in agent steps."
 ---
 
-`E2E.Decision` runs `ActAsync` and `AssertAsync` through a decision model instead of an LLM agent. For each action, the decision model picks an operation, then an element, from the goal, the recent actions, and the newest semantic tree. It never writes free text: a small text model writes field values. The runner still authorizes every action. This ports upstream's `@e2e-dev/decision` (`decisionExecutor`). The same package holds `Filter.DecisionFilter`, which runs only the tests a change can affect: see [Test filters](/docs/test-filters/#the-decision-filter).
+`E2E.Decision` runs `ActAsync` and `AssertAsync` with a decision model instead of a full LLM agent. On each step, the decision model picks an action and a target element from the screen tree, while a small text model chooses what text to type. The runner still authorizes every action. This ports upstream's `@e2e-dev/decision` (`decisionExecutor`).
 
-Any decision model that answers `choice` questions with probabilities works, such as TypeSafe Jev (`DecisionTypeSafeAiModel`), `OpenAIDecisionModel` with `gpt-6-luna`, or a Vercel AI Gateway model (`GatewayDecisionProvider`) such as `typesafe-ai/jev`. Passing a plain string or a standard language model as `Model` fails the executor's construction with `INVALID_CONFIG`.
+Any decision model that answers `choice` questions with probabilities works, such as TypeSafe Jev (`DecisionTypeSafeAiModel`), `OpenAIDecisionModel` with `gpt-6-luna`, or a Vercel AI Gateway model (`GatewayDecisionProvider`) such as `typesafe-ai/jev`. The same package holds `Filter.DecisionFilter`, which runs only the tests a change can affect: see [Test filters](/docs/test-filters/#the-decision-filter).
 
 ## Install and configure
 
@@ -41,29 +41,17 @@ A deprecated evaluation model (`IEvaluationModel`) works too: set it as `Evaluat
 
 Tests are plain `ActAsync` and `AssertAsync` calls. Set `OPENAI_API_KEY` for `OpenAIDecisionModel`.
 
-## What the model can do
+## How it executes steps
 
-Each turn offers the operations the engine supports on the elements of the newest screen: `tap`, `type`, `typeSecret`, `submit`, `select`, `check`, `upload`, `hover`, `secondary_tap` (a right-click), `double_tap`, `long_press`, `drag`, `scroll_to`, `scroll_up`, `scroll_down`, and `back`. Hover, right-click, drag, and scroll-to also reach labeled nodes that are not controls, such as a card that opens a menu on hover, and a drag can drop onto any of them. `tap` also reaches text fields, to open a date picker or a suggestion list. `upload` also reaches buttons and links, for an upload button that opens a file chooser. While an on-screen keyboard shows on an engine that can dismiss it, such as the mobile engine, the executor also offers `dismiss_keyboard`, even when the keyboard is missing from the tree. If an agent or replayed dismissal may have moved the screen before failing, the executor withholds another dismissal in that step until the engine reports the keyboard closed and it appears again.
+- **Actions:** each turn picks from the operations the engine supports (`tap`, `type`, `typeSecret`, `submit`, `select`, `check`, `upload`, `hover`, `secondary_tap`, `double_tap`, `long_press`, `drag`, scrolling, `back`, and `dismiss_keyboard` on mobile).
+- **Text and secrets:** `TextModel` (or the agent entry's `Model`) supplies values for `type`, `upload` paths, `WaitForAsync`, and `ExtractAsync`, including [fresh inputs](/reference/agent/#fresh-inputs). The full stop that ends an instruction isn't typed: quote the value or pass it in `params` when punctuation matters. Secrets fill only through `typeSecret` from a `Secret` handle, and password fields never reach the text model unless a page script hides them ([where redaction stops](/reference/security#redaction)).
+- **Completion checks:** before a step ends as `done` or `failed`, the executor double-checks the fresh screen once to confirm the outcome.
 
-Every operation that acts on an element asks for its target, even when only one element fits it. Every target question has a `none` option, so a provider with no fitting target answers `none` instead of refusing. `none` blocks the step.
+For the details of each, see the [decision executor reference](/reference/agent/#decision-executor).
 
-## How text gets typed
+## Confidence gates
 
-When the decision model picks `type`, the text model uses the goal, the params, the field's label, and the page text to choose what to enter. It returns a literal string, or points to a [fresh input](/reference/agent/#fresh-inputs) so the replay fills the field with the current value. With no value in the goal, it types nothing and the decision model picks again. For `upload`, the text model lists the project-relative paths the goal or params name, and the runner authorizes each one. Model output never becomes a selector, a URL, or a key.
-
-The full stop that ends an instruction isn't typed, so `Add a todo named Buy coffee.` types `Buy coffee`. To type a value that ends with one, quote it, as in `Type "Done." into the note field`, put it after a colon and a space, as in `Type exactly: Done.`, or pass it in `params`. A full-width colon (`：`) needs no space.
-
-Password fields never reach the text model, unless a page script hides one from e2e. Then the text model sees its value, and `type` can fill it ([where redaction stops](/reference/security#redaction)). Only `typeSecret` fills a configured secret, from its declared handle.
-
-The text model also answers `WaitForAsync` and `ExtractAsync`. Instead of `TextModel`, you can set `Model` on the agent entry. With neither, the executor never offers `type`, `upload`, `tap_at`, or `type_at`.
-
-## Finishing a step
-
-When the decision model says `done` or `failed`, the executor double-checks on a fresh screen whether the task is actually complete (without seeing model reasoning or secrets). A confirmed `done` passes the step, and a confirmed `failed` fails it with `ACTION_FAILED`. An unconfirmed claim goes back to the model once. A second one ends the step: `ACTION_FAILED` when the screen contradicts the goal, else `blocked` with `AUTOMATION_UNSUPPORTED`.
-
-## Gates
-
-Both gates are off by default, so the executor follows the most probable choice. Set `MinProbability` or `MinConfidence` to block weaker actions, reject weaker completion checks, and fail weaker assertions as inconclusive:
+By default, the executor takes the most probable choice. Set `MinProbability` or `MinConfidence` to block uncertain actions and mark weak assertions as inconclusive:
 
 ```csharp
 var executor = Executor.DecisionExecutor(
@@ -71,13 +59,13 @@ var executor = Executor.DecisionExecutor(
 );
 ```
 
-Probability is the chosen option's share of the answer distribution. Confidence is the provider's own statistic, 0 when it reports none. OpenAI rounds both to two decimals. Measure accuracy on your own tests before you set a threshold.
+Measure accuracy on your own tests before you raise a threshold. `confidence` is reported by the provider and is 0 when it reports none.
 
 ## Vision
 
-`Vision = true` adds a screenshot to every observation. Assertions and completion checks see it, so the model can judge drawn content the tree doesn't show. The operation and target questions read the tree only. `AssertAsync(..., new AssertOptions { Vision = VisionMode.On })` and `VisionMode.Only` also require `Vision = true` on the executor. Without it, the call fails with `UNSUPPORTED_CAPABILITY`. `VisionMode.Off` on an assertion turns vision off for that call: no screenshot is taken or sent. Left out, the executor's `Vision` applies.
+Set `Vision = true` on the executor to include a screenshot in assertions, completion checks, and pixel actions (`tap_at` and `type_at` for controls missing from the tree). `AssertAsync(..., new AssertOptions { Vision = VisionMode.On })` and `VisionMode.Only` work too, and need it.
 
-The model must accept images and answer `score` questions. TypeSafe Jev does, with a TypeSafe API key in `TYPESAFE_AI_API_KEY`:
+Vision needs a model that accepts images and answers `score` questions, such as TypeSafe Jev with a TypeSafe API key in `TYPESAFE_AI_API_KEY`, or `OpenAIDecisionModel`. Keep `Vision` off on Vercel AI Gateway, which rejects screenshots for decision models.
 
 ```csharp
 using E2E.Decision.Sdk.TypeSafeAi;
@@ -85,23 +73,9 @@ using E2E.Decision.Sdk.TypeSafeAi;
 var model = new TypeSafeAiProvider().DecisionModel("jev-latest");
 ```
 
-`TYPESAFE_AI_BASE_URL` routes the provider through a trusted proxy or a self-hosted TypeSafe-compatible server. The default base URL is `https://api.typesafe.ai/v1`. `TypeSafeAiProviderSettings.BaseUrl` takes precedence over the variable. The configured server receives the API key and the decision input. The provider sends requests through the TypeSafe .NET SDK, which adds `/v1` to the root of the base URL, so give a base URL that ends in `/v1`; a base URL without it is requested with `/v1` added.
-
-`OpenAIDecisionModel` takes images too. Vercel AI Gateway rejects the screenshot for every decision model, so keep `Vision` off there.
-
-`TypeSafeAiProviderSettings.BaseUrl` defaults to the `TYPESAFE_AI_BASE_URL` environment variable, then `https://api.typesafe.ai/v1`; `TypeSafeAiProvider.TypeSafeAi` is the provider that environment configures. TypeSafe has no language, embedding, or image models, so `LanguageModel`, `EmbeddingModel`, and `ImageModel` throw `NoSuchModelException`. `TypeSafeAiModelCatalog` lists the decision models (`ModelCatalog`, `GetTypeSafeAiDecisionModelEntry`) and their provider options (`TypeSafeAiProviderOptions`).
-
-TypeSafe takes PNG and JPEG images. Each image gets a reference that the request puts in the state at the image's position (or, when the state already contains the reference, leaves alone). Name your own in the part's `typesafe` provider options, `{ "reference": "[photo]", "insertReference": false }`, to point at the image from a question's instructions or criteria. `longContext: true` in the call's `typesafe` provider options raises the context limits to 262k tokens, at the cost of speed and accuracy.
-
-With a text model, vision also offers `tap_at` for a control the tree doesn't list. The text model names the control, such as "the 3 key on the keypad", and the decision model finds it on the screenshot, then on two zoomed crops. A point tap costs four decide calls and one text call, or one of each to repeat a tap on the same page.
-
-If the keyboard blocks a tap by id and dismissal or scrolling cannot uncover the control, the executor can target a clearly visible part of it. While the keyboard is visible, it locates each point on the current screenshot and discards saved points, because controls can move when the keyboard opens or closes. If a point action fails, it locates that target again before retrying, even if the screenshot did not change.
-
-When the engine can type into whatever has focus, vision also offers `type_at` for a drawn field. The text model names the field and the value from the goal, the decision model finds the field on the screenshot, and the executor taps it and types the value at the caret, after any text already there. It costs two decide calls and one text call. A successful tap cannot confirm which drawn field has focus. If the layout can shift, prefer a listed field and `type` by id.
-
 ## Provider options
 
-The executor's `ProviderOptions` go with every decide call, completion checks included, and reach the decision model only. The text model takes the agent entry's `ProviderOptions`, so a setting for one model never reaches the other. Each value maps a provider name to an option object, and any other shape fails the construction with `INVALID_CONFIG`. Use them for options such as zero data retention on Vercel AI Gateway:
+The executor's `ProviderOptions` go only with decide calls (for example, zero data retention or conditional model fallbacks on Vercel AI Gateway). The text model takes the agent entry's `ProviderOptions`.
 
 ```csharp
 using E2E.Decision.Sdk.Gateway;
@@ -110,78 +84,20 @@ var model = new GatewayDecisionProvider().DecisionModel("typesafe-ai/jev");
 // ProviderOptions = { ["gateway"] = { "zeroDataRetention": true } }
 ```
 
-`GatewayDecisionProvider` is the port's way into the Vercel AI Gateway. The Gateway client is the [`Vercel.AI`](https://www.nuget.org/packages/Vercel.AI) package's `Vercel.AI.Gateway.GatewayProvider`, which the provider wraps: `new GatewayDecisionProvider()` makes a default one, and `new GatewayDecisionProvider(GatewayProvider.Create(new GatewayOptions { ApiKey, BaseUrl, TeamIdOrSlug }))` wraps your own, which stays reachable as `Gateway`. It reads `AI_GATEWAY_API_KEY` or, without it, the Vercel OIDC token. Like `getVercelOidcToken` in `@vercel/oidc`, it reads `VERCEL_OIDC_TOKEN` and, when that is missing or expired, refreshes the token with the file-backed credentials of the Vercel CLI (`vercel login`) for the project linked in `.vercel/project.json`. A host that serves Vercel requests supplies the request context with `VercelRequestContext.Use(headers)` (`Vercel.AI.Gateway.VercelRequestContext`): its `x-vercel-oidc-token` header is the OIDC token and its `x-vercel-id` header goes out as `ai-o11y-request-id`. AI Gateway can rerun an uncertain decision on another model. Add a conditional entry to `gateway.models`, and it reaches every decide call. A triggered fallback bills both models:
+AI Gateway can rerun an uncertain decision on another model. Add a conditional entry to `gateway.models`:
 
 ```json
 { "gateway": { "models": [{ "model": "openai/gpt-6-luna-decisions", "when": { "confidenceBelow": 0.6 } }] } }
 ```
 
-The entry must come first and there can be only one. A `when` is a `confidenceBelow` (0 to 1) or a `probabilityBetween` pair, optionally for one `question`, or an `any`, `all`, or `atLeast` group of up to 20 conditions, nested at most five levels. A bad entry fails the call with `invalid gateway provider options` before any request.
-
-Everything else the Gateway offers is `Vercel.AI`'s, reached through `GatewayDecisionProvider.Gateway`: `GetAvailableModelsAsync()`, `GetCreditsAsync()`, `GetSpendReportAsync(...)`, `GetGenerationInfoAsync(...)`, `ExperimentalBatch`, and the realtime and language models. See the [Vercel AI SDK for .NET](https://www.hardkoded.com/vercel-ai-sdk-dotnet/) for those.
-
-A failed Gateway decision call throws a `Vercel.AI.Gateway.GatewayError`. Its subclasses name the failure (`GatewayAuthenticationError`, `GatewayRateLimitError`, `GatewayModelNotFoundError`, `GatewayTimeoutError`, and so on). `StatusCode`, `GenerationId`, and `IsRetryable` say what happened, and `ExperimentalDecide.RunAsync` retries a retryable one. A caller's cancellation is never wrapped: it surfaces as the `OperationCanceledException` you raised.
-
-## Model ids, deprecated aliases, and provider factories
-
-`DecideOptions` takes the model one of three ways: `Model` (an `IDecisionModel`), `EvaluationModel` (a deprecated `IEvaluationModel`, the `doEvaluate` shape), or `ModelId`, a string that `ResolveModel.AiSdkDefaultProvider` resolves (the Vercel AI Gateway when none is set). Set exactly one, or the call fails with an invalid argument error. `ExperimentalDecide.ExperimentalEvaluate` is the deprecated alias of `ExperimentalDecide.RunAsync`.
-
-A provider that makes decision models implements `IDecisionProvider`. `DecisionModel(modelId)` is preferred; the deprecated `EvaluationModel(modelId)` is used when the provider has no `DecisionModel`. `new CustomProvider(new CustomProviderOptions { DecisionModels = ..., FallbackProvider = ... })` serves its own models and falls back to another provider; `DecisionModels` takes precedence over the deprecated `EvaluationModels`. `ProviderRegistry.CreateProviderRegistry(providers, new ProviderRegistryOptions { Separator = "|" })` returns a registry whose `DecisionModel("provider|model")` and deprecated `EvaluationModel("provider|model")` resolve a combined id. An id with no separator fails with `NoSuchModelException`, and an unknown provider with `NoSuchProviderException`.
-
-## Lifecycle callbacks and telemetry
-
-`ExperimentalDecide.RunAsync` (the AI SDK's `experimental_decide`, in `E2E.Decision.Sdk`) reports its lifecycle two ways. `DecideOptions.OnStart` runs when the operation begins, before the decision model is called, and `DecideOptions.OnEnd` runs when it completes. Both take the whole event, with the call id, the provider and model ids, the state, the questions, `MaxOutputTokens`, `Reasoning`, `MaxRetries`, the headers, the provider options, and the `RuntimeContext` you passed. `DecideEndEvent` adds the answers, the usage, the warnings, the rounding, the provider metadata, and the response id, model id, headers, and body, and the timestamp. `DecisionResult` carries the same response id, model id, headers, and body, and the timestamp the model's response reported (the time of the call when it reported none). A decision model sets `DecisionModelResult.ResponseId` and `ResponseTimestamp`. The warnings of a call go to `LogWarnings.AiSdkLogWarnings` (standard error by default). `OnEnd` and the model-call end event fire only after the call completes. If the call fails, including when its retries run out, the model-call start event has fired, neither end event fires, and each integration receives `OnErrorAsync`. A callback that throws does not fail the call, and a caller's cancellation ends the wait for the callbacks.
-
-```csharp
-var result = await ExperimentalDecide.RunAsync(new DecideOptions
-{
-    Model = model,
-    State = [new DecisionTextPart("Refund request")],
-    Questions = questions,
-    RuntimeContext = new Dictionary<string, object?> { ["requestId"] = "req_abc" },
-    OnStart = e => { Console.WriteLine($"{e.CallId} {e.ModelId}"); return Task.CompletedTask; },
-    OnEnd = e => { Console.WriteLine($"{e.Usage.TotalTokens} tokens"); return Task.CompletedTask; },
-});
-```
-
-`DecideOptions.Telemetry` takes `TelemetryOptions` with `Integrations`, a list of `ITelemetry`. An integration overrides the members it listens to: `OnDecideStartAsync`, `OnDecisionModelCallStartAsync`, `OnDecisionModelCallEndAsync`, `OnDecideEndAsync`, and `OnErrorAsync`. It also has the generic `OnStartAsync` and `OnEndAsync`, which upstream fires for its other operations; decide never calls them. The decision model call events cover the logical model call, so a retried call fires one start, and one end only if a retry succeeds. Every integration event carries the call's `RecordInputs`, `RecordOutputs`, `FunctionId`, and `AiVersion`. A call that sets no `Integrations` uses the global ones added with `TelemetryRegistry.RegisterTelemetry(params ITelemetry[])`, in registration order; `TelemetryOptions.Integrations` replaces them, and `IsEnabled = false` ignores them.
-
-The deprecated `OnEvaluateStartAsync`, `OnEvaluationModelCallStartAsync`, `OnEvaluationModelCallEndAsync`, and `OnEvaluateEndAsync` still receive the same events (`experimental_onEvaluate*` upstream). An integration that implements the current member gets the call there and not on the alias. The error that `OnErrorAsync` receives goes through the telemetry view of the error first: an exception that implements `ITelemetryRedactable` hands integrations the copy `RedactForTelemetry()` returns, and the call still throws the original. If the redactor throws, integrations receive a generic `InvalidOperationException` instead.
-
-- `RecordInputs = false` empties the state, the questions, and the provider options of the events an integration receives. `RecordOutputs = false` empties the answers. Either one also drops the provider metadata and replaces the error with a generic one.
-- `RecordInputs = false` does not remove `Headers`: integrations still receive them on the decide start and end events. Do not place credentials in `Headers` if an integration exports telemetry.
-- An integration receives no runtime context unless `IncludeRuntimeContext` marks a top-level key `true`. `OnStart` and `OnEnd` always get the whole context.
-- `IsEnabled = false` turns the integrations off for the call.
-- The call also runs inside the AI SDK's tracing channel. `DiagnosticsChannel.GetTracingChannel(TelemetryTracingChannel.AiSdkTelemetryTracingChannel)` (`"ai:telemetry"`, the stand-in for Node's `diagnostics_channel`) takes a `TracingChannelSubscribers`, and its `Start` subscriber receives a `TelemetryTracingChannelMessage` of type `TelemetryTracingEventType.ExperimentalDecide` whose `Event` is the start event with `AiVersion` and the runtime context filtered by `IncludeRuntimeContext`. `AsyncEnd` receives the same message with `Result` set, or `Error` set when the call fails; `RecordInputs = false` empties the state, questions and provider options of the start event, `IsEnabled = false` publishes nothing, and `RecordInputs = false` or `RecordOutputs = false` hides the result and replaces the error with a generic one. With no subscribers the call runs as before. `Start.BindStore` runs a store for the length of the call.
-- The port has no global integration registry: a call with no `Integrations` has none.
-
-## Files at a URL
-
-A state part can be a file at a URL: `new DecisionFileUrlPart("image/png", new Uri("https://example.com/package.png"))`. `ExperimentalDecide.RunAsync` downloads it before the decision model is called and hands the model a `DecisionFilePart` with the bytes. The downloaded media type replaces a partial one such as `image`, never a full one such as `image/png`.
-
-The call never fetches a URL on its own. Without `DecideOptions.ExperimentalDownload` (the AI SDK's `experimental_download`), a URL file part fails with a `DownloadException` before the model request. Create the function with `CreateDownload.Create`:
-
-```csharp
-var result = await ExperimentalDecide.RunAsync(new DecideOptions
-{
-    Model = model,
-    Questions = questions,
-    ExperimentalDownload = CreateDownload.Create(new CreateDownloadOptions { MaxBytes = 10_000_000 }),
-    State = [new DecisionFileUrlPart("image", new Uri("https://example.com/package.png"))],
-});
-```
-
-The download refuses a non-http(s) URL, `localhost` and internal names, and literal private IP addresses, and checks every redirect hop. It does not resolve DNS, so a name that resolves to a private address gets through. For untrusted URLs, set `CreateDownloadOptions.Fetch` to a transport that validates DNS when it connects. A failed download, including an error status or a body over `MaxBytes` (2 GiB by default), throws `DownloadException` and no decision-model call is made.
-
-`CreateDownload.Create` returns a `Download`. Besides the array form that `ExperimentalDownload` takes, call `DownloadAsync(url, cancellationToken)` on it to download a single URL with the same guards. `CreateDefaultDownloadFunction.Create(download, cancellationToken)` builds the default function, which downloads every URL the model does not support, from any single-request `DownloadFile`; a token you pass replaces the call's token.
+A language-model fallback answers with confidence 0, so a `MinConfidence` gate blocks its escalated answers. See [provider options](/reference/agent/#decision-provider-options) for the rules of fallback entries and the Gateway client.
 
 ## Limits
 
-- No `navigate` tool: click links in-app, and put URLs in test code.
-- No multi-select `listbox` or `scrollUntil`, and `type_at` never clears a drawn field first (it suits empty fields).
-- The text model doesn't see screenshots, so it can't read instructions that only exist as drawn pixels (like a canvas prompt).
-- Every decision call and text call counts toward `MaxModelCalls`.
-- Three consecutive actions that fail or change nothing block the step with `AUTOMATION_UNSUPPORTED`.
-- Each question is capped at 255 options (TypeSafe's limit); on huge pages, visible elements come first so the model can scroll to reach the rest.
-- The tree the executor reads lists top-level nodes under a root of its own. Unlike upstream, a labeled top-level node is a target for pointer operations too, except a `document`, `screen`, or `window` node.
-- The port ships `OpenAIDecisionModel`, `DecisionTypeSafeAiModel`, and `GatewayDecisionProvider`, which serves the Gateway's decision model through the `Vercel.AI` package. `DecisionTypeSafeAiModel.WorkflowSerialize` and `WorkflowDeserialize` carry a TypeSafe model across a workflow boundary (upstream's `WORKFLOW_SERIALIZE` and `WORKFLOW_DESERIALIZE`). The `HttpClient` is not serialized, so a restored model uses its own default client unless you pass one. The headers are resolved when serialized; without them, the restored model reads `TYPESAFE_AI_API_KEY` at each call.
+- No `navigate` tool: navigate with `Screen.NavigateAsync` in test code, or click in-app links.
+- No multi-select `listbox` or `scrollUntil`, and `type_at` appends without clearing a drawn field first.
+- The text model doesn't see screenshots, so it can't read prompts that exist only as drawn pixels.
+- Every decision call and text call counts toward `MaxModelCalls`, and three consecutive actions that fail or change nothing block the step.
+- Questions are capped at 255 options (visible elements come first).
+
+The [reference](/reference/agent/#decision-executor) also covers [model ids and provider factories](/reference/agent/#model-ids-deprecated-aliases-and-provider-factories), [lifecycle callbacks and telemetry](/reference/agent/#lifecycle-callbacks-and-telemetry), and [files at a URL](/reference/agent/#files-at-a-url).

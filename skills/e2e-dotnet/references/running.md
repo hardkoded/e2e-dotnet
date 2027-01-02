@@ -74,10 +74,10 @@ if a read-write run saved nothing, check its cache
 detail for an incomplete accessibility tree or missing checks. `AssertAsync`,
 `WaitForAsync`, and `ExtractAsync` still call the model. `cache.strict` with
 the cache `off` is `INVALID_CONFIG`. Secret values never enter entries. The
-key, upgrades, and re-recording: docs/features/caching.md, "Cache keys and
-strict mode".
+key, upgrades, and re-recording: docs/reference/config.mdx, "Cache keys" and
+"Strict mode".
 
-Full reference: docs/features/caching.md, docs/reference/environment.mdx.
+Full reference: docs/features/caching.md, docs/reference/config.mdx ("Replay cache"), docs/reference/environment.mdx.
 
 ## Output
 
@@ -201,4 +201,4 @@ Not with `ChangedSince` (`INVALID_CONFIG`); outside a git repository it is
 and `ChangedSince` on the run fixture skips tests a pull request cannot affect.
 Details: docs/docs/test-filters.mdx.
 
-Full reference: docs/docs/test-filters.mdx, docs/docs/decision-models.mdx.
+Full reference: docs/docs/test-filters.mdx, docs/docs/decision-models.mdx, docs/reference/agent.mdx ("Decision executor").
