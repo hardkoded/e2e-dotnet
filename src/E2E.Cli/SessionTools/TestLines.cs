@@ -371,7 +371,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             : "topic writing-tests, Structure";
 
     /// <summary>
-    /// The queries a node's own fields give, in the order the skill recommends: role and name, then label, placeholder, text,
+    /// The queries a node's own fields give, in the order the skill recommends: role and name, label, placeholder, then text.
     /// Upstream's <c>nodeQueries</c>. A test id is not one of them: it is read off the live node the queries reach.
     /// </summary>
     internal static IReadOnlyList<LocateArgs> NodeQueries(SemanticNode node, Func<string, string> redact)
