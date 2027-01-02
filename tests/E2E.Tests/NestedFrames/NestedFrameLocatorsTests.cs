@@ -377,6 +377,18 @@ public sealed class NestedFrameLocatorsTests
         Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
     }
 
+    // .NET-only: the probe reads its frames apart from FrameOfAsync, and no upstream `it` probes a frame hidden since the observation.
+    [Fact]
+    public async Task Matches_nothing_with_a_role_probe_once_the_observed_frame_is_hidden()
+    {
+        await using var host = await HostAsync("<iframe srcdoc=\"<button>Save</button>\"></iframe>");
+        var save = NodeNamed(await RootsAsync(host), "Save")!;
+        var probe = ForObservedTarget(save, ButtonNamed("Save"));
+        Assert.Single(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        await host.Page.EvaluateAsync("() => { document.querySelector('iframe').style.visibility = 'hidden'; }");
+        Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+    }
+
     [Fact]
     public async Task Keeps_scopes_independent_across_repeated_checks_and_a_shared_ancestor()
     {

@@ -51,12 +51,12 @@ internal static class ModalDialogsHarness
             constructor(type, init) { super(type, init); this.#relatedTarget = init.relatedTarget; }
             get relatedTarget() { return this.#relatedTarget; }
           }
-          class PausablePerformance extends EventTarget {
+          class PausableViewport extends EventTarget {
             paused = false;
             dispatchEvent(event) { return this.paused || super.dispatchEvent(event); }
           }
           const isolatedReader = (page = {}) => {
-            const performance = new PausablePerformance();
+            const visualViewport = new PausableViewport();
             const Element = class extends FakeElement {};
             const FocusEvent = class extends FakeFocusEvent {};
             Object.defineProperty(FocusEvent.prototype, "relatedTarget", Object.getOwnPropertyDescriptor(FakeFocusEvent.prototype, "relatedTarget"));
@@ -65,14 +65,14 @@ internal static class ModalDialogsHarness
               get onclick() { return this.#onclick; }
               set onclick(handler) { this.#onclick = typeof handler === "function" ? handler : null; }
             };
-            const shared = { performance, FocusEvent, EventTarget: PausablePerformance, Element, HTMLElement, ShadowRoot: FakeShadowRoot, HTMLDialogElement: undefined, ...page };
+            const shared = { visualViewport, FocusEvent, EventTarget: PausableViewport, Element, HTMLElement, ShadowRoot: FakeShadowRoot, HTMLDialogElement: undefined, ...page };
             const main = { ...shared, Event, Reflect, Object };
             const isolated = { ...shared };
             const run = (target, source) => void new Function("globalThis", `with (globalThis) { ${source} }`)(target);
             const receive = () => run(isolated, scripts.receiver);
             const hook = () => run(main, scripts.hook);
             const replay = () => run(isolated, scripts.replay);
-            return { isolated, main, performance, Element, HTMLElement, FocusEvent, receive, hook, install: () => { receive(); hook(); }, replay };
+            return { isolated, main, visualViewport, Element, HTMLElement, FocusEvent, receive, hook, install: () => { receive(); hook(); }, replay };
           };
           const newDialogClass = () => {
             const Dialog = class extends FakeDialog {};

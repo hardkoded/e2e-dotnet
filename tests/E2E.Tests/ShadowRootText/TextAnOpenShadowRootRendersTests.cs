@@ -63,7 +63,10 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
           <div data-testid="skipped" style="content-visibility: hidden">Skipped <x-icon></x-icon></div>
           <article data-testid="gallery">Trail pack<x-icon></x-icon><noscript><img src="pack.jpg" alt="Trail pack"></noscript></article>
           <fwd-outer data-testid="forwarded">Forwarded</fwd-outer>
-          <up-case data-testid="cased">shout</up-case>
+          <form lang="tr">
+            <input type="hidden" name="getAttribute">
+            <up-case data-testid="cased">istanbul</up-case>
+          </form>
           <veil-box data-testid="veiled">Veiled</veil-box>
           <div data-testid="fare">$<div hidden="until-found">Coupon</div>120 <x-icon></x-icon></div>
           <h2 data-testid="replies">Replies<div style="visibility: hidden; position: absolute">Mark all read</div>: 3 <x-icon></x-icon></h2>
@@ -177,7 +180,7 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
         Assert.Equal([""], await TextsAsync(ByTestId("skipped")));
         Assert.Equal(["Trail pack*"], await TextsAsync(ByTestId("gallery")));
         Assert.Equal([""], await TextsAsync(ByTestId("forwarded")));
-        Assert.Equal(["SHOUT"], await TextsAsync(ByTestId("cased")));
+        Assert.Equal(["İSTANBUL"], await TextsAsync(ByTestId("cased")));
         Assert.Equal([""], await TextsAsync(ByTestId("veiled")));
         Assert.Equal(["$120 *"], await TextsAsync(ByTestId("fare")));
         Assert.Equal(["Replies: 3 *"], await TextsAsync(ByTestId("replies")));

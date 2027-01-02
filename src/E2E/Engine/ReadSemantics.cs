@@ -8,7 +8,7 @@ namespace E2E.Engine;
 // labels, DOM text, attributes and rect. It is a fragment of function-body declarations, not a function of its own, so
 // the tree reader (PageScript.Collect) and the selector engines embed it first (upstream's e2e-label and e2e-shown embed
 // readSemanticsFunction and call it in mode node and hidden: here LabelSelector calls labelsOf and ShownSelector calls
-// HiddenMode); each embedding has its own memo caches. A helper here reads the element it is given
+// shownInTree); each embedding has its own memo caches. A helper here reads the element it is given
 // and no walk state: it closes over nothing the walk owns, and takes what the walk keeps as arguments (domTextOf its
 // text limit, attributesOf the test id attribute). Function below assembles the fragments into upstream's one shared
 // reader, with its tree and all modes, for an engine that holds no element handles to call as a whole.
@@ -650,7 +650,7 @@ internal static class ReadSemantics
             if (directTextOf(el) !== "") return false;
             const rect = boundingRectOf(el);
             if (rect.width < MIN_BOX_SIDE || rect.height < MIN_BOX_SIDE) return false;
-            return hasPaint(style);
+            return hasPaint(style) || hasGeneratedContent(el);
           });
           const tagRole = (el) => {
             // Read by name whatever the namespace, as upstream lowercases tagName: an element a page adds in another namespace is still a button.
@@ -1406,7 +1406,7 @@ internal static class ReadSemantics
                 fromContent: false,
               }));
             }
-            if (contributions.join(" ") === "") return null;
+            if (contributions.join(" ").trim() === "") return null;
             return contributions.map((text) => text.replace(/\s+/g, " ").trim()).filter((name) => name !== "");
           };
           // The browser's own matches, kept by the init script before the page's scripts ran (DocumentScripts.SecureFieldInitScript).
@@ -2237,8 +2237,15 @@ internal static class ReadSemantics
             if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && style.strokeLinecap === "square") factor = Math.SQRT2;
             if (joins && style.strokeLinejoin === "miter") factor = Math.max(factor, Number.parseFloat(style.strokeMiterlimit) || 4);
             const grow = (width / 2) * factor;
-            const screenCTM = rawGetScreenCTM.call(el);
-            if (screenCTM === null) return undefined;
+            const screenCTMOmitsZoom = globalThis.CSS.supports("-moz-appearance", "none");
+            const screenOf = (target) => {
+              const ctm = rawGetScreenCTM.call(target);
+              if (ctm === null) return null;
+              const z = screenCTMOmitsZoom ? cssZoomOf(target) : 1;
+              return [ctm.a * z, ctm.b * z, ctm.c * z, ctm.d * z, ctm.e, ctm.f];
+            };
+            const screen = screenOf(el);
+            if (screen === null) return undefined;
             let root = el.ownerSVGElement;
             while (root?.ownerSVGElement) root = root.ownerSVGElement;
             // No affine matrix maps a shape under a perspective, so the browser's own quads of it answer.
@@ -2246,11 +2253,10 @@ internal static class ReadSemantics
               const corners = rawGetBoxQuads.call(el).flatMap((quad) => [quad.p1, quad.p2, quad.p3, quad.p4].map((p) => [p.x, p.y]));
               return corners.length === 0 ? undefined : boxAround(corners);
             }
-            const screen = affineOf(screenCTM);
             if (style.vectorEffect !== "non-scaling-stroke") return mappedBox(screen, box, grow);
-            const rootScreen = root === null ? null : rawGetScreenCTM.call(root);
+            const rootScreen = root === null ? null : screenOf(root);
             const rootViewBox = root === null ? null : rawGetCTM.call(root);
-            const fromScreen = rootScreen === null ? null : inverseOf(affineOf(rootScreen));
+            const fromScreen = rootScreen === null ? null : inverseOf(rootScreen);
             if (rootViewBox === null || fromScreen === null) return undefined;
             const [a, b, c, d] = productOf(productOf(affineOf(rootViewBox), fromScreen), screen);
             const toViewport = [a, b, c, d, 0, 0];
@@ -2358,16 +2364,10 @@ internal static class ReadSemantics
             read(el);
             return cut(out, limit);
           };
-        """;
-
-    /// <summary>
-    /// Upstream's <c>read(element, { mode: 'hidden' })</c>: whether one element reads as shown, as the tree reads it. Port-only name:
-    /// upstream's reader is one function with a mode, this one a fragment that follows <see cref="Prelude"/>. A node is hidden when
-    /// it is (<c>hidden</c>), or an ancestor in the flat tree hides its subtree (<c>display: none</c>, <c>content-visibility: hidden</c>),
-    /// which is the verdict the tree walk carries down as <c>parentHidden</c>; it is not shown when it lays out a box with no size
-    /// either (the tree's <c>emptyBox</c>), except an <c>option</c>. The engine's own <c>isNodeVisible</c> reads <c>Hidden</c> and a located node's box with no size.
-    /// </summary>
-    public const string HiddenMode = """
+          // Upstream's read(element, { mode: 'hidden' }): whether one element reads as shown, as the tree reads it. A node is hidden when
+          // it is (hidden), or an ancestor in the flat tree hides its subtree (display: none, content-visibility: hidden), which is the
+          // verdict the tree walk carries down as parentHidden; it is not shown when it lays out a box with no size either (the tree's
+          // emptyBox), except an option. The engine's own isNodeVisible reads Hidden and a located node's box with no size.
           const shownInTree = (el) => {
             for (let parent = flatParentOf(el); parent !== null; parent = flatParentOf(parent)) {
               if (hidesSubtreeForVisibility(parent, getComputedStyle(parent))) return false;
@@ -2395,6 +2395,44 @@ internal static class ReadSemantics
               !elMatches(label, INTERACTIVE) &&
               ![...label.querySelectorAll(INTERACTIVE)].some((inner) => inner !== el));
           };
+          const isInFlatTree = (el, container) => {
+            for (let current = el; current !== null; current = flatParentOf(current)) {
+              if (current === container) return true;
+            }
+            return false;
+          };
+          // Upstream's ownedTargetsOf.
+          const ownedTargetsOf = (owner) => {
+            const owned = [];
+            for (const id of (getAttr(owner, "aria-owns") ?? "").trim().split(/\s+/)) {
+              const target = id === "" ? null : referencedElementOf(owner, id);
+              if (target !== null && owned.indexOf(target) === -1 && !isInFlatTree(document.documentElement, target)) owned.push(target);
+            }
+            return owned;
+          };
+          // Upstream's isDrawnByLabelOrOwned.
+          const isDrawnByLabelOrOwned = (el, style) =>
+            isDrawnByLabel(el, style) || (style?.visibility === "visible" && ownedTargetsOf(el).some((target) => !hidden(target)));
+          // Upstream's isInsideButtonOrLink.
+          const isInsideButtonOrLink = (el) => {
+            for (let at = flatParentOf(el); at !== null; at = flatParentOf(at)) {
+              const role = implicitRole(at);
+              // shownInTree is upstream's !isHidden: a button or link with no box lists nothing that could stand for the glyph.
+              if ((role === "button" || role === "link") && (shownInTree(at) || isDrawnByLabelOrOwned(at, styleOf(at)))) return true;
+            }
+            return false;
+          };
+          // Upstream's hasGeneratedContent: a glyph ::before or ::after draws, outside a button or link that already stands for it.
+          const hasGeneratedContent = (el) => {
+            const view = ownerDocOf(el).defaultView;
+            if (view === null || isInsideButtonOrLink(el)) return false;
+            return ["::before", "::after"].some((pseudo) => {
+              const style = view.getComputedStyle(el, pseudo);
+              return style.display !== "none" && style.visibility === "visible" && style.opacity !== "0" && !/^(none|normal|"\s*")$/.test(style.content);
+            });
+          };
+          // Upstream's formulaTextOf: a MathML formula's text on one line.
+          const formulaTextOf = (el) => foreignTextOf(el, false, "").replace(/\s+/g, " ").trim();
         """;
 
     /// <summary>
@@ -2565,7 +2603,6 @@ internal static class ReadSemantics
         {{PlainAttributeKey}}
         {{Prelude}}
         {{NodeMode}}
-        {{HiddenMode}}
           const mode = options.mode;
           const testIdAttribute = options.testIdAttribute;
           // One element's hidden verdict, as nodeOf reads it: itself, or an ancestor in the flat tree that hides its subtree.
@@ -2653,6 +2690,8 @@ internal static class ReadSemantics
           const markFrame = (node, el, style) => {
             node.frameSelector = frameSelectorOf(el, testIdAttribute);
             node.frameInset = frameInsetOf(el, style);
+            if (options.mode.kind === "all" && (style?.visibility !== "visible"
+              || (rawCheckVisibility === undefined ? hidden(el) : !rawCheckVisibility.call(el)))) node.frameHidden = true;
             if (registry === undefined) return;
             node.frame = frames.length;
             frames.push(el.contentWindow);

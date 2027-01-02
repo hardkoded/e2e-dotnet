@@ -25,6 +25,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         <iframe id="outer" style="visibility: hidden" srcdoc="<iframe id='inner' srcdoc='<button>Nested</button>'></iframe>"></iframe>
         <iframe id="aria-hidden" aria-hidden="true" srcdoc="<button>Zoom in</button>"></iframe>
         <div aria-hidden="true"><iframe id="aria-hidden-parent" srcdoc="<button>Send</button>"></iframe></div>
+        <iframe id="zero-size" style="width: 0; height: 0; border: 0" srcdoc="<button>Pay</button>"></iframe>
         """;
 
     private static readonly LocatorExpression Button = WebLocators.SelectorNode("button");
@@ -114,6 +115,12 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         {
             Assert.Single(await LocateAsync(frames, RoleButton));
         }
+    }
+
+    [Fact]
+    public async Task Is_a_match_of_a_role_query_in_a_frame_with_no_size()
+    {
+        Assert.Single(await LocateAsync(["#zero-size"], RoleButton));
     }
 
     [Fact]
