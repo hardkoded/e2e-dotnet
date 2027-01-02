@@ -480,8 +480,9 @@ internal static class PageScript
     // The container a scroll toward args.edge moves (upstream's scrollContainer in scroll-to.ts): the element that scrolls along the edge's
     // axis from `start` (itself, or its nearest ancestor across slots and open and closed shadow roots), or for the screen the page, else what is
     // under the viewport's center; null when nothing does. Run with the :root element, a located node, or an element handle as `start`.
-    public const string ScrollContainer = """
+    public const string ScrollContainer = $$"""
         (start, args) => {
+          {{InheritedZoom}}
           // A node out of the document has no ancestor that scrolls; the page is not its container.
           if (!start.isConnected) throw new Error(args.detached);
           const vertical = args.edge === "top" || args.edge === "bottom";
@@ -536,8 +537,9 @@ internal static class PageScript
           if (args.fromCenter && scrolls(scrolling)) return scrolling;
           if (args.fromCenter) {
             // The element under the viewport's center, inside open and closed shadow roots. A frame there is not entered: its document is not this one.
-            const x = view.innerWidth / 2;
-            const y = view.innerHeight / 2;
+            const scale = inheritedZoom(doc);
+            const x = (view.innerWidth / 2) * scale;
+            const y = (view.innerHeight / 2) * scale;
             from = doc.elementFromPoint(x, y);
             while (from !== null) {
               const root = from.shadowRoot ?? closedRoots?.get(from);
@@ -608,16 +610,20 @@ internal static class PageScript
     /// is under <c>at</c>, and picks a start in the page's own document, with no fallback. Upstream's <c>scrollExtent</c> in
     /// <c>web/src/support.ts</c>.
     /// </summary>
-    public const string ScrollExtent = """
+    public const string ScrollExtent = $$"""
         ({ direction, at, closedRootsKey, touch, page = false }) => {
+          {{InheritedZoom}}
           const vertical = direction === "up" || direction === "down";
           const axis = vertical ? "overflowY" : "overflowX";
           const closedRoots = globalThis[Symbol.for(closedRootsKey)];
           const hitAt = (point) => {
-            let node = document.elementFromPoint(point.x, point.y);
+            const scale = inheritedZoom(document);
+            const x = point.x * scale;
+            const y = point.y * scale;
+            let node = document.elementFromPoint(x, y);
             while (node !== null) {
               const root = node.shadowRoot ?? closedRoots?.get(node);
-              const inner = root?.elementFromPoint(point.x, point.y) ?? null;
+              const inner = root?.elementFromPoint(x, y) ?? null;
               if (inner === null || inner === node) break;
               node = inner;
             }

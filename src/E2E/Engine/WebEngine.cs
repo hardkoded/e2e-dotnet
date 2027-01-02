@@ -10298,9 +10298,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         await element.FocusAsync().ConfigureAwait(false);
                         if (!hadFocus)
                         {
-                            await PageWorld
-                                .ElementEvaluateAsync<JsonElement?>(element, PageScript.CaretToEndAfterFocus)
-                                .ConfigureAwait(false);
+                            await CaretToEndAfterFocusAsync(element).ConfigureAwait(false);
                         }
                     }
 
@@ -10388,6 +10386,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (failure is not null)
             {
                 throw failure;
+            }
+        }
+
+        // The focus already happened: a handler that navigated, closed the page or replaced the element leaves no caret to move (upstream's
+        // focus does both in one page call).
+        private static async Task CaretToEndAfterFocusAsync(IElementHandle element)
+        {
+            try
+            {
+                await PageWorld
+                    .ElementEvaluateAsync<JsonElement?>(element, PageScript.CaretToEndAfterFocus)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is EngineException { Code: EngineErrorCodes.NodeStale }
+                    || (
+                        WebErrors.IsPlaywright(ex)
+                        && (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex) || WebErrors.IsTargetClosed(ex))
+                    )
+                )
+            {
+                return;
             }
         }
 

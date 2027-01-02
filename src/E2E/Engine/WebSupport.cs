@@ -331,6 +331,9 @@ internal sealed class DocumentRequests : IDisposable
     private readonly List<IRequest> _requests = [];
     private readonly IPage _page;
 
+    // The navigation's own request, followed through its redirects: never its own replacement.
+    private IRequest? _own;
+
     public DocumentRequests(IPage page)
     {
         _page = page;
@@ -356,6 +359,11 @@ internal sealed class DocumentRequests : IDisposable
         {
             if (request.RedirectedFrom is { } from)
             {
+                if (ReferenceEquals(from, _own))
+                {
+                    _own = request;
+                }
+
                 var index = _requests.LastIndexOf(from);
                 if (index >= 0)
                 {
@@ -364,6 +372,7 @@ internal sealed class DocumentRequests : IDisposable
             }
             else
             {
+                _own ??= request;
                 _requests.Add(request);
             }
         }
@@ -415,7 +424,7 @@ internal sealed class DocumentRequests : IDisposable
     {
         lock (_requests)
         {
-            return _requests.Count > 0 ? _requests[^1].Url : null;
+            return _requests.Count > 0 && !ReferenceEquals(_requests[^1], _own) ? _requests[^1].Url : null;
         }
     }
 }
