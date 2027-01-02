@@ -52,14 +52,26 @@ public sealed class ViewportIntersectionInACrossOriginFrameInFirefoxTests
 
         async Task<Intersection> MeasureAsync(string frame)
         {
-            var node = Assert.Single(
-                await session.LocateAsync(
+            // Upstream's vi.waitFor: the frame of another origin may still be loading.
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            IReadOnlyList<SemanticNode> found;
+            while (true)
+            {
+                found = await session.LocateAsync(
                     WebLocators.FrameNode(frame, WebLocators.SelectorNode("button")),
                     TimeSpan.FromSeconds(10),
                     Operation,
                     CancellationToken.None
-                )
-            );
+                );
+                if (found.Count > 0 || DateTime.UtcNow >= deadline)
+                {
+                    break;
+                }
+
+                await Task.Delay(50);
+            }
+
+            var node = Assert.Single(found);
             return await session.ViewportIntersectionAsync(node, Operation, CancellationToken.None);
         }
 
