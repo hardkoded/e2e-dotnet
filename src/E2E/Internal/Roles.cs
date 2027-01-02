@@ -20,7 +20,7 @@ internal static class Roles
     /// (a range input, a number stepper, a multiple select and its options).
     /// </summary>
     private static readonly HashSet<string> ValueRoles = new(
-        [.. EditableRoles, "spinbutton", "slider", "listbox", "option"],
+        [.. EditableRoles, "spinbutton", "slider", "listbox"],
         StringComparer.Ordinal
     );
 

@@ -37,7 +37,7 @@ WebEngine.Create(new WebEngineOptions { Touchscreen = true }); // default: false
 | `INVALID_CONFIG` | `Touchscreen = true` on a persistent context such as `Connect.ReconnectEndpoint` or a provider with `Scope = BrowserProviderScope.Attempt`. |
 | `UNSUPPORTED_CAPABILITY` | `Touchscreen = true` with `BrowserName.Firefox` or `BrowserName.Webkit`, when the engine is built. |
 | `ACTION_FAILED` | A touch swipe is too short to pan, lacks visible room, or, for a swipe on an element, starts under another element. A swipe between two points checks distance only. |
-| `ACTION_FAILED` | A touch `DragToAsync()` whose target is off screen or covered once the source is in view, since `DragToAsync()` doesn't scroll to the target. |
+| `ACTION_FAILED` | A touch `DragToAsync()` whose target is covered, or doesn't fit on screen together with the source, since `DragToAsync()` doesn't scroll once the finger is down. |
 | `ACTION_FAILED` | A tap, long press, drag, or swipe cut short by the action's `Timeout`. The active touch is cancelled before the action fails. |
 
 #### Per-context options

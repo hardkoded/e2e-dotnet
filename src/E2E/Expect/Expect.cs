@@ -1267,7 +1267,7 @@ public sealed class LocatorExpect
 
         /// <summary>
         /// Roles whose node carries a value: the editable roles plus the controls a platform reports a value
-        /// for without taking typed text (a range input, a number stepper, a multiple select and its options).
+        /// for without taking typed text (a range input, a number stepper, a multiple select).
         /// </summary>
         private static readonly HashSet<string> ValueRoles =
         [
@@ -1277,7 +1277,6 @@ public sealed class LocatorExpect
             "spinbutton",
             "slider",
             "listbox",
-            "option",
         ];
 
         private readonly bool _normalize;

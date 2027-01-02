@@ -1367,7 +1367,9 @@ public sealed class Locator
 
     /// <summary>
     /// Drags the node onto <paramref name="target"/>. The drop target resolves inside the retry, so a target that changes under the
-    /// drag is resolved again along with the source.
+    /// drag is resolved again along with the source. If the drop target is in the page but hidden until the source is pressed, locate it with
+    /// <c>GetByTestId()</c> or a web selector: a role query skips hidden elements, so the drag fails with <c>LOCATOR_NOT_FOUND</c> before the
+    /// press. A target that the press adds to the page can't be found either way.
     /// </summary>
     /// <exception cref="TestException"><paramref name="target"/> is a locator of another screen (<c>INVALID_LOCATOR</c>).</exception>
     public Task DragToAsync(
@@ -1489,7 +1491,9 @@ public sealed class Locator
     /// each code point is its own call, with the delay waited between them. The whole call shares one <see cref="ActionOptions.Timeout"/>: a
     /// pause is cut at the deadline, no character is sent past it, and the call fails with <c>ACTION_FAILED</c> naming how many it typed. A target
     /// whose engine declares no keyboard, or does not declare <c>focus</c>, is refused with <c>UNSUPPORTED_CAPABILITY</c> before any node
-    /// resolves. A secret is not typed as keystrokes; pass it to <see cref="FillAsync(Secret, ActionOptions, CancellationToken)"/>.
+    /// resolves. A secret is not typed as keystrokes; pass it to <see cref="FillAsync(Secret, ActionOptions, CancellationToken)"/>. On the
+    /// web, a field that already has focus takes the text at its caret. An <c>email</c> or <c>number</c> input has no caret position to set,
+    /// so the browser decides where the text goes.
     /// </summary>
     public Task PressSequentiallyAsync(
         string text,
@@ -1699,6 +1703,10 @@ public sealed class Locator
         return ActAsync(new LocatorAction.SetInputFilePayloads(snapshots), options, cancellationToken);
     }
 
+    /// <summary>
+    /// Focuses the node. On the web, a text field, textarea, or contenteditable element that did not have focus gets its caret at the end of
+    /// its content. A focus handler on the page that selects the content still applies.
+    /// </summary>
     public Task FocusAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         return ActAsync(new LocatorAction.Focus(), options, cancellationToken);
