@@ -79,11 +79,11 @@ public sealed class GrammarTypeToolReplaceContractTests
 
     private void AssertCalls(params object?[][] expected) => Assert.Equal(expected, _calls);
 
-    private static TestException NotFillable() =>
+    private static TestException NotFillable(string refusal = "the node is not an input") =>
         new(
             "ACTION_FAILED",
             "fill failed",
-            new EngineException(EngineErrorCodes.NotActionable, "the node is not an input", retryable: false)
+            new EngineException(EngineErrorCodes.NotActionable, refusal, retryable: false)
         );
 
     [Fact]
@@ -317,15 +317,27 @@ public sealed class GrammarTypeToolReplaceContractTests
         );
     }
 
-    [Fact]
-    public async Task Rethrows_the_original_not_fillable_error_without_calling_tap_when_the_engine_lacks_tap()
+    [Theory]
+    [InlineData("the engine lacks tap", false, "the node is not an input")]
+    [InlineData(
+        "the node is a native select",
+        true,
+        "Element is not an <input>, <textarea> or [contenteditable] element: it is a <select>, so select one of its options instead"
+    )]
+    public async Task Rethrows_the_original_not_fillable_error_without_calling_tap_when(
+        string reason,
+        bool tap,
+        string refusal
+    )
     {
-        var context = Context(ExecutorVerb.Type, ExecutorVerb.TypeText)
-            .On("TypeAsync", _ => Task.FromException(NotFillable()));
+        var context = Context(
+                tap ? [ExecutorVerb.Tap, ExecutorVerb.Type, ExecutorVerb.TypeText] : [ExecutorVerb.Type, ExecutorVerb.TypeText]
+            )
+            .On("TypeAsync", _ => Task.FromException(NotFillable(refusal)));
         var result = await CallAsync(Tools(context), "type", new { target = "n1", value = "a" });
         AssertCalls();
         Assert.StartsWith("type #n1 failed: ACTION_FAILED: fill failed", result.Content, StringComparison.Ordinal);
-        Assert.True(global::E2E.LoopGuards.IsFailedResult("type", result.Content));
+        Assert.True(global::E2E.LoopGuards.IsFailedResult("type", result.Content), reason);
     }
 
     [Fact]

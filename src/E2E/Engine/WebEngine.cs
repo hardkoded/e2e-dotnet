@@ -10287,7 +10287,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
                     else
                     {
+                        var hadFocus = await PageWorld
+                            .ElementEvaluateAsync<bool>(element, PageScript.CaretToEndBeforeFocus)
+                            .ConfigureAwait(false);
                         await element.FocusAsync().ConfigureAwait(false);
+                        if (!hadFocus)
+                        {
+                            await PageWorld
+                                .ElementEvaluateAsync<JsonElement?>(element, PageScript.CaretToEndAfterFocus)
+                                .ConfigureAwait(false);
+                        }
                     }
 
                     break;
@@ -10340,6 +10349,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
+                await RefuseSelectFillAsync(element, ex).ConfigureAwait(false);
                 failure = ex;
             }
             finally
@@ -10373,6 +10383,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (failure is not null)
             {
                 throw failure;
+            }
+        }
+
+        // Upstream's checkEditable points a fill of a <select> at selectOption. Playwright refuses it without the hint.
+        private static async Task RefuseSelectFillAsync(IElementHandle element, Exception failure)
+        {
+            if (!failure.Message.Contains("Element is not an <input>", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var isSelect = await PageWorld
+                .ElementEvaluateAsync<bool>(element, "(node) => node instanceof HTMLSelectElement")
+                .ConfigureAwait(false);
+            if (isSelect)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    "Element is not an <input>, <textarea> or [contenteditable] element: it is a <select>, so select one of its options instead",
+                    retryable: false,
+                    failure
+                );
             }
         }
 
@@ -13725,20 +13757,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     if (state.ValueKind == System.Text.Json.JsonValueKind.String)
                     {
-                        throw state.GetString() == "detached"
-                            ? new EngineException(
+                        if (state.GetString() == "detached")
+                        {
+                            throw new EngineException(
                                 EngineErrorCodes.NodeStale,
                                 verb + ": element is not attached to the DOM",
                                 retryable: true
-                            )
-                            : new EngineException(
+                            );
+                        }
+
+                        var known = await PageWorld.CheckedInAxTreeAsync(control!).ConfigureAwait(false);
+                        return known is { } stated
+                            ? (stated, null)
+                            : throw new EngineException(
                                 EngineErrorCodes.NotActionable,
                                 verb + ": Not a checkbox or radio button",
                                 retryable: false
                             );
                     }
 
-                    return (state.GetProperty("checked").GetBoolean(), state.GetProperty("radio").GetString());
+                    var now = state.GetProperty("checked").GetBoolean();
+                    if (state.TryGetProperty("unstated", out var unstated) && unstated.GetBoolean())
+                    {
+                        now = await PageWorld.CheckedInAxTreeAsync(control!).ConfigureAwait(false) ?? false;
+                    }
+
+                    return (now, state.GetProperty("radio").GetString());
                 }
 
                 var (initialChecked, radio) = await ReadAsync().ConfigureAwait(false);

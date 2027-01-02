@@ -1381,9 +1381,7 @@ public sealed class Locator
         return ActAsync(
             "locator.dragTo",
             async (deadline, token) =>
-                new LocatorAction.DragTo(
-                    (await target.ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false)).Ref
-                ),
+                new LocatorAction.DragTo((await target.ResolveDropTargetAsync(deadline, token).ConfigureAwait(false)).Ref),
             options,
             null,
             null,
@@ -1744,7 +1742,7 @@ public sealed class Locator
             ? ""
             : throw new TestException(
                 "ACTION_FAILED",
-                $"Node is not an <input>, <textarea> or <select> element: {Query.Describe()}"
+                $"Node is not an <input>, <textarea> or <select> element, or it labels a secure field whose value is withheld: {Query.Describe()}"
             );
     }
 
@@ -2223,6 +2221,26 @@ public sealed class Locator
     /// </summary>
     internal Task<SemanticNode> ResolveExactlyOneAsync(Deadline deadline, CancellationToken token) =>
         _screen.Engine.ResolveExactlyOneAsync(Query, deadline, token);
+
+    // A drop zone the press shows matches no role query before it (upstream's hintHiddenDropTarget).
+    private async Task<SemanticNode> ResolveDropTargetAsync(Deadline deadline, CancellationToken token)
+    {
+        try
+        {
+            return await ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false);
+        }
+        catch (TestException cause)
+            when (cause.Code == "LOCATOR_NOT_FOUND" && Query.ExpressionHints().Role is not null)
+        {
+            var message = TextRules.WithHint(
+                cause.Message,
+                "a role query never matches a hidden element, so locate a drop target that stays hidden until the source is pressed with getByTestId() or screen.locator()"
+            );
+            throw cause.InnerException is { } inner
+                ? new TestException(cause.Code, message, inner) { Details = cause.Details }
+                : new TestException(cause.Code, message) { Details = cause.Details };
+        }
+    }
 
     private static string StateName(WaitForState state) =>
         state switch

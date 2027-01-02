@@ -2210,7 +2210,10 @@ internal static class PageScript
             ["checkbox", "menuitemcheckbox", "menuitemradio", "option", "radio", "switch", "treeitem"].includes(token)) ??
             (control instanceof HTMLOptionElement ? "option" : "");
           if (role === "") return "uncheckable";
-          return { checked: (attr(control, "aria-checked") ?? "").toLowerCase() === "true", radio: role === "radio" ? "aria" : null };
+          const aria = (attr(control, "aria-checked") ?? "").toLowerCase();
+          const radio = role === "radio" ? "aria" : null;
+          // A role that states neither leaves the state to the accessibility tree, which knows one set through ElementInternals.
+          return { checked: aria === "true", radio, unstated: !["true", "false", "mixed"].includes(aria) };
         }
         """;
 
@@ -2243,31 +2246,96 @@ internal static class PageScript
         }
         """;
 
-    // Reports the state a native checkbox or radio ends in, from the trusted change event it fires, before its page closes (upstream's
-    // watchChange, actions.ts). Returns null for any other control. The entry's promise resolves with the box's checked state, or null at `ms`
-    // or when stopped. The event is listened for on the window, or on the shadow root of a box inside one, with the timers the page's clock keeps.
+    // Reports the state a native checkbox or radio ends in, before its page closes (upstream's reportChecked, node-ops.ts). Returns null for
+    // any other control. The entry's promise resolves with the box's checked state, or null at `ms` or when stopped. Only the change of a
+    // trusted click that reached the box while its page was open counts, and the box is read after the app's own change listeners: the
+    // report listener moves behind them as the event arrives, so an app that reverts the box is seen. The timers are the ones the page's
+    // clock keeps.
     public const string WatchChange = """
         (control, ms) => {
           if (!(control instanceof HTMLInputElement)) return null;
           const input = control;
           const root = input.getRootNode();
-          const scope = root instanceof ShadowRoot ? root : window;
+          const last = root instanceof ShadowRoot ? root : window;
           const timers = window.__pwClock?.builtins ?? window;
           let resolve = () => undefined;
           const promise = new Promise((r) => {
             resolve = r;
           });
+          let landedOpen = false;
+          let timer;
           const done = (state) => {
-            scope.removeEventListener("change", changed);
             timers.clearTimeout(timer);
+            window.removeEventListener("click", clicked, true);
+            input.removeEventListener("click", clicked, true);
+            last.removeEventListener("change", arriving, true);
+            last.removeEventListener("change", changed);
             resolve(state);
           };
-          const changed = (event) => {
-            if (event.isTrusted && event.target === input) done(Reflect.get(HTMLInputElement.prototype, "checked", input) === true);
+          const clicked = (event) => {
+            if (event.composedPath().includes(input)) landedOpen = event.isTrusted && !window.closed;
           };
-          scope.addEventListener("change", changed);
-          const timer = timers.setTimeout(() => done(null), ms);
+          const changed = (event) => {
+            if (!landedOpen || !event.isTrusted || event.target !== input) return;
+            done(Reflect.get(HTMLInputElement.prototype, "checked", input) === true);
+          };
+          const arriving = (event) => {
+            if (!event.isTrusted || event.target !== input) return;
+            last.removeEventListener("change", changed);
+            last.addEventListener("change", changed);
+          };
+          window.addEventListener("click", clicked, true);
+          input.addEventListener("click", clicked, true);
+          last.addEventListener("change", arriving, true);
+          timer = timers.setTimeout(() => done(null), Math.min(Math.max(1, ms), 2 ** 31 - 1));
           return { promise, stop: () => done(null) };
+        }
+        """;
+
+    // The caret half of upstream's focus (node-ops.ts) that runs before it: a text field or textarea that does not hold focus gets its caret
+    // at the end, so typing appends and a focus handler that selects the content still wins. Answers whether it held focus already.
+    public const string CaretToEndBeforeFocus = """
+        (target) => {
+          const root = Node.prototype.getRootNode.call(target);
+          if ((root instanceof Document || root instanceof ShadowRoot) && root.activeElement === target) return true;
+          if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== null) {
+            const end = target.value.length;
+            if (target.selectionStart !== end || target.selectionEnd !== end) target.setSelectionRange(end, end);
+          }
+          return false;
+        }
+        """;
+
+    // The half that runs after it: a contenteditable element that took focus gets its caret after its last editable content, unless the app
+    // selected some of it.
+    public const string CaretToEndAfterFocus = """
+        (target) => {
+          const root = Node.prototype.getRootNode.call(target);
+          if (!(root instanceof Document || root instanceof ShadowRoot) || root.activeElement !== target) return;
+          if (!(target instanceof HTMLElement && target.isContentEditable) || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+          const doc = target.ownerDocument;
+          const selection = doc.getSelection();
+          const anchor = selection?.anchorNode ?? null;
+          if (selection === null || (!selection.isCollapsed && anchor !== null && target.contains(anchor))) return;
+          const walker = doc.createTreeWalker(target, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+            acceptNode: (at) => {
+              if (at.parentElement?.isContentEditable !== true) return NodeFilter.FILTER_REJECT;
+              if (at.nodeType === Node.TEXT_NODE) return /\S/.test(at.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+              return at.tagName === "BR" || !at.isContentEditable ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+            },
+          });
+          let last = null;
+          for (let at = walker.nextNode(); at !== null; at = walker.nextNode()) last = at;
+          const parent = last?.parentNode ?? null;
+          if (last === null || parent === null) {
+            selection.selectAllChildren(target);
+            selection.collapseToEnd();
+          } else if (last.nodeType === Node.TEXT_NODE) {
+            selection.collapse(last, last.data.length);
+          } else {
+            const index = [...parent.childNodes].indexOf(last);
+            selection.collapse(parent, last.tagName === "BR" ? index : index + 1);
+          }
         }
         """;
 

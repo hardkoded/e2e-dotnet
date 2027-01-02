@@ -824,7 +824,7 @@ public sealed class LocatorExpect
                 if (actual is null)
                 {
                     // No sample of a node without the field can answer, so the matcher fails negated or not.
-                    return new Verdict(null, "no " + field.Label + " (not a form control)");
+                    return new Verdict(null, "no " + field.Label + " (not a form control, or a label of a secure field whose value is withheld)");
                 }
 
                 return new Verdict(field.Compare(actual, pattern, ignoreCase), field.Label + " " + field.Print(actual));

@@ -23,7 +23,12 @@ internal static class Checked
         }
 
         parameters["fetchRelatives"] = false;
-        var result = await session.SendAsync("Accessibility.getPartialAXTree", parameters);
+        return StateOf(await session.SendAsync("Accessibility.getPartialAXTree", parameters));
+    }
+
+    /// <summary>The checked state an <c>Accessibility.getPartialAXTree</c> answer gives its first node, for a caller with a session of another kind.</summary>
+    internal static bool? StateOf(JsonElement result)
+    {
         if (
             result.ValueKind != JsonValueKind.Object
             || !result.TryGetProperty("nodes", out var nodes)

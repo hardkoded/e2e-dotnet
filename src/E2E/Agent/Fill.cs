@@ -46,6 +46,7 @@ internal static partial class Fill
             if (
                 current is E2EException { Code: EngineErrorCodes.NotActionable }
                 && NotFillable().IsMatch(current.Message)
+                && !current.Message.Contains("it is a <select>", StringComparison.Ordinal)
             )
             {
                 return true;
