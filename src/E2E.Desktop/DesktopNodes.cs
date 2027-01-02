@@ -593,7 +593,7 @@ public static partial class DesktopNodes
             var disabled = HasState(node, "disabled");
             if (node.RefId is not null && node.AvailableActions?.Contains("Scroll") == true && !hidden && !disabled)
             {
-                IReadOnlyList<string> axes = node.ScrollAxes ?? ["vertical", "horizontal"];
+                IReadOnlyList<string> axes = node.ScrollAxes ?? [];
                 var centred = scrollersOffCenter == 0 && HoldsPoint(rect, center);
                 if (axes.Contains("vertical"))
                 {

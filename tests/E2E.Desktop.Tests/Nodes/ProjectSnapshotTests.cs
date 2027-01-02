@@ -337,6 +337,7 @@ public sealed class ProjectSnapshotTests
                 name,
                 refId: reference,
                 actions: ["Scroll"],
+                scrollAxes: ["vertical", "horizontal"],
                 children: [Node("button", $"{name} item", refId: $"{reference}b")]
             );
         var screen = Project(
@@ -422,9 +423,23 @@ public sealed class ProjectSnapshotTests
                 [
                     Node("table", "Filters", refId: "@s:e1", actions: ["Select"]),
                     Node("list", "Sidebar", refId: "@s:e2", actions: ["Select"]),
-                    Node("scrollarea", "Drawer", refId: "@s:e3", states: ["offscreen"], actions: ["Scroll"]),
-                    Node("scrollarea", "Archive", refId: "@s:e4", states: ["disabled"], actions: ["Scroll"]),
-                    Node("group", "Posts", refId: "@s:e5", actions: ["Scroll"]),
+                    Node(
+                        "scrollarea",
+                        "Drawer",
+                        refId: "@s:e3",
+                        states: ["offscreen"],
+                        actions: ["Scroll"],
+                        scrollAxes: ["vertical", "horizontal"]
+                    ),
+                    Node(
+                        "scrollarea",
+                        "Archive",
+                        refId: "@s:e4",
+                        states: ["disabled"],
+                        actions: ["Scroll"],
+                        scrollAxes: ["vertical", "horizontal"]
+                    ),
+                    Node("group", "Posts", refId: "@s:e5", actions: ["Scroll"], scrollAxes: ["vertical", "horizontal"]),
                 ]
             )
         );

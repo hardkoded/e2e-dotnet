@@ -768,6 +768,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
                         role = "scrollarea",
                         ref_id = "@s9:e1",
                         available_actions = new[] { "Scroll" },
+                        scroll_axes = new[] { "vertical", "horizontal" },
                     },
                 },
             }
@@ -872,6 +873,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
                             name = id,
                             ref_id = $"@{id}:e1",
                             available_actions = new[] { "Scroll" },
+                            scroll_axes = new[] { "vertical", "horizontal" },
                         },
                     },
                 }
