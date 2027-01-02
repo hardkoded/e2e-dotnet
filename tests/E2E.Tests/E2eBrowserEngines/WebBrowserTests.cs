@@ -492,7 +492,8 @@ public sealed class WebBrowserTests
         BrowserName browser
     )
     {
-        if (!await InstalledAsync(browser))
+        // Playwright's WebKit has no size limit on macOS.
+        if (!await InstalledAsync(browser) || (browser == BrowserName.Webkit && OperatingSystem.IsMacOS()))
         {
             return;
         }

@@ -179,24 +179,11 @@ internal static partial class ScreenshotAssertion
             }
 
             var corner = crop ?? new ImageBox(0, 0, image.Width, image.Height);
-
             var painted = (await MaskBoxesAsync(cancellationToken).ConfigureAwait(false))
                 .Select(
                     IReadOnlyList<ImageBox> (rects) =>
                         rects
-                            .Select(rect =>
-                            {
-                                var box = ScaleBox(Shift(rect, scroll), boxScale);
-                                return ImageOps.ClipBox(
-                                    corner.Width,
-                                    corner.Height,
-                                    box with
-                                    {
-                                        X = box.X - corner.X,
-                                        Y = box.Y - corner.Y,
-                                    }
-                                );
-                            })
+                            .Select(rect => PaintedBox(ScaleBox(Shift(rect, scroll), boxScale), image, corner))
                             .OfType<ImageBox>()
                             .ToList()
                 )
@@ -231,6 +218,19 @@ internal static partial class ScreenshotAssertion
                 ? new Capture(ImageOps.CropImage(image, clipped), null, MovedSince(new Boxes(clipped, painted)))
                 : keep.Outside(image);
         }
+
+        /// <summary>
+        /// A mask's box in the kept part of the image. Its edges are rounded to pixels on the uncut image, before the corner is taken off, so
+        /// the crop never changes which pixels a mask covers.
+        /// </summary>
+        private static ImageBox? PaintedBox(BoundingBox box, RgbaImage image, ImageBox corner) =>
+            ImageOps.ClipBox(image.Width, image.Height, box) is { } whole
+                ? ImageOps.ClipBox(
+                    corner.Width,
+                    corner.Height,
+                    new BoundingBox(whole.X - corner.X, whole.Y - corner.Y, whole.Width, whole.Height)
+                )
+                : null;
 
         /// <summary>The boxes each mask's matches have now, one list a mask. Upstream's <c>maskBoxes</c>.</summary>
         private async Task<List<List<BoundingBox>>> MaskBoxesAsync(CancellationToken cancellationToken)
