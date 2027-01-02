@@ -458,6 +458,74 @@ public sealed class WebBrowserTests
         Assert.Equal("""["Mozilla/5.0 e2e","Mozilla/5.0 e2e",false]""", agents.GetRawText());
     }
 
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Taps_buttons_inside_a_CSS_zoomed_iframe_and_a_frame_nested_in_it_and_refuses_them_where_an_overlay_in_the_zoomed_frame_covers_them(
+        BrowserName browser
+    )
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await StartSiteAsync();
+        await using var client = await LaunchAsync(browser, site.Url);
+        var screen = client.Screen;
+        var web = Assert.IsType<WebContext>(client);
+        await screen.NavigateAsync("/");
+        static string Press(string name) => $"onclick=\"top.document.title = '{name}'\"";
+        var nested =
+            $"<body style=\"margin:0\"><button style=\"position:absolute;left:20px;top:20px;width:80px;height:30px\" {Press("Inner")}>Inner</button>";
+        var html =
+            $"<body style=\"margin:0\"><button style=\"position:absolute;left:5px;top:5px;width:80px;height:30px\" {Press("Go")}>Go</button>"
+            + $"<div class=\"cover\" hidden style=\"position:absolute;left:35px;top:5px;width:20px;height:30px\" {Press("covered")}></div>"
+            + $"<iframe srcdoc=\"{nested.Replace("\"", "&quot;", StringComparison.Ordinal)}\" style=\"position:absolute;left:60px;top:120px;width:200px;height:100px;border:0\"></iframe>"
+            + $"<div class=\"cover\" hidden style=\"position:absolute;left:100px;top:140px;width:40px;height:30px\" {Press("covered")}></div>";
+        await web.EvaluateAsync<object>(
+            """
+            (html) => {
+              const frame = document.body.appendChild(document.createElement('iframe'));
+              frame.style.cssText = 'zoom:1.5;width:400px;height:300px;border:0';
+              frame.srcdoc = html;
+              return null;
+            }
+            """,
+            html
+        );
+        var zoomed = screen.Members<WebScreenMembers>().FrameLocator("iframe");
+        var buttons = new[]
+        {
+            ("Go", zoomed.GetByRole("button", "Go")),
+            ("Inner", zoomed.FrameLocator("iframe").GetByRole("button", "Inner")),
+        };
+        foreach (var (name, button) in buttons)
+        {
+            await button.TapAsync();
+            Assert.Equal(name, await web.EvaluateAsync<string>("() => document.title"));
+        }
+
+        await web.EvaluateAsync<object>(
+            """
+            () => {
+              document.title = '';
+              for (const cover of document.querySelector('iframe').contentDocument.querySelectorAll('.cover')) cover.hidden = false;
+              return null;
+            }
+            """
+        );
+        foreach (var (_, button) in buttons)
+        {
+            var refused = await Assert.ThrowsAsync<TestException>(() =>
+                button.TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(2) })
+            );
+            Assert.Equal("ACTION_FAILED", refused.Code);
+        }
+
+        Assert.Equal("", await web.EvaluateAsync<string>("() => document.title"));
+    }
+
     private static async Task<bool> InstalledAsync(BrowserName name)
     {
         using var playwright = await Playwright.CreateAsync();

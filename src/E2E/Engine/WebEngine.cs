@@ -2735,16 +2735,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                 await budget
                                                     .WithinAsync(
                                                         NavigationError.RaiseAsync(
-                                                            UnlessDocumentFailsAsync(Page, resolved, page =>
-                                                                page.GotoAsync(
-                                                                    resolved,
-                                                                    new PageGotoOptions
-                                                                    {
-                                                                        WaitUntil = until,
-                                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                                    }
-                                                                )
-                                                            ),
+                                                            () =>
+                                                                UnlessDocumentFailsAsync(Page, resolved, page =>
+                                                                    page.GotoAsync(
+                                                                        resolved,
+                                                                        new PageGotoOptions
+                                                                        {
+                                                                            WaitUntil = until,
+                                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                                        }
+                                                                    )
+                                                                ),
+                                                            Page,
                                                             resolved,
                                                             budget
                                                         )
@@ -6458,16 +6460,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 await budget
                                     .WithinAsync(
                                         NavigationError.RaiseAsync(
-                                            UnlessDocumentFailsAsync(Page, url, page =>
-                                                page.GotoAsync(
-                                                    url,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = until,
-                                                        Timeout = budget.FullPlaywrightTimeout,
-                                                    }
-                                                )
-                                            ),
+                                            () =>
+                                                UnlessDocumentFailsAsync(Page, url, page =>
+                                                    page.GotoAsync(
+                                                        url,
+                                                        new PageGotoOptions
+                                                        {
+                                                            WaitUntil = until,
+                                                            Timeout = budget.FullPlaywrightTimeout,
+                                                        }
+                                                    )
+                                                ),
+                                            Page,
                                             url,
                                             budget
                                         )
@@ -6546,7 +6550,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                         NavigationError.RaiseAsync(
                                             // A replaced page whose history did not come back has no document to reload: it loads the
                                             // crashed one's URL.
-                                            crashedUrl is null
+                                            () => crashedUrl is null
                                             || page.Url == crashedUrl
                                                 ? page.ReloadAsync(
                                                     new PageReloadOptions
@@ -6563,6 +6567,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                         Timeout = budget.FullPlaywrightTimeout,
                                                     }
                                                 ),
+                                            page,
                                             crashedUrl ?? page.Url,
                                             budget
                                         )
@@ -10415,6 +10420,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private static async Task RequireFocusInHostAsync(IElementHandle element, OperationBudget budget)
         {
             budget.ThrowIfExpired();
+            var isPart = await budget
+                .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsEditorPart))
+                .ConfigureAwait(false);
             var check = PageWorld.ElementEvaluateAsync<bool>(element, PageScript.FocusInHost);
             await budget.WithinAsync(check).ConfigureAwait(false);
             if (!await check.ConfigureAwait(false))
@@ -10423,6 +10431,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     EngineErrorCodes.NotActionable,
                     "the element did not keep keyboard focus (the app moved it), so the input would reach another element",
                     retryable: false
+                );
+            }
+
+            // An editor that rebuilt its content as it took focus leaves this part detached, and Playwright would fill the whole editor
+            // (upstream's live() in fill): the locator finds the rebuilt part again.
+            if (isPart && !await ConnectedAsync(element).ConfigureAwait(false))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the editor rebuilt its content as it took focus; locate the part again",
+                    retryable: true
                 );
             }
 

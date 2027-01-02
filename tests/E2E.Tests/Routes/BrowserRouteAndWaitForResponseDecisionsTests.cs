@@ -1172,6 +1172,79 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
+    public Task Completes_a_tap_on_a_download_204_or_external_scheme_link_while_the_page_is_still_loading() =>
+        WithRoutesAsync(async routes =>
+        {
+            await routes.Context.GotoAsync("/loading-links", new() { WaitUntil = GotoWaitUntil.DomContentLoaded });
+            try
+            {
+                foreach (var name in new[] { "Download report", "Ping", "Compose" })
+                {
+                    await routes.Engine.PerformAsync(
+                        await LinkAsync(routes, name),
+                        new LocatorAction.Tap(),
+                        OperationContext.Test with { Timeout = TimeSpan.FromSeconds(5) },
+                        CancellationToken.None
+                    );
+                    Assert.Equal(routes.Site.Origin + "/loading-links", await routes.Context.UrlAsync());
+                }
+            }
+            finally
+            {
+                routes.Site.CloseAllConnections();
+            }
+        });
+
+    [Fact]
+    public Task Keeps_waiting_after_a_tap_on_a_still_loading_page_when_the_link_navigation_replaces_the_one_its_click_handler_started() =>
+        WithRoutesAsync(async routes =>
+        {
+            await routes.Context.RouteAsync("**/next", async route =>
+            {
+                // Held long enough that a tap that gave up on the aborted request would return on the old page.
+                await Task.Delay(500);
+                await route.FulfillAsync(
+                    new RouteFulfillResponse { ContentType = "text/html", Body = "<title>Next</title>" }
+                );
+            });
+            await routes.Context.GotoAsync("/loading-links", new() { WaitUntil = GotoWaitUntil.DomContentLoaded });
+            try
+            {
+                await routes.Context.EvaluateAsync<object>(
+                    """
+                    () => {
+                      const link = document.createElement('a');
+                      link.href = '/next';
+                      link.textContent = 'Next';
+                      link.addEventListener('click', () => location.assign('/stalled-nav'));
+                      document.body.append(link);
+                    }
+                    """
+                );
+                await routes.Engine.PerformAsync(
+                    await LinkAsync(routes, "Next"),
+                    new LocatorAction.Tap(),
+                    OperationContext.Test with { Timeout = TimeSpan.FromSeconds(5) },
+                    CancellationToken.None
+                );
+                Assert.Equal(routes.Site.Origin + "/next", await routes.Context.UrlAsync());
+            }
+            finally
+            {
+                routes.Site.CloseAllConnections();
+            }
+        });
+
+    private static async Task<SemanticNode> LinkAsync(RouteSession routes, string name) =>
+        Assert.Single(
+            await routes.Engine.LocateAsync(
+                WebLocators.SelectorNode($"a:text-is(\"{name}\")"),
+                TimeSpan.FromSeconds(5),
+                CancellationToken.None
+            )
+        );
+
+    [Fact]
     public Task Reads_the_loading_title_while_a_route_handler_holds_a_link_navigation() =>
         WithRoutesAsync(async routes =>
         {

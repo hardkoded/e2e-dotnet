@@ -187,6 +187,15 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                         """
                     );
                     return;
+                case "/rebuilt-editor":
+                    const string Rebuild = "this.innerHTML = 'Before <b>New</b> after'";
+                    await WriteAsync(
+                        response,
+                        "<!doctype html><div contenteditable onfocus=\""
+                            + (context.Request.Url.Query == "?microtask" ? $"queueMicrotask(() => {{ {Rebuild} }})" : Rebuild)
+                            + "\">Before <b>Old</b> after</div>"
+                    );
+                    return;
                 case "/placeholder-field":
                     await WriteAsync(
                         response,
@@ -656,7 +665,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reaches_the_field_the_app_swaps_in_as_it_takes_focus_for_focus_press_and_fill()
+    public async Task Reaches_the_field_the_app_swaps_in_as_it_takes_focus_for_focus_press_and_fill_and_fills_the_editor_part_it_rebuilds()
     {
         await using var context = await OpenAsync();
         var members = context.Screen.Members<WebScreenMembers>();
@@ -681,6 +690,15 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await context.Screen.NavigateAsync("/placeholder-field");
         await members.Locator("#temp").FillAsync("Coffee");
         Assert.Equal("Coffee", await members.Locator("#sku").InputValueAsync());
+        foreach (var rebuilt in new[] { "/rebuilt-editor", "/rebuilt-editor?microtask" })
+        {
+            await context.Screen.NavigateAsync(rebuilt);
+            await members.Locator("b").FillAsync("Typed");
+            Assert.Equal(
+                "Before Typed after",
+                await members.EvaluateAsync<string>("() => document.querySelector('[contenteditable]').textContent")
+            );
+        }
     }
 
     [Fact]

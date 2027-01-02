@@ -9,6 +9,25 @@ namespace E2E.Engine;
 
 internal static class PageScript
 {
+    // How much CSS zoom the frames above a document apply to it, which WebKit's elementFromPoint expects in its point (upstream's deepAt).
+    // Upstream reads currentCSSZoom; WebKit does not have it, so there the zoom of the frame elements is read, as far as the page can.
+    private const string InheritedZoom = """
+          const inheritedZoom = (doc) => {
+            const root = doc.documentElement;
+            let zoom = 1;
+            if (root !== null && root.currentCSSZoom !== undefined) {
+              zoom = root.currentCSSZoom / (parseFloat(getComputedStyle(root).zoom) || 1);
+            } else {
+              for (let frame = doc.defaultView; frame?.frameElement; frame = frame.parent) {
+                for (let at = frame.frameElement; at !== null; at = at.parentElement ?? at.getRootNode().host ?? null) {
+                  zoom *= parseFloat(at.ownerDocument.defaultView.getComputedStyle(at).zoom) || 1;
+                }
+              }
+            }
+            return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+          };
+        """;
+
     // Each element keeps its ref under a registry symbol for the life of the
     // document, so a ref the model saw stays valid in the next observation.
     // The host passes the next free number, so refs never repeat across
@@ -712,6 +731,7 @@ internal static class PageScript
     /// </summary>
     public const string TouchProbe = $$"""
         async (element, args) => {
+          {{InheritedZoom}}
           const op = args.op;
           const doc = element.ownerDocument;
           const view = doc.defaultView ?? window;
@@ -863,8 +883,11 @@ internal static class PageScript
             const box = el.getBoundingClientRect();
             return box.width > 0 && box.height > 0;
           };
-          const deepAt = (x, y) => {
+          const deepAt = (clientX, clientY) => {
             if (typeof doc.elementFromPoint !== "function") return null;
+            const scale = inheritedZoom(doc);
+            const x = clientX * scale;
+            const y = clientY * scale;
             let hit = doc.elementFromPoint(x, y);
             let depth = 0;
             while (hit !== null && depth < 32) {
@@ -1653,8 +1676,9 @@ internal static class PageScript
     /// <c>startsHtmlDrag</c> in <c>web/src/chromium/in-page/node-ops.ts</c>: an element under the point (or above it) is draggable or has
     /// <c>-webkit-user-drag: element</c>, or it holds a selection that is not collapsed. Runs on the drag's source element.
     /// </summary>
-    public const string StartsHtmlDrag = """
+    public const string StartsHtmlDrag = $$"""
         (element, args) => {
+          {{InheritedZoom}}
           const doc = element.ownerDocument;
           const view = doc.defaultView ?? window;
           const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
@@ -1665,8 +1689,11 @@ internal static class PageScript
             const parent = at.parentNode;
             return parent !== null && parent.nodeType === 11 && "host" in parent ? parent.host : null;
           };
-          const deepAt = (x, y) => {
+          const deepAt = (clientX, clientY) => {
             if (typeof doc.elementFromPoint !== "function") return null;
+            const scale = inheritedZoom(doc);
+            const x = clientX * scale;
+            const y = clientY * scale;
             let hit = doc.elementFromPoint(x, y);
             let depth = 0;
             while (hit !== null && depth < 32) {
@@ -1822,8 +1849,9 @@ internal static class PageScript
     /// it or an ancestor is animating, and can scroll it into view on an alignment. Upstream's <c>FRAME_BOX</c> in <c>web/src/chromium/page.ts</c>.
     /// Runs on the iframe element handle in its parent document.
     /// </summary>
-    public const string FramePoint = """
+    public const string FramePoint = $$"""
         (el, args) => {
+          {{InheritedZoom}}
           const x = args.x;
           const y = args.y;
           const hitTest = args.hitTest === true;
@@ -2008,10 +2036,13 @@ internal static class PageScript
           };
           const checkHit = (point) => {
             if (typeof el.checkVisibility === "function" && !el.checkVisibility({ visibilityProperty: true })) return false;
-            let at = document.elementFromPoint(point.x, point.y);
+            const scale = inheritedZoom(document);
+            const x = point.x * scale;
+            const y = point.y * scale;
+            let at = document.elementFromPoint(x, y);
             for (let depth = 0; at !== null && depth < 32; depth += 1) {
               const shadow = at.shadowRoot ?? closedRoots?.get(at);
-              const found = shadow?.elementFromPoint(point.x, point.y) ?? null;
+              const found = shadow?.elementFromPoint(x, y) ?? null;
               if (found === null || found === at) break;
               at = found;
             }
@@ -2413,6 +2444,15 @@ internal static class PageScript
         }
         """;
 
+    // Whether the node is a part inside a contenteditable editing host, not the host itself (upstream's `whole` in fill, negated).
+    public const string IsEditorPart = """
+        (target) => {
+          if (!(target instanceof HTMLElement && target.isContentEditable) || target.matches("input, textarea, select")) return false;
+          const root = target.ownerDocument.documentElement;
+          return target.parentElement?.isContentEditable === true && target.parentElement !== root;
+        }
+        """;
+
     // Focuses a contenteditable editing host, then the target, and answers whether the input stays with the host: focus on an
     // editable element of the same host counts, a non-editable control or a field, frame or shadow host does not (upstream's
     // editingHost, focusInHost and takesOwnInput in node-ops.ts). An element that is not ready is left to the fill, which waits
@@ -2515,8 +2555,9 @@ internal static class PageScript
     // reaches it through the label. Returns that label, or null to click the control itself. The choice reads the control and its labels
     // only, past anything else on top (a loading mask, a modal): Playwright's checks on the label wait that out, or fail on it. Throws the
     // argument, UNRENDERED, while none of them is rendered (a dialog not open yet), since nothing tells the two apart then.
-    public const string PickStandIn = """
+    public const string PickStandIn = $$"""
         (node, unrendered) => {
+          {{InheritedZoom}}
           const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
           if (!(node instanceof HTMLInputElement) || (type !== "checkbox" && type !== "radio") || node.matches(":disabled")) {
             return null;
@@ -2534,8 +2575,11 @@ internal static class PageScript
           const doc = node.ownerDocument;
           const view = doc.defaultView;
           const parentOf = (at) => at.assignedSlot ?? at.parentElement ?? (at.parentNode instanceof ShadowRoot ? at.parentNode.host : null);
-          const deepAt = (x, y) => {
+          const deepAt = (clientX, clientY) => {
             if (typeof doc.elementFromPoint !== "function") return null;
+            const scale = inheritedZoom(doc);
+            const x = clientX * scale;
+            const y = clientY * scale;
             let hit = doc.elementFromPoint(x, y);
             let depth = 0;
             while (hit !== null && depth < 32) {
