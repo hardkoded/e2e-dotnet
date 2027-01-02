@@ -265,6 +265,149 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Names_a_match_or_mask_that_moved_between_screenshots_and_fails_a_match_that_never_held_still_in_view_without_a_scroll_error()
+    {
+        var shift = 0;
+        var statusReads = 0;
+        static SemanticNode Node(string id, BoundingBox rect, bool hidden = false) =>
+            new(new NodeRef(id, ""), Role: id, Name: id, States: new SemanticNodeStates(Hidden: hidden), Rect: rect);
+        var engine = new ScreenEngine
+        {
+            LocateNodes = expression =>
+            {
+                var described = expression.Describe();
+                if (described.Contains("\"region\"", StringComparison.Ordinal))
+                {
+                    return [Node("region", new BoundingBox(90 + (shift / 40d), 40, 100, 50))];
+                }
+
+                if (described.Contains("\"image\"", StringComparison.Ordinal))
+                {
+                    return [Node("image", new BoundingBox(110 + shift, 55, 10, 10))];
+                }
+
+                if (described.Contains("\"status\"", StringComparison.Ordinal))
+                {
+                    statusReads++;
+                    return [Node("status", new BoundingBox(300 + shift, 10, 50, 10), statusReads == 1)];
+                }
+
+                var button = described.Contains("\"button\"", StringComparison.Ordinal);
+                var rect = button ? ScreenEngine.Button : new BoundingBox(300, 10, 50, 10);
+                return [Node(button ? "button" : "clock", rect with { X = rect.X + shift })];
+            },
+            OnObservePixels = () => shift = 4 - shift,
+            OnPerform = async (node, action, call) =>
+            {
+                if (action is not LocatorAction.ScrollIntoView)
+                {
+                    return;
+                }
+
+                if (node.Id == "status")
+                {
+                    await Task.Delay(call.Timeout);
+                }
+
+                if (node.Id is "clock" or "status")
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "the element cannot be scrolled into view: it is still moving",
+                        retryable: false
+                    );
+                }
+            },
+        };
+        using var project = new ScreenProject(engine);
+
+        Task<E2EException?> MovingAsync(string title, Func<Screen, Task> body, bool newRun = true) =>
+            project.RunAsync("moving", title, body, newRun: newRun);
+
+        var movingMask = await MovingAsync("moving mask", screen =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "masked",
+                    new ScreenshotOptions { Mask = [screen.GetByTestId("clock")], Timeout = OneSecond }
+                )
+        );
+        Assert.Equal("ASSERTION_FAILED", movingMask?.Code);
+        Assert.Contains("never held still: no two of", movingMask!.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "the mask getByTestId(\"clock\") moved between the last two screenshots",
+            movingMask.Message,
+            StringComparison.Ordinal
+        );
+
+        var movingMatch = await MovingAsync("moving match", screen =>
+            Expect.That(screen.GetByRole("button")).ToHaveScreenshotAsync("button", Quick)
+        );
+        Assert.Contains(
+            "getByRole(\"button\") moved between the last two screenshots",
+            movingMatch!.Message,
+            StringComparison.Ordinal
+        );
+
+        var unscrollable = await MovingAsync("unscrollable match", screen =>
+            Expect.That(screen.GetByTestId("clock")).ToHaveScreenshotAsync("clock", Quick)
+        );
+        Assert.Equal("ASSERTION_FAILED", unscrollable?.Code);
+        Assert.Contains(
+            "getByTestId(\"clock\") cannot be cropped: the element cannot be scrolled into view: it is still moving",
+            unscrollable!.Message,
+            StringComparison.Ordinal
+        );
+
+        var shownWhileMoving = await MovingAsync("match shown while moving", screen =>
+            Expect.That(screen.GetByRole("status")).ToHaveScreenshotAsync("status", Quick)
+        );
+        Assert.Contains(
+            "getByRole(\"status\") cannot be cropped: the element cannot be scrolled into view: it is still moving",
+            shownWhileMoving!.Message,
+            StringComparison.Ordinal
+        );
+
+        var movingMaskInCrop = await MovingAsync("moving mask in a still crop", screen =>
+            Expect
+                .That(screen.GetByRole("region"))
+                .ToHaveScreenshotAsync(
+                    "region",
+                    new ScreenshotOptions { Mask = [screen.GetByRole("img")], Timeout = OneSecond }
+                )
+        );
+        Assert.Contains(
+            "the mask getByRole(\"image\") moved between the last two screenshots",
+            movingMaskInCrop!.Message,
+            StringComparison.Ordinal
+        );
+
+        var stored = project.Snapshots("moving");
+        Assert.False(Directory.Exists(stored));
+
+        Directory.CreateDirectory(stored);
+        await File.WriteAllBytesAsync(
+            Path.Combine(stored, "masked" + Suffix + ".png"),
+            ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue).Png
+        );
+        var compared = await MovingAsync("moving mask", screen =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "masked",
+                    new ScreenshotOptions { Mask = [screen.GetByTestId("clock")], Timeout = OneSecond }
+                )
+        );
+        Assert.Contains(
+            "differ from tests/moving.e2e.ts-snapshots/masked"
+                + Suffix
+                + ".png; the mask getByTestId(\"clock\") moved between the last two screenshots",
+            compared!.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Stores_a_screenshot_of_a_screen_with_a_secure_field_after_a_secret_fill()
     {
         var plain = new ScreenEngine { WithSecureField = true };

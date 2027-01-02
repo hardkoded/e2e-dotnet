@@ -371,6 +371,8 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             path switch
             {
                 "/plain" => "<!doctype html><body><p>Plain</p></body>",
+                "/rtl-overflow" =>
+                    """<!doctype html><html dir="rtl"><body style="margin:0;width:1200px;height:1200px;position:relative"><div id="left" style="position:absolute;left:-380px;top:20px;width:150px;height:60px;background:rgb(0,255,0)"></div><div id="right" style="position:absolute;right:0;top:200px;width:150px;height:60px;background:rgb(0,0,255)"></div></body></html>""",
                 "/crashing-frame" =>
                     $"""<!doctype html><body style="margin:0"><iframe src="http://localhost:{context.Request.LocalEndPoint.Port}/frame-secret" style="display:block;width:300px;height:100px;border:0"></iframe></body>""",
                 "/frame-secret" =>
@@ -3375,6 +3377,80 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         }
     }
 
+    // Upstream's 'times out a frame chain whose frame the deadline left unread, never calling the frame missing, and captures past that busy
+    // frame', in part: Playwright's screenshot waits for a busy frame of another process, so the port cannot capture past it. The test posts
+    // the message that starts the frame's long task, which upstream's frame read posts itself.
+    [Fact]
+    public async Task Partial_times_out_a_frame_chain_whose_frame_the_deadline_left_unread_never_calling_the_frame_missing()
+    {
+        await using var own = await TabAsync("/busy-frame");
+        await own.Page.Frames.Single(frame => frame != own.Page.MainFrame).WaitForLoadStateAsync();
+        await own.Page.EvaluateAsync("() => document.querySelector('#busy').contentWindow.postMessage('busy', '*')");
+
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            own.Session.LocateAsync(
+                WebLocators.FrameNode("#busy", WebLocators.SelectorNode("p")),
+                TimeSpan.FromMilliseconds(500),
+                CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineErrorCodes.OperationTimeout, error.Code);
+    }
+
+    [Fact]
+    public async Task Places_node_rects_where_they_are_in_a_whole_page_capture_of_a_right_to_left_page_that_overflows_to_the_left_scrolled_by_a_fraction_of_a_CSS_pixel_on_a_150_percent_display_with_an_odd_viewport_width_captures_the_part_of_that_page_the_viewport_shows_and_leaves_a_page_that_does_not_overflow_where_it_is()
+    {
+        await using var session = await WebSemanticsTests.OpenAsync(
+            _site.Url + "rtl-overflow",
+            new WebEngineOptions
+            {
+                Headless = true,
+                Viewport = new WebViewport(801, 600),
+                DeviceScaleFactor = 1.5,
+            }
+        );
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
+        await page.EvaluateAsync("() => scrollTo(0, 101)");
+        async Task<Observation> ObserveAsync(bool fullPage) =>
+            await session.ObserveAsync(
+                new ObserveOptions { Pixels = true, FullPage = fullPage },
+                TimeSpan.FromSeconds(10),
+                CancellationToken.None
+            );
+        async Task<BoundingBox> RectAsync(string selector) =>
+            Assert
+                .Single(
+                    await session.LocateAsync(
+                        WebLocators.SelectorNode(selector),
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                )
+                .Rect!;
+        static (byte, byte, byte) PixelAt(EngineScreenshot shot, int x, int y)
+        {
+            var image = E2E.Internal.ImageOps.DecodePng(shot.Png);
+            var at = ((y * image.Width) + x) * 4;
+            return (image.Data[at], image.Data[at + 1], image.Data[at + 2]);
+        }
+
+        var whole = (await ObserveAsync(true)).Pixels!;
+        var rect = await RectAsync("#left");
+        Assert.Equal(0, rect.X + whole.Scroll!.Value.X, 3d);
+        Assert.Equal(20, rect.Y + whole.Scroll.Value.Y, 3d);
+        Assert.Equal(((byte)0, (byte)255, (byte)0), PixelAt(whole, 75, 50));
+
+        var shown = await RectAsync("#right");
+        var viewport = (await ObserveAsync(false)).Pixels!;
+        Assert.Equal(
+            ((byte)0, (byte)0, (byte)255),
+            PixelAt(viewport, (int)(shown.X + (shown.Width / 2)), (int)(shown.Y + (shown.Height / 2)))
+        );
+
+        await session.OpenAsync(_site.Url + "typing", CancellationToken.None);
+        Assert.Equal(new Point(0, 0), (await ObserveAsync(true)).Pixels!.Scroll);
+    }
+
     private static LocatorExpression ByRole(string role, string name) =>
         LocatorExpression.ForRole(role, TextMatch.FromString(name), new RoleOptions());
 
@@ -3546,6 +3622,13 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
 
     private static readonly Dictionary<string, string> Pages = new(StringComparer.Ordinal)
     {
+        ["/busy-frame"] = """<!doctype html><body><iframe id="busy" src="OTHER_SITE/busy-inner"></iframe></body>""",
+        ["/busy-inner"] = """
+            <!doctype html><body><p>Status: pending</p><script>addEventListener('message', () => {
+              const end = Date.now() + 10_000;
+              while (Date.now() < end);
+            });</script></body>
+            """,
         ["/plain"] = """
             <!doctype html><body><p>Plain</p></body>
             """,

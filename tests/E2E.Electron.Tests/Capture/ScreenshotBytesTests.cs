@@ -21,7 +21,7 @@ public sealed class ScreenshotBytesTests
             "Page.getFrameTree" => JsonNode.Parse("""{"frameTree":{"frame":{"id":"F"}}}""")!,
             "Page.createIsolatedWorld" => JsonNode.Parse("""{"executionContextId":1}""")!,
             "Page.getLayoutMetrics" => JsonNode.Parse(
-                """{"cssContentSize":{"width":400,"height":800},"cssVisualViewport":{"pageX":0,"pageY":0,"zoom":1}}"""
+                """{"cssContentSize":{"width":400,"height":800},"cssVisualViewport":{"pageX":0,"pageY":0,"clientWidth":400,"zoom":1},"cssLayoutViewport":{"pageX":0,"pageY":0}}"""
             )!,
             "Runtime.evaluate" => JsonNode.Parse("""{"result":{"type":"undefined"}}""")!,
             "Page.captureScreenshot" => JsonNode.Parse("""{"data":""}""")!,

@@ -483,6 +483,47 @@ public sealed class WebBrowserTests
         Assert.Equal("""["Mozilla/5.0 e2e","Mozilla/5.0 e2e",false]""", agents.GetRawText());
     }
 
+    // Upstream's it.each has a second row, a page with more pixels than its build paints in one screenshot; Playwright's Firefox and WebKit
+    // paint that page, so only the longer side is ported.
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Partial_refuses_CSS_scale_pixels_of_a_page_with_a_longer_side_than_the_browser_paints_in_one_screenshot_with_UNSUPPORTED_CAPABILITY(
+        BrowserName browser
+    )
+    {
+        // Playwright's WebKit has no size limit on macOS.
+        if (!await InstalledAsync(browser) || (browser == BrowserName.Webkit && OperatingSystem.IsMacOS()))
+        {
+            return;
+        }
+
+        using var site = await TinySite.StartAsync(context =>
+            TinySite.RespondAsync(
+                context,
+                """<!doctype html><body style="margin:0"><div style="height:34000px">Long</div>"""
+            )
+        );
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url,
+            new WebEngineOptions
+            {
+                Headless = true,
+                BrowserName = browser,
+                Viewport = new WebViewport(390, 844),
+            }
+        );
+
+        var refused = await Assert.ThrowsAsync<EngineException>(() =>
+            session.ObserveAsync(
+                new ObserveOptions { Pixels = true, FullPage = true },
+                TimeSpan.FromSeconds(30),
+                CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineErrorCodes.UnsupportedCapability, refused.Code);
+    }
+
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]

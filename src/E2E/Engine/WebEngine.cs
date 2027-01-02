@@ -9140,6 +9140,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     var page = Page;
                     ThrowIfCrashed(page);
+                    await WebObserve.SettleFrameFontsAsync(page, budget).ConfigureAwait(false);
                     var pageHold = WebObserve.UsesPageHold(page);
                     var held = pageHold ? await WebObserve.HoldStillAsync(page, budget).ConfigureAwait(false) : [];
                     byte[] png;
@@ -9147,22 +9148,26 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
                         Task<byte[]> Shoot() =>
-                            budget.WithinAsync(
-                                CaptureScreenshotWithFallbackAsync(
-                                    page,
-                                    new PageScreenshotOptions
-                                    {
-                                        Type = ScreenshotType.Png,
-                                        Animations = pageHold
-                                            ? ScreenshotAnimations.Allow
-                                            : ScreenshotAnimations.Disabled,
-                                        Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
-                                        Timeout = budget.PlaywrightTimeout,
-                                    },
-                                    budget,
-                                    cancellationToken,
-                                    static (candidate, options) => candidate.ScreenshotAsync(options)
-                                )
+                            WebObserve.ShootShownAsync(
+                                page,
+                                new PageScreenshotOptions
+                                {
+                                    Type = ScreenshotType.Png,
+                                    Animations = pageHold ? ScreenshotAnimations.Allow : ScreenshotAnimations.Disabled,
+                                    Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                                    Timeout = budget.PlaywrightTimeout,
+                                },
+                                budget,
+                                shown =>
+                                    budget.WithinAsync(
+                                        CaptureScreenshotWithFallbackAsync(
+                                            page,
+                                            shown,
+                                            budget,
+                                            cancellationToken,
+                                            static (candidate, options) => candidate.ScreenshotAsync(options)
+                                        )
+                                    )
                             );
                         png = pageHold
                             ? await Shoot().ConfigureAwait(false)
@@ -9204,9 +9209,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     },
                     screenshotOptions
                 );
-                return await budget
-                    .WithinAsync(
-                        CaptureScreenshotWithFallbackAsync(page, options, budget, cancellationToken, _seams.CapturePage)
+                return await WebObserve
+                    .ShootShownAsync(page, options, budget, shown =>
+                        budget.WithinAsync(
+                            CaptureScreenshotWithFallbackAsync(
+                                page,
+                                shown,
+                                budget,
+                                cancellationToken,
+                                _seams.CapturePage
+                            )
+                        )
                     )
                     .ConfigureAwait(false);
             }
@@ -9469,6 +9482,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             var page = Page;
                             try
                             {
+                                await WebObserve.SettleFrameFontsAsync(page, read).ConfigureAwait(false);
                                 if (WebObserve.UsesPageHold(page))
                                 {
                                     return await ScreenshotHeldRegionAsync(
@@ -9507,6 +9521,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             }
                         })
                         .ConfigureAwait(false);
+                }
+                catch (PlaywrightException ex) when (WebObserve.PastPaintedSize(ex) is { } refused)
+                {
+                    throw refused;
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
