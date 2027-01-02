@@ -168,6 +168,12 @@ before tapping the underlying control.
 Unlock the Android device before opening an app or deep link. The engine reports
 a locked screen before launching or restarting the app.
 
+### Names of Android text fields
+
+A text field with no description of its own is named by its hint, also once it
+holds text: `GetByLabel("Email")` finds a field whose hint is `Email` before and
+after a fill.
+
 ### Swipes on a simulator and on Android
 
 A swipe of 800 ms, the default for scrolling, takes 400 ms there. It ends just
@@ -272,6 +278,9 @@ shared options. These parts differ:
   scrolled out of view, as hidden ones. An action on a locator that matches one
   of them and one on the screen fails with `LOCATOR_AMBIGUOUS`. Add
   `visible: true` to the locator to take the one on the screen.
+- **Values, images, and toasts on Android:** a `SeekBar` or a Compose `Slider`
+  has its position as its value (`30`), an image that takes taps has the role
+  `button`, and the message of a toast is on the screen for as long as it shows.
 - **Replay cache:** recordings carry over. Re-record an Android step that taps
   something the keyboard now covers.
 - **`context.ForegroundAppAsync()` on iOS** reads the device, so after

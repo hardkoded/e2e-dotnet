@@ -37,6 +37,8 @@ internal sealed record Node(string Role)
 
     public bool? Editable { get; init; }
 
+    public bool? Touchable { get; init; }
+
     public Checked? Checked { get; init; }
 
     public bool Selected { get; init; }
@@ -272,6 +274,7 @@ internal static class ScreenHelpers
                         Focused = fixture.Focused,
                         Secure = fixture.Secure,
                         Editable = fixture.Editable,
+                        Touchable = fixture.Touchable,
                         HintShowing = fixture.HintShowing,
                         Heading = fixture.Heading,
                         Hittable = fixture.Hittable ?? (enabled && !fixture.Invisible && OnScreen(rect, screen)),

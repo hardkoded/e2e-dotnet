@@ -464,6 +464,118 @@ public sealed class SnapshotProjectionTests
     }
 
     [Fact]
+    public void Reads_an_Android_image_that_takes_a_press_as_a_button_and_any_other_image_as_an_image()
+    {
+        var projected = Project([
+            new("androidx.appcompat.widget.Toolbar") { Depth = 0 },
+            new("android.widget.ImageView")
+            {
+                Depth = 1,
+                ContentDescription = "More options",
+                Touchable = true,
+            },
+            new("android.widget.ImageView")
+            {
+                Depth = 1,
+                ContentDescription = "Logo",
+                Touchable = false,
+            },
+            new("android.widget.ImageView")
+            {
+                Depth = 1,
+                ContentDescription = "Help",
+                Touchable = true,
+                Heading = true,
+            },
+            new("Image")
+            {
+                Depth = 1,
+                Label = "Photo",
+                Touchable = true,
+            },
+        ]);
+        var nodes = projected.Index.Select(entry => entry.Node).ToList();
+        var (overflow, logo, heading, photo) = (nodes[1], nodes[2], nodes[3], nodes[4]);
+        Assert.Equal(("button", "More options"), (overflow.Role, overflow.Name));
+        Assert.Equal("android.widget.ImageView", overflow.Attributes!["class"]);
+        Assert.Equal(("image", "Logo"), (logo.Role, logo.Name));
+        Assert.Equal("heading", heading.Role);
+        Assert.Equal("image", photo.Role);
+    }
+
+    [Fact]
+    public void Names_an_Android_field_by_its_hint_whether_or_not_it_holds_a_value_and_by_its_text_only_when_it_has_no_hint()
+    {
+        var projected = Project([
+            new("android.widget.FrameLayout") { Depth = 0 },
+            new("android.widget.EditText")
+            {
+                Depth = 1,
+                Label = "Name",
+                Placeholder = "Name",
+                HintShowing = true,
+                Editable = true,
+            },
+            new("android.widget.EditText")
+            {
+                Depth = 1,
+                Label = "Ada",
+                Value = "Ada",
+                Placeholder = "Name",
+                Editable = true,
+            },
+            new("android.widget.EditText")
+            {
+                Depth = 1,
+                Placeholder = "Password",
+                Editable = true,
+                Secure = true,
+            },
+            new("android.widget.EditText")
+            {
+                Depth = 1,
+                Label = "Ada",
+                Value = "Ada",
+                ContentDescription = "Full name",
+                Placeholder = "Name",
+                Editable = true,
+            },
+            new("android.widget.EditText")
+            {
+                Depth = 1,
+                Label = "Ada",
+                Value = "Ada",
+                Editable = true,
+            },
+            new("android.widget.TextView")
+            {
+                Depth = 1,
+                Label = "Ada",
+                Placeholder = "Name",
+            },
+            new("android.widget.EditText")
+            {
+                Depth = 1,
+                Label = "Account password",
+                Placeholder = "Enter password",
+                Editable = true,
+                Secure = true,
+            },
+        ]);
+        var nodes = projected.Index.Select(entry => entry.Node).ToList();
+        var (empty, filled, password, described) = (nodes[1], nodes[2], nodes[3], nodes[4]);
+        var (unhinted, text, describedPassword) = (nodes[5], nodes[6], nodes[7]);
+        Assert.Equal(("textbox", "Name"), (empty.Role, empty.Name));
+        Assert.Null(empty.Value);
+        Assert.Equal(("textbox", "Name", "Ada", "Ada"), (filled.Role, filled.Name, filled.Text, filled.Value));
+        Assert.Equal(("textbox", "Password", true), (password.Role, password.Name, password.States!.Secure!.Value));
+        Assert.Equal("Full name", described.Name);
+        Assert.Equal("Ada", unhinted.Name);
+        Assert.Equal(("text", "Ada"), (text.Role, text.Name));
+        Assert.Equal("Account password", describedPassword.Name);
+    }
+
+    [Fact]
     public void Reads_an_Android_node_described_as_a_Link_as_a_link_once_per_name()
     {
         const string View = "android.view.View";

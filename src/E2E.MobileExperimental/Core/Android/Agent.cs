@@ -435,7 +435,7 @@ internal sealed class Agent : IDisposable
         static int Limit(uint? limit) => limit is { } value ? (int)Math.Min(value, int.MaxValue) : -1;
         var arguments = new Arguments().Int(Limit(maxDepth)).Int(Limit(maxChildren)).Flag(forSnapshot);
         var answer = Request(Operation.Tree, arguments, call);
-        return Android.Tree.FoldRoles(new Reader(answer).Tree());
+        return Android.Tree.DisableContents(Android.Tree.FoldRoles(new Reader(answer).Tree()));
     }
 
     public void Key(int code, int meta, Call call) => Request(Operation.Key, new Arguments().Int(code).Int(meta), call);

@@ -264,12 +264,21 @@ internal sealed record Node
 
     public string? RoleDescription { get; init; }
 
+    /// <summary>What the control says of itself in words, other than whether it is checked.</summary>
     public string? State { get; init; }
 
     public IReadOnlyList<string> Actions { get; init; } = [];
 
+    public Range? Range { get; init; }
+
     public bool Has(uint bit) => (Bits & bit) != 0;
 }
+
+/// <summary>
+/// Where a slider, a progress bar, or a rating stands, as <c>AccessibilityNodeInfo.RangeInfo</c> has it. Its methods,
+/// upstream's <c>tree.rs</c>, are in <c>Tree.cs</c>.
+/// </summary>
+internal readonly partial record struct Range(float Min, float Max, float Current);
 
 /// <summary>The bits of a node, as <c>Tree.java</c> sets them.</summary>
 internal static class Bits
@@ -295,6 +304,15 @@ internal static class Bits
     public const uint Partial = 1 << 16;
     public const uint Extras = 1 << 17;
     public const uint Mixed = 1 << 18;
+
+    /// <summary>What the control opens is open.</summary>
+    public const uint Expanded = 1 << 19;
+
+    /// <summary>What the control opens is closed. A control that opens nothing has neither.</summary>
+    public const uint Collapsed = 1 << 20;
+
+    /// <summary>A range follows.</summary>
+    public const uint Range = 1 << 21;
 }
 
 /// <summary>The screen as the server read it. Its meaning, upstream's <c>tree.rs</c>, is in <c>Tree.cs</c>.</summary>
@@ -359,6 +377,8 @@ internal sealed class Reader(ReadOnlyMemory<byte> bytes)
     public int Int() => BinaryPrimitives.ReadInt32BigEndian(Take(4));
 
     private uint Unsigned() => BinaryPrimitives.ReadUInt32BigEndian(Take(4));
+
+    private float Float() => BinaryPrimitives.ReadSingleBigEndian(Take(4));
 
     private Bounds Bounds() => new(Int(), Int(), Int(), Int());
 
@@ -485,6 +505,11 @@ internal sealed class Reader(ReadOnlyMemory<byte> bytes)
             }
 
             node = node with { RoleDescription = roleDescription, State = state, Actions = actions };
+        }
+
+        if (node.Has(Android.Bits.Range))
+        {
+            node = node with { Range = new Range(Float(), Float(), Float()) };
         }
 
         return (node, Short());

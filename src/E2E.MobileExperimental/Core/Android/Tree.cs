@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text;
 
 namespace E2E.MobileExperimental.Core.Android;
 
@@ -164,6 +165,38 @@ internal sealed partial record Tree
     }
 
     /// <summary>
+    /// Marks what a disabled control holds as disabled with it. Android disables one view at a time: the row of a menu is
+    /// disabled and its title is not, though both are grey and a tap on either does nothing. What takes a touch of its own,
+    /// can be checked, or scrolls says so for itself, since a disabled group still passes touches on to what is in it.
+    /// </summary>
+    public static Tree DisableContents(Tree tree)
+    {
+        var windows = tree.Windows.Select(window =>
+        {
+            var nodes = window.Nodes.ToList();
+            var parents = Parents(nodes);
+            var disabled = new bool[nodes.Count];
+            for (var at = 0; at < nodes.Count; at++)
+            {
+                var node = nodes[at];
+                var acts = TakesTouches(node) || node.Has(Bits.Checkable | Bits.Scrollable);
+                if (!acts && parents[at] is { } parent && disabled[parent])
+                {
+                    nodes[at] = node with { Bits = node.Bits & ~Bits.Enabled };
+                }
+
+                disabled[at] = !nodes[at].Has(Bits.Enabled);
+            }
+
+            return window with
+            {
+                Nodes = nodes,
+            };
+        });
+        return tree with { Windows = windows.ToList() };
+    }
+
+    /// <summary>
     /// Whether a node is there only to name the role of its parent, by a class or, as for a switch and a tab, in words. A
     /// scroll container or a neighbour cuts the box of the control and not the one of the child.
     /// A tab that is selected takes no click.
@@ -187,6 +220,7 @@ internal sealed partial record Tree
             && string.IsNullOrEmpty(node.Text)
             && string.IsNullOrEmpty(node.Description)
             && string.IsNullOrEmpty(node.ResourceId)
+            && node.Range is null
             && Math.Max(inner.Left, outer.Left) < Math.Min(inner.Right, outer.Right)
             && Math.Max(inner.Top, outer.Top) < Math.Min(inner.Bottom, outer.Bottom);
     }
@@ -220,12 +254,42 @@ internal sealed partial record Tree
         name.EndsWith("EditText", StringComparison.Ordinal)
         || name.EndsWith("AutoCompleteTextView", StringComparison.Ordinal);
 
+    /// <summary>
+    /// What a node says of itself beside its text: its description, and its state. The state of a control with a range is the
+    /// words its app has for where it stands, or else the number.
+    /// <para>
+    /// Android has a state description for those words. React Native does not use it: it writes
+    /// <c>accessibilityValue.text</c> at the end of the description, after the label and a comma, and the label is nowhere
+    /// else. So a description that ends in a part naming where the control stands is taken apart there. A label with a comma
+    /// of its own stays whole, since nothing tells its last part from a value in words.
+    /// </para>
+    /// </summary>
+    private static (string? Description, string? State) Spoken(Node node)
+    {
+        var (description, state) = (node.Description, node.State);
+        if (node.Range is not { } range)
+        {
+            return (description, state);
+        }
+
+        if (state is not null)
+        {
+            return (description, range.IsRestatedBy(state) ? range.Position() : state);
+        }
+
+        var comma = description?.LastIndexOf(", ", StringComparison.Ordinal) ?? -1;
+        return comma >= 0 && range.IsNamedIn(description![(comma + 2)..])
+            ? (description[..comma], description[(comma + 2)..])
+            : (description, range.Position());
+    }
+
     private static RawNode Raw(Node node, Window window, string? app, uint index, Geometry geometry)
     {
         var secure = node.Has(Bits.Password);
         var editable = node.Has(Bits.Editable);
         var hintShowing = node.Has(Bits.HintShowing);
-        var label = node.Text ?? node.Description;
+        var (description, state) = Spoken(node);
+        var label = node.Text ?? description;
         string? value;
         if (secure)
         {
@@ -237,7 +301,7 @@ internal sealed partial record Tree
         }
         else
         {
-            value = node.State;
+            value = state;
         }
 
         var isChecked =
@@ -247,7 +311,7 @@ internal sealed partial record Tree
         return RawNode.New(index, node.Depth, node.Class ?? PlainView) with
         {
             RoleDescription = node.RoleDescription,
-            ContentDescription = node.Description != label ? node.Description : null,
+            ContentDescription = description != label ? description : null,
             Label = label,
             Value = value,
             Identifier = node.ResourceId,
@@ -256,6 +320,10 @@ internal sealed partial record Tree
             Enabled = node.Has(Bits.Enabled),
             Selected = node.Has(Bits.Selected),
             Checked = node.Has(Bits.Checkable) ? isChecked : null,
+            Expanded =
+                node.Has(Bits.Expanded) ? true
+                : node.Has(Bits.Collapsed) ? false
+                : null,
             Focused = node.Has(Bits.Focused),
             Secure = secure,
             Editable = editable,
@@ -264,6 +332,7 @@ internal sealed partial record Tree
             Scrollable = node.Has(Bits.Scrollable),
             HiddenAbove = node.Has(Bits.MoreAbove),
             HiddenBelow = node.Has(Bits.MoreBelow),
+            Touchable = TakesTouches(node),
             Invisible = !node.Has(Bits.Visible),
             Actions = node.Actions,
             ViewId = node.View,
@@ -459,8 +528,6 @@ internal sealed partial record Tree
         public static Front Of(Tree tree, Window window, Func<Window, bool> counts)
         {
             var nodes = window.Nodes;
-            static bool TakesTouches(Node node) =>
-                node.Has(Bits.Clickable | Bits.LongClickable | Bits.Editable) && node.Has(Bits.Visible);
             return new Front(
                 nodes,
                 Parents(nodes),
@@ -478,6 +545,9 @@ internal sealed partial record Tree
                 );
         }
     }
+
+    private static bool TakesTouches(Node node) =>
+        node.Has(Bits.Clickable | Bits.LongClickable | Bits.Editable) && node.Has(Bits.Visible);
 
     private static int?[] Parents(IReadOnlyList<Node> nodes)
     {
@@ -645,5 +715,127 @@ internal sealed partial record Tree
         string[] dialog = ["android:id/button1", "android:id/button2", "android:id/button3"];
         var buttons = dialog.Select(WithId).OfType<RawNode>().Take(2).ToList();
         return buttons.Count == 1 ? buttons[0] : null;
+    }
+}
+
+/// <summary>The methods of upstream's <c>Range</c> and its <c>numbers</c> function.</summary>
+internal readonly partial record struct Range
+{
+    /// <summary>The distance from 1 to the next float: Rust's <c>f32::EPSILON</c>, which is not <see cref="float.Epsilon"/>.</summary>
+    private const double Epsilon = 1.1920928955078125e-7;
+
+    /// <summary>How far along the range the control stands, in hundredths.</summary>
+    private double? Percent()
+    {
+        var span = (double)Max - Min;
+        return span > 0.0 ? ((double)Current - Min) / span * 100.0 : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="number"/> is where the control stands, give or take the few steps of a float that arithmetic on
+    /// a range of this size adds.
+    /// </summary>
+    private bool IsAt(double number)
+    {
+        // MaxNumber skips a NaN, as Rust's max does.
+        double size = float.MaxNumber(float.MaxNumber(Math.Abs(Min), Math.Abs(Max)), Math.Abs(Current));
+        return Math.Abs(number - Current) <= 4.0 * Epsilon * size;
+    }
+
+    /// <summary>
+    /// Where the control stands, as its app would write the number. A slider that snaps to steps computes it, and is at
+    /// 30.000002 where it means 30.
+    /// </summary>
+    public string Position()
+    {
+        double current = Current;
+        var whole = Math.Round(current, MidpointRounding.AwayFromZero);
+        if (IsAt(whole))
+        {
+            return ((long)whole).ToString(CultureInfo.InvariantCulture);
+        }
+
+        // Rust's name for it.
+        if (double.IsInfinity(current))
+        {
+            return current > 0 ? "inf" : "-inf";
+        }
+
+        // Six digits, written out in full as Rust writes a number: never with an exponent.
+        var short6 = double.Parse(current.ToString("E5", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        return short6.ToString(s_plain, CultureInfo.InvariantCulture);
+    }
+
+    private static readonly string s_plain = "0." + new string('#', 60);
+
+    /// <summary>
+    /// Whether a state says no more than the range does, as the ones do that a toolkit writes when the app wrote none: "30%"
+    /// of a <c>SeekBar</c>, "30 percent." of Compose, "30.0" of a Material 3 <c>Slider</c>. Words an app wrote stay its value:
+    /// "4 of 5", "Loud", "3 stars", "$120".
+    /// <para>
+    /// A percentage is told by its number, since Compose writes the word in the language of the device. It is less than one off
+    /// the share: a <c>SeekBar</c> rounds it, and Compose keeps it from 1 to 99 anywhere between the two ends. Beside the
+    /// number it holds words, a percent sign, and the marks of a right-to-left script, and no other sign. So "1 star" at the
+    /// start of a range of 1 to 5 and "$50" are no percentage, and "30 dB" on a range of 0 to 100 cannot be told from one.
+    /// </para>
+    /// </summary>
+    public bool IsRestatedBy(string state)
+    {
+        if (Numbers(state) is not [var number])
+        {
+            return false;
+        }
+
+        var isBare = state.Trim().All(letter => char.IsAsciiDigit(letter) || ".,-\u2212".Contains(letter));
+        static bool WritesPercent(Rune letter) =>
+            Typing.IsAlphanumeric(letter)
+            || Rune.IsWhiteSpace(letter)
+            || (letter.IsBmp && "%\u066a.,\u200e\u200f\u061c".Contains((char)letter.Value));
+        var isPercentage =
+            state.EnumerateRunes().All(WritesPercent) && Percent() is { } percent && Math.Abs(number - percent) < 1.0;
+        return isPercentage || (isBare && IsAt(number));
+    }
+
+    /// <summary>Whether a text names where the control stands.</summary>
+    public bool IsNamedIn(string text) => Numbers(text).Exists(IsAt);
+
+    /// <summary>
+    /// The numbers a text holds, each a run of Latin digits with at most one decimal mark in it, and a minus when one leads it.
+    /// </summary>
+    private static List<double> Numbers(string text)
+    {
+        int Digits(int from)
+        {
+            var end = from;
+            while (end < text.Length && char.IsAsciiDigit(text[end]))
+            {
+                end++;
+            }
+
+            return end - from;
+        }
+
+        var found = new List<double>();
+        var at = 0;
+        while (at < text.Length)
+        {
+            if (!char.IsAsciiDigit(text[at]))
+            {
+                at++;
+                continue;
+            }
+
+            var start = at;
+            var whole = Digits(start);
+            var mark = start + whole;
+            var fraction = mark < text.Length && text[mark] is '.' or ',' ? Digits(mark + 1) : 0;
+            at = mark + (fraction == 0 ? 0 : fraction + 1);
+            var isNegative =
+                start > 0 && text[start - 1] is '-' or '\u2212' && (start == 1 || char.IsWhiteSpace(text[start - 2]));
+            var number = double.Parse(text[start..at].Replace(',', '.'), CultureInfo.InvariantCulture);
+            found.Add(isNegative ? -number : number);
+        }
+
+        return found;
     }
 }
