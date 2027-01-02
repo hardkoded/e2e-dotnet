@@ -30,7 +30,7 @@ public sealed class PageClickScrollTests : PlaywrightTest
                   <button>One</button>
                   <button>Two</button>
                   <button>Three</button>
-                  <button>Story</button>
+                  <button onclick="window._clicked=true;">Story</button>
                   <button>More</button>
                   <button>Items</button>
                   <button>Here</button>
@@ -39,6 +39,7 @@ public sealed class PageClickScrollTests : PlaywrightTest
             )
         );
         await Screen.GetByText("Story", exact: false).TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(2) });
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
