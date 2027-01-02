@@ -123,6 +123,7 @@ public sealed class RequestTracker : IAsyncDisposable
     private int _cursor;
     private int _generation;
     private int _pendingCount;
+    private int _admitting;
     private bool _stopped;
 
     private RequestTracker(
@@ -238,6 +239,7 @@ public sealed class RequestTracker : IAsyncDisposable
             _cursor = 0;
             _generation++;
             _pendingCount = 0;
+            _admitting = 0;
             _bodyBudget = new BodyBudget();
             if (_stopped)
             {
@@ -478,20 +480,67 @@ public sealed class RequestTracker : IAsyncDisposable
         Notify();
     }
 
-    private void OnRequest(object key, TrackedRequestFacts facts)
+    private void OnRequest(object key, TrackedRequestFacts facts, Task? ready)
     {
+        // The request as sent: facts may change while the source reads the rest of it.
+        var sent = facts.Request;
+        int at;
         lock (_gate)
         {
             if (_stopped)
             {
                 return;
             }
+
+            at = _generation;
+            if (ready is not null)
+            {
+                _pendingCount++;
+                _admitting++;
+            }
         }
 
+        if (ready is null)
+        {
+            Record(key, facts, sent, at, admitted: false);
+            return;
+        }
+
+        _ = AdmitAsync(key, facts, sent, ready, at);
+    }
+
+    // Upstream's `ready.then` callback in `onRequest`.
+    private async Task AdmitAsync(object key, TrackedRequestFacts facts, WebRequest sent, Task ready, int at)
+    {
+        await ready.ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (_generation != at)
+            {
+                return;
+            }
+        }
+
+        var postData = facts.Request.PostData;
+        Record(key, facts, postData is null ? sent : sent with { PostData = postData }, at, admitted: true);
+        lock (_gate)
+        {
+            if (_generation == at)
+            {
+                _admitting = Math.Max(0, _admitting - 1);
+                Settle();
+            }
+        }
+    }
+
+    // The filter runs outside _gate. `at` drops a request that Clear() passed by. A request that started before
+    // StopAsync() and was admitted later is still recorded.
+    private void Record(object key, TrackedRequestFacts facts, WebRequest sent, int at, bool admitted)
+    {
         bool matched;
         try
         {
-            matched = _pattern.Matches(facts.Request);
+            matched = _pattern.Matches(sent);
         }
 #pragma warning disable CA1031 // A filter that throws is reported to the next step, never to the browser's event pump.
         catch (Exception cause)
@@ -513,7 +562,7 @@ public sealed class RequestTracker : IAsyncDisposable
 
         lock (_gate)
         {
-            if (_stopped)
+            if (_generation != at || (_stopped && !admitted))
             {
                 return;
             }
@@ -576,6 +625,7 @@ public sealed class RequestTracker : IAsyncDisposable
         {
             _stopped = true;
             _pendingCount = 0;
+            _admitting = 0;
             Notify();
         }
     }
@@ -845,7 +895,7 @@ public sealed class RequestTracker : IAsyncDisposable
                 return;
             }
 
-            if (_stopped && !HasPendingCandidate() && !HasCurrentEvaluation())
+            if (_stopped && _admitting == 0 && !HasPendingCandidate() && !HasCurrentEvaluation())
             {
                 Finish(
                     null,
@@ -1097,7 +1147,11 @@ public sealed class RequestTracker : IAsyncDisposable
 internal sealed record TrackPattern(Func<WebRequest, bool> Matches, string Label);
 
 /// <summary>What the engine knows of a request when the page sends it.</summary>
-internal sealed record TrackedRequestFacts(WebRequest Request, string ResourceType, DateTimeOffset StartedAt);
+internal sealed record TrackedRequestFacts(WebRequest Request, string ResourceType, DateTimeOffset StartedAt)
+{
+    /// <summary>The request. A source that admits it later may replace it with one that carries the <c>PostData</c> read since.</summary>
+    public WebRequest Request { get; set; } = Request;
+}
 
 /// <summary>A body read eagerly: its bytes, or why the browser could not read it; neither when it was not captured.</summary>
 internal sealed record BodyCapture(byte[]? Bytes, string? Failure);
@@ -1115,7 +1169,7 @@ internal sealed record TrackedResponseSource(
 
 /// <summary>One tracker's end of the <see cref="RequestTrackerHub"/>.</summary>
 internal sealed record TrackerSink(
-    Action<object, TrackedRequestFacts> OnRequest,
+    Action<object, TrackedRequestFacts, Task?> OnRequest,
     Action<object, TrackedResponseSource> OnResponse,
     Action<object, string, TimeSpan> OnRequestFailed,
     Action OnDispose
@@ -1237,11 +1291,16 @@ internal sealed class RequestTrackerHub(BackgroundHandlers handlers)
         };
     }
 
-    public void Request(object key, TrackedRequestFacts facts)
+    /// <summary>
+    /// Feeds a request. With <paramref name="ready"/>, the trackers admit it once that ends; it must not fail. The source then
+    /// holds this request's <see cref="Response"/> or <see cref="Failed"/> until then: one that arrives earlier is dropped. Trackers
+    /// list requests in the order they admit them, so the source also holds back later requests, as upstream's <c>EventOrder</c> does.
+    /// </summary>
+    public void Request(object key, TrackedRequestFacts facts, Task? ready = null)
     {
         foreach (var sink in Sinks())
         {
-            sink.OnRequest(key, facts);
+            sink.OnRequest(key, facts, ready);
         }
     }
 
