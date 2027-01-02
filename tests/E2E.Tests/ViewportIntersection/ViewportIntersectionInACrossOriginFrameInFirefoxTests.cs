@@ -30,9 +30,11 @@ public sealed class ViewportIntersectionInACrossOriginFrameInFirefoxTests
             return;
         }
 
+        var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var site = await TinySite.StartAsync(
             async context =>
             {
+                requests.Enqueue($"{context.Request.UserHostName}{context.Request.Url!.AbsolutePath}");
                 var other = $"http://localhost:{context.Request.Url!.Port}/framed";
                 string Frame(string id) =>
                     $"<iframe id=\"{id}\" src=\"{other}\" style=\"width: 200px; height: 100px; border: 0\"></iframe>";
@@ -69,6 +71,19 @@ public sealed class ViewportIntersectionInACrossOriginFrameInFirefoxTests
                 }
 
                 await Task.Delay(50);
+            }
+
+            if (found.Count == 0)
+            {
+                var frames = new List<string>();
+                foreach (var shown in WebEngineAdapter.SurfaceOf(session)!.Page().Frames)
+                {
+                    frames.Add($"{shown.Url} buttons={await shown.Locator("button").CountAsync()}");
+                }
+
+                Assert.Fail(
+                    $"no button in {frame}; frames: {string.Join(", ", frames)}; requests: {string.Join(", ", requests)}"
+                );
             }
 
             var node = Assert.Single(found);
