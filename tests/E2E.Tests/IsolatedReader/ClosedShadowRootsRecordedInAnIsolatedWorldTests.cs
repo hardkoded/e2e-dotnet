@@ -82,10 +82,10 @@ public sealed class ClosedShadowRootsRecordedInAnIsolatedWorldTests(ChromiumPage
             chromium,
             """
             ({ make }) => {
-              const { isolated, performance, FocusEvent, install, channel } = make();
+              const { isolated, visualViewport, FocusEvent, install, channel } = make();
               install();
               const host = {};
-              performance.dispatchEvent(new FocusEvent(channel + ":closed-root", { relatedTarget: { host } }));
+              visualViewport.dispatchEvent(new FocusEvent(channel + ":closed-root", { relatedTarget: { host } }));
               const record = Reflect.get(isolated, Symbol.for("e2e.closedShadowRoots"));
               return JSON.stringify({ has: record.has(host), count: record.count });
             }
@@ -101,14 +101,14 @@ public sealed class ClosedShadowRootsRecordedInAnIsolatedWorldTests(ChromiumPage
             chromium,
             """
             ({ make }) => {
-              const { isolated, performance, Element, install, replay } = make();
-              performance.paused = true;
+              const { isolated, visualViewport, Element, install, replay } = make();
+              visualViewport.paused = true;
               install();
               const host = new Element();
               const root = host.attachShadow({ mode: "closed" });
               replay();
               const whilePaused = Reflect.get(isolated, Symbol.for("e2e.closedShadowRoots")) === undefined;
-              performance.paused = false;
+              visualViewport.paused = false;
               replay();
               replay();
               const record = Reflect.get(isolated, Symbol.for("e2e.closedShadowRoots"));

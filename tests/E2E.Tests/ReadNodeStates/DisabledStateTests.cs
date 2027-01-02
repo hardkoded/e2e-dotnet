@@ -111,7 +111,7 @@ public sealed class DisabledStateTests(ChromiumPage chromium) : IClassFixture<Ch
     }
 
     [Fact]
-    public async Task Inherits_aria_disabled_from_an_ancestor_across_a_shadow_root_until_an_aria_disabled_false_cuts_the_chain()
+    public async Task Inherits_aria_disabled_from_an_ancestor_across_a_shadow_root_and_through_a_slot_until_an_aria_disabled_false_cuts_the_chain()
     {
         await chromium.Page.SetContentAsync(
             """
@@ -127,7 +127,11 @@ public sealed class DisabledStateTests(ChromiumPage chromium) : IClassFixture<Ch
               <button data-testid="in-toolbar">Bold</button>
             </div>
             <button data-testid="outside">Outside</button>
+            <x-locked><button data-testid="slotted">Slotted</button></x-locked>
+            <x-unlocked aria-disabled="true"><button data-testid="slotted-reenabled">Slotted again</button></x-unlocked>
             <script>
+              document.querySelector('x-locked').attachShadow({ mode: 'open' }).innerHTML = '<div aria-disabled="true"><slot></slot></div>';
+              document.querySelector('x-unlocked').attachShadow({ mode: 'open' }).innerHTML = '<div role="group" aria-disabled="false"><slot></slot></div>';
               const host = document.querySelector('x-host');
               const root = host.attachShadow({ mode: 'open' });
               const button = document.createElement('button');
@@ -145,7 +149,12 @@ public sealed class DisabledStateTests(ChromiumPage chromium) : IClassFixture<Ch
         Assert.True(states["own-aria"]);
         Assert.True(states["in-toolbar"]);
         Assert.False(states["outside"]);
+        Assert.True(states["slotted"]);
+        Assert.False(states["slotted-reenabled"]);
         states.Remove("host");
+        // Unlike Playwright, the chain follows slots.
+        states.Remove("slotted");
+        states.Remove("slotted-reenabled");
         await AssertAgreesWithPlaywrightAsync(states);
     }
 

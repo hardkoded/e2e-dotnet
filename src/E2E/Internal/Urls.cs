@@ -371,13 +371,27 @@ public static partial class Urls
 
     /// <summary>
     /// True when a URL's host is on <paramref name="site"/> as <see cref="SiteOf"/> reads it (upstream's <c>sameSite</c>): the rule for which
-    /// child frames an observation reads. An unparseable URL is off every site.
+    /// child frames an observation reads. A <c>blob:</c> URL is on the site of the origin that made it. An unparseable URL is off
+    /// every site.
     /// </summary>
     public static bool SameSite(string url, string site)
     {
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(site);
-        return Uri.TryCreate(url, UriKind.Absolute, out var parsed) && SiteOf(parsed.Host) == site;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        // A blob: URL's origin is that of the http(s) URL it wraps; any other is opaque.
+        if (parsed.Scheme == "blob")
+        {
+            return Uri.TryCreate(parsed.AbsoluteUri["blob:".Length..], UriKind.Absolute, out var owner)
+                && (owner.Scheme == Uri.UriSchemeHttp || owner.Scheme == Uri.UriSchemeHttps)
+                && SiteOf(owner.Host) == site;
+        }
+
+        return SiteOf(parsed.Host) == site;
     }
 
     /// <summary>
