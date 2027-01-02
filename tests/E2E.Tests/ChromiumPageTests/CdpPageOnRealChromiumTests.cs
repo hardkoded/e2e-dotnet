@@ -23,6 +23,47 @@ public sealed class CdpPageOnRealChromiumTests
         <div id="list" style="height: 100px; overflow: auto"><div style="height: 600px">Rows</div></div>
         """;
 
+    [Fact]
+    public async Task Locates_and_taps_taps_at_a_point_fills_checks_and_selects()
+    {
+        await RunWithScreenAsync(
+            """
+            <button id="inc" onclick="this.dataset.count = String(Number(this.dataset.count || 0) + 1)">Increment</button>
+            <label>Name <input id="name"></label>
+            <label><input id="agree" type="checkbox"> Agree</label>
+            <select id="size"><option>Small</option><option>Large</option><option value="air">Next&nbsp;day</option><option value="later">Next day</option></select>
+            """,
+            async session =>
+            {
+                var web = session.Web();
+                Task<T?> EvaluateAsync<T>(string expression) => web.EvaluateAsync<T>(expression);
+                var button = session.Screen.GetByRole("button", "Increment");
+                await button.TapAsync();
+                Assert.Equal("1", await EvaluateAsync<string>("document.querySelector('#inc').dataset.count"));
+                var rect = (await button.BoundingBoxAsync())!;
+                await session.Screen.TapAtAsync(new Point(rect.X + (rect.Width / 2), rect.Y + (rect.Height / 2)));
+                Assert.Equal("2", await EvaluateAsync<string>("document.querySelector('#inc').dataset.count"));
+                await session.Screen.GetByLabel("Name", exact: true).FillAsync("Ada");
+                Assert.Equal("Ada", await EvaluateAsync<string>("document.querySelector('#name').value"));
+                await web.Locator("#agree").CheckAsync();
+                Assert.True(await EvaluateAsync<bool>("document.querySelector('#agree').checked"));
+                var size = web.Locator("#size");
+                await size.SelectOptionAsync("Large");
+                Assert.Equal("Large", await EvaluateAsync<string>("document.querySelector('#size').value"));
+                await size.SelectOptionAsync("Next day");
+                Assert.Equal("air", await EvaluateAsync<string>("document.querySelector('#size').value"));
+                var refused = await Assert.ThrowsAsync<TestException>(() => size.FillAsync("Large"));
+                Assert.Equal("NOT_ACTIONABLE", Assert.IsType<EngineException>(refused.InnerException).Code);
+                Assert.Contains(
+                    "Element is not an <input>, <textarea> or [contenteditable] element: it is a <select>, so select one of its options instead",
+                    refused.Message + refused.InnerException!.Message,
+                    StringComparison.Ordinal
+                );
+                Assert.Equal("air", await EvaluateAsync<string>("document.querySelector('#size').value"));
+            }
+        );
+    }
+
     // Upstream's 'uploads through a file chooser a button opens, and from paths'.
     [Fact]
     public async Task Uploads_through_a_file_chooser_a_button_opens_and_from_paths()

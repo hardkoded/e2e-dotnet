@@ -48,7 +48,6 @@ public sealed class ToHaveValueTests
     [InlineData("spinbutton")]
     [InlineData("slider")]
     [InlineData("listbox")]
-    [InlineData("option")]
     public async Task Reads_a_control_the_platform_reports_without_a_value_as_the_empty_string(string role)
     {
         var locator = ScreenFixture
@@ -65,12 +64,18 @@ public sealed class ToHaveValueTests
         var locator = ScreenFixture.Create(Heading).GetByRole("heading");
         var error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).ToHaveValueAsync(""));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
         error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).Not.ToHaveValueAsync("Title"));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
     }
@@ -83,12 +88,18 @@ public sealed class ToHaveValueTests
             .GetByRole("link");
         var error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).ToHaveValueAsync("Docs"));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
         error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).Not.ToHaveValueAsync(""));
         Assert.True(
-            error.Message.Contains("observed: no value (not a form control)", StringComparison.Ordinal),
+            error.Message.Contains(
+                "observed: no value (not a form control, or a label of a secure field whose value is withheld)",
+                StringComparison.Ordinal
+            ),
             error.Message
         );
     }

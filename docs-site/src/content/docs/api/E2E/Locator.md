@@ -358,7 +358,9 @@ public Task DragToAsync(Locator target, ActionOptions? options = null, Cancellat
 
 
 Drags the node onto `target`. The drop target resolves inside the retry, so a target that changes under the
-drag is resolved again along with the source.
+drag is resolved again along with the source. If the drop target is in the page but hidden until the source is pressed, locate it with
+`GetByTestId()` or a web selector: a role query skips hidden elements, so the drag fails with `LOCATOR_NOT_FOUND` before the
+press. A target that the press adds to the page can't be found either way.
 
 **Parameters**
 
@@ -521,6 +523,9 @@ public Locator First()
 public Task FocusAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
+
+Focuses the node. On the web, a text field, textarea, or contenteditable element that did not have focus gets its caret at the end of
+its content. A focus handler on the page that selects the content still applies.
 
 **Parameters**
 
@@ -1115,7 +1120,9 @@ Focuses the input and types `text`, so the app receives key events. Core compose
 each code point is its own call, with the delay waited between them. The whole call shares one [Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout): a
 pause is cut at the deadline, no character is sent past it, and the call fails with `ACTION_FAILED` naming how many it typed. A target
 whose engine declares no keyboard, or does not declare `focus`, is refused with `UNSUPPORTED_CAPABILITY` before any node
-resolves. A secret is not typed as keystrokes; pass it to `FillAsync`.
+resolves. A secret is not typed as keystrokes; pass it to `FillAsync`. On the
+web, a field that already has focus takes the text at its caret. An `email` or `number` input has no caret position to set,
+so the browser decides where the text goes.
 
 **Parameters**
 

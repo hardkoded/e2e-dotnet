@@ -782,6 +782,11 @@ public partial class App
         var seen = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
         for (var current = cause; current is not null && seen.Add(current); current = current.InnerException)
         {
+            if (current is Engine.NavigationError { Replacement: not null })
+            {
+                return "net::ERR_ABORTED: the page replaced it with its own navigation";
+            }
+
             if (BrowserErrorText().Match(current.Message) is { Success: true } match)
             {
                 return match.Groups["reason"].Value;

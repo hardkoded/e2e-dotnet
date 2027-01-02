@@ -321,6 +321,115 @@ internal sealed record LocatorTarget(ILocator Locator, IFrame? Frame = null) : A
 internal sealed record ElementTarget(IElementHandle Element) : ActionTarget;
 
 /// <summary>
+/// The main frame's document requests of one navigation that have not failed, so the one that replaced it can be named (upstream's
+/// <c>watchDocumentRequests</c> of <c>page.ts</c>).
+/// </summary>
+internal sealed class DocumentRequests : IDisposable
+{
+    private static readonly TimeSpan ReplacementProbe = TimeSpan.FromMilliseconds(500);
+
+    private readonly List<IRequest> _requests = [];
+    private readonly IPage _page;
+
+    // The navigation's own request, followed through its redirects: never its own replacement.
+    private IRequest? _own;
+
+    public DocumentRequests(IPage page)
+    {
+        _page = page;
+        page.Request += Sent;
+        page.RequestFailed += Failed;
+    }
+
+    public void Dispose()
+    {
+        _page.Request -= Sent;
+        _page.RequestFailed -= Failed;
+    }
+
+    private void Sent(object? sender, IRequest request)
+    {
+        // A redirect hop replaces the request it follows.
+        if (!request.IsNavigationRequest || request.Frame != _page.MainFrame)
+        {
+            return;
+        }
+
+        lock (_requests)
+        {
+            if (request.RedirectedFrom is { } from)
+            {
+                if (ReferenceEquals(from, _own))
+                {
+                    _own = request;
+                }
+
+                var index = _requests.LastIndexOf(from);
+                if (index >= 0)
+                {
+                    _requests[index] = request;
+                }
+            }
+            else
+            {
+                _own ??= request;
+                _requests.Add(request);
+            }
+        }
+    }
+
+    private void Failed(object? sender, IRequest request)
+    {
+        lock (_requests)
+        {
+            _requests.Remove(request);
+        }
+    }
+
+    /// <summary>
+    /// The URL of the navigation that replaced an aborted one, after a round trip to the page that lets the browser announce it (upstream's
+    /// <c>replacementUrl</c>).
+    /// </summary>
+    public async Task<string?> ReplacementUrlAsync(OperationBudget budget)
+    {
+        var half = budget.Left / 2;
+        var bound = half < ReplacementProbe ? half : ReplacementProbe;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        var announced = _page.EvaluateAsync("0");
+        // The probe is abandoned or answered: either way its failure says nothing.
+        _ = announced.ContinueWith(
+            probe => _ = probe.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        while (true)
+        {
+            // Playwright can deliver the replacement's request after the round trip, Firefox's most of all.
+            if (announced.IsCompleted && Latest() is { } replacement)
+            {
+                return replacement;
+            }
+
+            if (waited.Elapsed >= bound)
+            {
+                return Latest();
+            }
+
+            await Task.Delay(10, budget.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private string? Latest()
+    {
+        lock (_requests)
+        {
+            return _requests.Count > 0 && !ReferenceEquals(_requests[^1], _own) ? _requests[^1].Url : null;
+        }
+    }
+}
+
+/// <summary>
 /// A navigation the browser failed, such as one to an address nothing listens at (upstream's <c>NavigationError</c> of <c>page.ts</c>). A
 /// <see cref="PlaywrightException"/> with the same message, so the readers of Playwright's words see it as before.
 /// </summary>
@@ -329,6 +438,9 @@ internal sealed class NavigationError(PlaywrightException cause, string url, Ope
 {
     public string Url { get; } = url;
 
+    /// <summary>Where the page's own navigation that aborted this one went, without its query and credentials, or null.</summary>
+    public string? Replacement { get; set; }
+
     /// <summary>What is left of the navigation's timeout now.</summary>
     public TimeSpan Left => budget.Left;
 
@@ -336,6 +448,24 @@ internal sealed class NavigationError(PlaywrightException cause, string url, Ope
     /// Awaits a navigation Playwright runs, raising its failure as a <see cref="NavigationError"/>. A closed target, a crash, a protocol
     /// failure and an address the browser cannot take are not the app's answer, so they stay as they are.
     /// </summary>
+    public static async Task<T> RaiseAsync<T>(Func<Task<T>> navigation, IPage page, string url, OperationBudget budget)
+    {
+        using var documents = new DocumentRequests(page);
+        try
+        {
+            return await RaiseAsync(navigation(), url, budget).ConfigureAwait(false);
+        }
+        catch (NavigationError cause) when (WebErrors.IsAborted(cause))
+        {
+            if (await documents.ReplacementUrlAsync(budget).ConfigureAwait(false) is { } replacement)
+            {
+                cause.Replacement = Internal.Urls.NavigationLabel(replacement);
+            }
+
+            throw;
+        }
+    }
+
     public static async Task<T> RaiseAsync<T>(Task<T> navigation, string url, OperationBudget budget)
     {
         try
@@ -356,6 +486,7 @@ internal sealed class NavigationError(PlaywrightException cause, string url, Ope
             && !text.Contains("page crashed", StringComparison.OrdinalIgnoreCase)
             && !text.Contains("Protocol error (", StringComparison.Ordinal)
             && !text.Contains("Cannot navigate to invalid URL", StringComparison.Ordinal)
-            && !text.Contains("frame was detached", StringComparison.OrdinalIgnoreCase);
+            // Firefox words an aborted navigation "NS_BINDING_ABORTED; maybe frame was detached?".
+            && (WebErrors.IsAborted(cause) || !text.Contains("frame was detached", StringComparison.OrdinalIgnoreCase));
     }
 }

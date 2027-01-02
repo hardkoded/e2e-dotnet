@@ -108,6 +108,46 @@ internal sealed class CountingSite : IDisposable
                 return;
             }
 
+            if (path == "/loading-links")
+            {
+                await EndAsync(
+                    client,
+                    "text/html",
+                    "<!doctype html><title>Reports</title><a href=\"/report.csv\">Download report</a><a href=\"/no-content\">Ping</a><a href=\"e2e-test:compose\">Compose</a><img src=\"/stalled-nav\" alt=\"\">"
+                );
+                return;
+            }
+
+            if (path == "/report.csv")
+            {
+                await stream.WriteAsync(
+                    Encoding.ASCII.GetBytes(
+                        "HTTP/1.1 200 OK\r\ncontent-type: text/csv\r\ncontent-disposition: attachment; filename=\"report.csv\"\r\ncontent-length: 4\r\nconnection: close\r\n\r\na,b\n"
+                    )
+                );
+                await stream.FlushAsync();
+                client.Close();
+                return;
+            }
+
+            if (path == "/no-content")
+            {
+                await stream.WriteAsync(
+                    Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
+                );
+                await stream.FlushAsync();
+                client.Close();
+                return;
+            }
+
+            if (path == "/stalled-nav")
+            {
+                // The head arrives and the body never does.
+                await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n"));
+                await stream.FlushAsync();
+                return;
+            }
+
             if (path is "/redirect" or "/redirect-307")
             {
                 await stream.WriteAsync(

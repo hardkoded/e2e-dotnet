@@ -55,8 +55,12 @@ internal static class ClosingPopupPage
             <label><input type="checkbox" onchange="this.checked = false; window.close()">Revert</label>
             <label><input type="checkbox" class="window-revert">Revert on window</label>
             <label><input type="checkbox" onclick="this.dispatchEvent(new Event('change', { bubbles: true })); event.preventDefault(); window.close()">Send own change</label>
+            <label><input type="checkbox" onclick="window.addEventListener('change', () => { this.checked = false; window.close(); })">Revert later</label>
+            <input id="behind" type="checkbox"><label for="behind" onclick="event.preventDefault(); behind.click(); behind.checked = false; window.close()">Accept behind</label>
+            <label><input type="checkbox" class="stop-click" onchange="window.close()">Stopped click</label>
             <div id="host"></div>
             <script>
+              document.addEventListener('click', (event) => event.target.classList.contains('stop-click') && event.stopPropagation(), true);
               window.addEventListener('change', (event) => {
                 if (!event.target.classList.contains('window-revert')) return;
                 event.target.checked = false;

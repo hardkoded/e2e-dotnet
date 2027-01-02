@@ -20,20 +20,22 @@ public sealed class CheckTests : IAsyncLifetime
     public async Task DisposeAsync() => await _apps.DisposeAsync();
 
     [Fact]
-    public async Task Checks_a_switch_Chromium_knows_by_ElementInternals_a_role_list_or_an_upper_case_aria_checked()
+    public async Task Checks_a_switch_defined_by_ElementInternals_a_role_list_or_an_upper_case_aria_checked_unchecks_one_whose_role_attribute_comes_without_aria_checked_checks_an_option_with_no_aria_checked_yet_and_leaves_a_checked_one_alone()
     {
         var page = """
             <body>
                   <x-switch tabindex="0" style="display:block;width:40px;height:20px">Internal</x-switch>
                   <div role="switch checkbox" aria-checked="false" tabindex="0" style="width:40px;height:20px" onclick="this.setAttribute('aria-checked', String(this.getAttribute('aria-checked') !== 'true'))">Listed</div>
                   <div role="checkbox" aria-checked="TRUE" tabindex="0" style="width:40px;height:20px" onclick="document.title = 'clicked'">Upper</div>
+                  <x-switch role="switch" data-on tabindex="0" style="display:block;width:40px;height:20px">Held</x-switch>
+                  <div role="listbox" aria-label="Colors"><div role="option" tabindex="0" onclick="this.setAttribute('aria-checked', 'true')">Blue</div></div>
                   <script>
                     customElements.define('x-switch', class extends HTMLElement {
                       constructor() {
                         super();
                         this.internals = this.attachInternals();
                         this.internals.role = 'switch';
-                        this.internals.ariaChecked = 'false';
+                        this.internals.ariaChecked = String(this.hasAttribute('data-on'));
                         this.addEventListener('click', () => { this.internals.ariaChecked = String(this.internals.ariaChecked !== 'true'); });
                       }
                     });
@@ -56,6 +58,17 @@ public sealed class CheckTests : IAsyncLifetime
         // Already checked: nothing is clicked.
         await on.PerformAsync(await on.NamedAsync("checkbox", "Upper"), new LocatorAction.Check());
         Assert.NotEqual("clicked", await on.Windows.Require().Page.TitleAsync());
+        await on.PerformAsync(await on.NamedAsync("switch", "Held"), new LocatorAction.Uncheck());
+        Assert.Equal(
+            "false",
+            Reading.Json<string>(
+                await on
+                    .Windows.Require()
+                    .Page.EvaluateInPageAsync("() => document.querySelector('[data-on]').internals.ariaChecked", null)
+            )
+        );
+        await on.PerformAsync(await on.NamedAsync("option", "Blue"), new LocatorAction.Check());
+        Assert.True((await on.NamedAsync("option", "Blue")).States?.Checked);
     }
 
     [Fact]

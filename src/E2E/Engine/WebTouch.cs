@@ -2427,6 +2427,20 @@ internal static class WebTouch
         var targetFrame = await ElementFrameAsync(target).ConfigureAwait(false);
         var from = await ActionableTargetAsync(page, source, budget, enabled: true, scroll: true, dialogOpen)
             .ConfigureAwait(false);
+        if (
+            await target.IsVisibleAsync().ConfigureAwait(false)
+            && !await ReachableAsync(target, budget).ConfigureAwait(false)
+        )
+        {
+            // The finger cannot scroll once it is down, so the target comes into view first, and the source stays with it when both fit.
+            await ScrollIntoViewNearestAsync(target, budget).ConfigureAwait(false);
+            await DropTargetAsync(page, target, verifyTargetUnique, budget, scroll: true, pressed: false, dialogOpen)
+                .ConfigureAwait(false);
+            await ScrollIntoViewNearestAsync(source, budget).ConfigureAwait(false);
+            from = await ActionableTargetAsync(page, source, budget, enabled: true, scroll: true, dialogOpen)
+                .ConfigureAwait(false);
+        }
+
         var drop = await DropTargetAsync(
                 page,
                 target,
@@ -2497,6 +2511,35 @@ internal static class WebTouch
             .ConfigureAwait(false);
         _ = targetFrame;
     }
+
+    // Upstream's probeActionable(false, false) of a drop target: whether it can take the drop where it is.
+    private static async Task<bool> ReachableAsync(IElementHandle target, OperationBudget budget)
+    {
+        var probed = await EvaluateProbeAsync(
+                budget,
+                target,
+                new Dictionary<string, object?>
+                {
+                    ["op"] = "probe",
+                    ["enabled"] = false,
+                    ["scroll"] = false,
+                    ["align"] = null,
+                    ["guard"] = false,
+                    ["at"] = null,
+                    ["closedRootsKey"] = DocumentScripts.ClosedShadowRootsKey,
+                }
+            )
+            .ConfigureAwait(false);
+        return probed is not { Ok: false };
+    }
+
+    private static Task ScrollIntoViewNearestAsync(IElementHandle element, OperationBudget budget) =>
+        budget.WithinAsync(
+            PageWorld.ElementEvaluateAsync<JsonElement?>(
+                element,
+                "(el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })"
+            )
+        );
 
     /// <summary>Swipes the viewport in a direction with touch drags (upstream's <c>touchSwipePage</c> without a given point).</summary>
     public static Task SwipeViewportAsync(

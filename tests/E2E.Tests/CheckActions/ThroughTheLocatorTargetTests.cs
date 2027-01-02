@@ -99,12 +99,25 @@ public sealed class ThroughTheLocatorTargetTests
     }
 
     [Fact]
-    public async Task Checks_an_ARIA_checkbox()
+    public async Task Checks_an_ARIA_checkbox_and_switches_whose_state_ElementInternals_holds()
     {
         await RunWithScreenAsync(
             """
             <div role="checkbox" id="box" aria-checked="false" tabindex="0"
               onclick="this.setAttribute('aria-checked', String(this.getAttribute('aria-checked') !== 'true'))">Notify</div>
+            <x-switch id="internal" tabindex="0" style="display:block;width:40px;height:20px">Internal</x-switch>
+            <x-switch id="held" role="switch" data-on tabindex="0" style="display:block;width:40px;height:20px">Held</x-switch>
+            <script>
+              customElements.define('x-switch', class extends HTMLElement {
+                constructor() {
+                  super();
+                  const internals = this.attachInternals();
+                  internals.role = 'switch';
+                  internals.ariaChecked = String(this.hasAttribute('data-on'));
+                  this.addEventListener('click', () => { internals.ariaChecked = String(internals.ariaChecked !== 'true'); this.dataset.state = internals.ariaChecked; });
+                }
+              });
+            </script>
             """,
             async session =>
             {
@@ -114,6 +127,17 @@ public sealed class ThroughTheLocatorTargetTests
                     await session
                         .Web()
                         .EvaluateAsync<string>("() => document.getElementById('box').getAttribute('aria-checked')")
+                );
+                await session.Web().Locator("#internal").CheckAsync();
+                await session.Web().Locator("#internal").CheckAsync();
+                Assert.Equal(
+                    "true",
+                    await session.Web().EvaluateAsync<string>("() => document.getElementById('internal').dataset.state")
+                );
+                await session.Web().Locator("#held").UncheckAsync();
+                Assert.Equal(
+                    "false",
+                    await session.Web().EvaluateAsync<string>("() => document.getElementById('held').dataset.state")
                 );
             }
         );
