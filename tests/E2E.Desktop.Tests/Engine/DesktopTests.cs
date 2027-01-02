@@ -123,7 +123,7 @@ public sealed class DesktopTests : EngineTestBase
 
     /// <summary>Upstream's <c>provision</c> is the port's <c>prepare</c>.</summary>
     [Fact]
-    public async Task Limits_the_target_to_one_runtime_reserves_the_desktop_and_checks_the_driver()
+    public async Task Limits_the_target_to_one_runtime_reserves_nothing_another_desktop_target_needs_and_checks_the_driver()
     {
         var loads = 0;
         var engine = DesktopEngine.Create(
@@ -137,7 +137,7 @@ public sealed class DesktopTests : EngineTestBase
         );
         var prepared = await engine.Prepare!(Preparing(4));
         Assert.Equal(1, prepared.Limit);
-        Assert.Equal(["desktop"], prepared.ReservedResources);
+        Assert.Null(prepared.ReservedResources);
         Assert.Single(prepared.Workers!);
         Assert.Equal(1, loads);
     }
@@ -207,16 +207,10 @@ public sealed class DesktopTests : EngineTestBase
 
     /// <summary>.NET-only (no upstream <c>it</c>): a framework builds a test class instance per test, and upstream's config holds one engine.</summary>
     [Fact]
-    public async Task Gives_the_test_base_classes_one_engine_per_set_of_options_which_reserves_no_resource()
+    public void Gives_the_test_base_classes_one_engine_per_set_of_options()
     {
         var engine = DesktopEngine.ForTests(new DesktopOptions { Settle = false });
         Assert.Same(engine, DesktopEngine.ForTests(new DesktopOptions { Settle = false }));
         Assert.NotSame(engine, DesktopEngine.ForTests(new DesktopOptions { Settle = false, PhysicalInput = true }));
-        var scripted = DesktopEngine.WithoutReservation(
-            DesktopEngine.Create(null, () => NewFake(), new DesktopHost("darwin"))
-        );
-        var prepared = await scripted.Prepare!(Preparing(1));
-        Assert.Null(prepared.ReservedResources);
-        Assert.Equal(1, prepared.Limit);
     }
 }

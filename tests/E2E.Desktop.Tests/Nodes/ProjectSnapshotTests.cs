@@ -452,6 +452,38 @@ public sealed class ProjectSnapshotTests
     }
 
     [Fact]
+    public void Swipes_the_innermost_pane_under_the_windows_center_past_a_sidebar_first_in_the_tree_and_a_wide_pane_its_scrolled_parent_clips()
+    {
+        static RawNode Pane(string name, string refId, double x, double width, params RawNode[] children) =>
+            Node(
+                "scrollarea",
+                name,
+                refId: refId,
+                actions: ["Scroll"],
+                scrollAxes: ["vertical"],
+                bounds: R(x, 100, width, 600),
+                children: children
+            );
+
+        var screen = Project(
+            Node(
+                "window",
+                "Mail",
+                bounds: R(100, 100, 800, 600),
+                children:
+                [
+                    Pane("Folders", "@s:e1", 100, 150),
+                    Pane("Messages", "@s:e2", 250, 650, Pane("Preview", "@s:e3", 400, 300)),
+                    Pane("Tags", "@s:e4", 750, 150, Pane("Tag strip", "@s:e5", 100, 650)),
+                ]
+            )
+        );
+        var binding = screen.Bindings[screen.ScrollTargets!.Vertical!];
+        Assert.Equal("@s:e3", binding.Ref);
+        Assert.Equal("Preview", binding.Name);
+    }
+
+    [Fact]
     public void Swipes_a_status_items_popover_on_an_axis_the_window_has_nothing_to_scroll_on_and_the_windows_node_on_the_other()
     {
         // One minter for both reads, as the surface hands out ids: the window's and the status items' nodes never share one.

@@ -571,7 +571,7 @@ internal sealed partial class DesktopSurface
 
         _points.Taken(read.Where!, PointIn(screen));
         Remember(matches.Select(match => screen.Bindings.GetValueOrDefault(match.Ref.Id)).OfType<NodeBinding>());
-        return [.. matches];
+        return [.. matches.Select(DesktopNodes.WithSubtreeText)];
     }
 
     /// <summary>Every query kind an expression uses, in it and in the expressions it is built from. Upstream's <c>queryKinds</c>.</summary>

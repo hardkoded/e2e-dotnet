@@ -400,6 +400,152 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Reads_the_text_inside_a_matched_table_group_row_or_window_with_its_text_field_values_but_not_a_status_items_and_matches_no_container_by_text()
+    {
+        var bounds = new
+        {
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 300,
+        };
+        object Cell(object child) =>
+            new
+            {
+                role = "cell",
+                bounds,
+                children = new[] { child },
+            };
+        var row = new
+        {
+            role = "row",
+            bounds,
+            children = new[]
+            {
+                Cell(
+                    new
+                    {
+                        role = "textfield",
+                        value = "Alice",
+                        ref_id = "@s:e1",
+                        available_actions = new[] { "SetValue" },
+                        bounds,
+                    }
+                ),
+                Cell(
+                    new
+                    {
+                        role = "textfield",
+                        ref_id = "@s:e2",
+                        states = new[] { "secure" },
+                        available_actions = new[] { "SetValue" },
+                        bounds,
+                    }
+                ),
+                Cell(
+                    new
+                    {
+                        role = "statictext",
+                        value = "Admin",
+                        bounds,
+                    }
+                ),
+            },
+        };
+        var table = new
+        {
+            role = "table",
+            ref_id = "@s:e3",
+            bounds,
+            children = new[] { row },
+        };
+        var group = new
+        {
+            role = "group",
+            name = "Notes",
+            bounds,
+            children = new object[]
+            {
+                new
+                {
+                    role = "statictext",
+                    value = "Saved",
+                    bounds,
+                },
+                new
+                {
+                    role = "statictext",
+                    value = "Draft",
+                    states = new[] { "offscreen" },
+                    bounds,
+                },
+            },
+        };
+        var popover = new { role = "popover", children = new[] { new { role = "statictext", value = "25:00 left" } } };
+        var items = new
+        {
+            snapshot_id = "t",
+            tree = new
+            {
+                role = "application",
+                children = new[]
+                {
+                    new
+                    {
+                        role = "menubar",
+                        children = new[]
+                        {
+                            new
+                            {
+                                ref_id = "@t:e1",
+                                role = "menuitem",
+                                name = "Focus",
+                                states = new[] { "expanded" },
+                                children = new[] { popover },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        var (surface, _, _) = await Launched(
+            new Scenario
+            {
+                ["snapshot"] =
+                [
+                    Screen(
+                        "w-mine",
+                        new
+                        {
+                            name = "Users",
+                            bounds,
+                            children = new object[] { table, group },
+                        }
+                    ),
+                ],
+                ["statusItems"] = [Ok(items)],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        async Task<List<string?>> TextOf(string role) =>
+            [
+                .. (
+                    await surface.LocateAsync(LocatorExpression.ForRole(role, null, new RoleOptions()), Operation())
+                ).Select(node => node.Text),
+            ];
+        Assert.Equal(["Alice Admin"], await TextOf("table"));
+        Assert.Equal(["Alice Admin"], await TextOf("row"));
+        Assert.Equal(["Saved"], await TextOf("group"));
+        Assert.Equal(["Alice Admin Saved"], await TextOf("window"));
+        Assert.Empty(
+            await surface.LocateAsync(
+                LocatorExpression.For("text", "Alice", new TextMatchOptions { Exact = false }, "text"),
+                Operation()
+            )
+        );
+    }
+
+    [Fact]
     public async Task Gives_a_status_item_a_new_id_once_the_app_showed_none_in_between()
     {
         var (surface, _, _) = await Launched(
