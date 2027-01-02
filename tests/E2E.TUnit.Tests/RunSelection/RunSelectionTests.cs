@@ -4,6 +4,8 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using E2E.Engine;
+using E2E.Reports;
 using E2E.TUnit.Tests.EngineContract;
 using TUnit.Core.Exceptions;
 using TUnitContext = global::TUnit.Core.TestContext;
@@ -126,6 +128,69 @@ public sealed class DataSourceTargetFixture(string target) : E2E.TUnit.E2ETest
 
     [Test, Explicit]
     public void Runs_on_either() { }
+}
+
+/// <summary>Where the run of <see cref="DataSourceLeftOutFixture"/> writes, so a later selection reads its <c>report.json</c>.</summary>
+internal static class DataSourceLeftOutResults
+{
+    private const string RootVariable = "E2E_DATA_SOURCE_LEFT_OUT_ROOT";
+
+    // The nested run is a process of its own: it finds the directory its parent chose through the environment it inherits.
+    public static readonly string Root = ChooseRoot();
+
+    private static string ChooseRoot()
+    {
+        var inherited = Environment.GetEnvironmentVariable(RootVariable);
+        if (!string.IsNullOrEmpty(inherited))
+        {
+            return inherited;
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "e2e-data-source-left-out-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable(RootVariable, root);
+        return root;
+    }
+
+    /// <summary>The two targets with the output directory that holds the fixture's report, so <c>--last-failed</c> reads it.</summary>
+    public static E2EConfig ReadingFrom(Type fixture) =>
+        E2EConfig.Parse(
+            $$"""
+            {
+              "cache": { "mode": "off" },
+              "output": "{{fixture.Name}}",
+              "targets": [
+                { "name": "web", "platform": "web", "app": { "url": "https://web.test" } },
+                { "name": "other", "platform": "web", "app": { "url": "https://other.test" } }
+              ]
+            }
+            """,
+            Root,
+            _ => null
+        );
+}
+
+/// <summary>A fixture with a data source beside its arguments, so planning cannot place its test; it passes on web and fails on other.</summary>
+[Arguments("web")]
+[MethodDataSource(nameof(More))]
+public sealed class DataSourceLeftOutFixture(string target) : E2E.TUnit.E2ETest
+{
+    public static string More() => "other";
+
+    protected override E2EConfig Config => ArgumentTargetFixture.TwoTargets;
+
+    protected override string TargetName => target;
+
+    protected override string? ResultsDirectory =>
+        Path.Combine(DataSourceLeftOutResults.Root, GetType().Name, "results");
+
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        DocumentEngine.Create(new DocumentWorld()) with
+        {
+            Platform = "web",
+        };
+
+    [Test, Explicit]
+    public async Task Only_on_web() => await Assert.That(TargetName).IsEqualTo("web");
 }
 
 /// <summary>A generic fixture, whose type argument names its target; its test is explicit.</summary>
@@ -288,6 +353,68 @@ public sealed class RunSelectionTests
         var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
 
         await Assert.That(placed.Single().Target).IsNull();
+    }
+
+    [Test]
+    public async Task Leaves_an_unplaced_test_out_on_the_target_it_passed_on_and_runs_it_on_the_other()
+    {
+        var fixture = typeof(DataSourceLeftOutFixture);
+        const string title = nameof(DataSourceLeftOutFixture.Only_on_web);
+        var config = DataSourceLeftOutResults.ReadingFrom(fixture);
+        try
+        {
+            // The previous run: the test passes on web and fails on other, even though planning cannot place it.
+            _ = await NestedSessionRun.RunAsync(fixture);
+            var report = JsonNode.Parse(
+                File.ReadAllText(Path.Combine(DataSourceLeftOutResults.Root, fixture.Name, "report.json"))
+            )!;
+            await Assert
+                .That(
+                    report["run"]!["results"]!.AsArray().Select(row => $"{row!["targetId"]} {row["status"]}").ToArray()
+                )
+                .IsEquivalentTo(["web passed", "other failed"]);
+
+            var discovered = await E2EFixture.PlaceAsync(
+                E2E.TUnit.RunSelection.Discover([fixture], fixture.Assembly, includeExplicit: true),
+                config
+            );
+            await Assert.That(discovered.Single().Target).IsNull();
+            var selection = await HostTestFilters.ExcludeAsync(
+                config,
+                [],
+                null,
+                discovered,
+                _ => { },
+                CancellationToken.None,
+                lastFailed: true
+            );
+
+            // The unplaced test runs on other, so its web pair is left out on its own: a skipped result for that pair.
+            var key = discovered.Single().Key;
+            await Assert
+                .That(selection.Excluded.Keys.ToArray())
+                .IsEquivalentTo([HostTestFilters.LeftOutKey(key, "web")]);
+            var result = selection.Results.Single();
+            await Assert.That(result.TargetId).IsEqualTo("web");
+            await Assert.That(result.Status).IsEqualTo(ResultStatus.Skipped);
+            await Assert.That(result.Skip!.Reason).IsEqualTo("did not fail in the last run");
+            await Assert.That(result.Selected).IsFalse();
+
+            // Each instance judges its own pair as it starts.
+            E2E.TUnit.RunSelection.Set(selection.Excluded);
+            await Assert
+                .That(E2E.TUnit.RunSelection.ReasonFor(fixture, title, () => "web"))
+                .IsEqualTo("did not fail in the last run");
+            await Assert.That(E2E.TUnit.RunSelection.ReasonFor(fixture, title, () => "other")).IsNull();
+        }
+        finally
+        {
+            E2E.TUnit.RunSelection.Set(new Dictionary<string, string>());
+            if (Directory.Exists(DataSourceLeftOutResults.Root))
+            {
+                Directory.Delete(DataSourceLeftOutResults.Root, recursive: true);
+            }
+        }
     }
 
     [Test]
