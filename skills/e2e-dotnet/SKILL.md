@@ -194,7 +194,10 @@ of either cancels the other, is a run error, and no test runs.
   its box, outside frames. `MaskRegions` paints over rectangles no locator
   reaches, measured as `Clip` is. An element an animation moves can't be cropped
   or masked: compare a container that holds still, use `MaskRegions`, or stop the
-  animation. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
+  animation. `E2E_UPDATE_SNAPSHOTS=1` also replaces a stored file that is not a
+  readable PNG; `.Not`, or a file that cannot be read from disk, still fails with
+  `INVALID_ARGUMENT`. An assertion on a locator under a missing frame fails with
+  `ASSERTION_FAILED`. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
   (topic `writing-tests`). A kept soft failure fails the test, also when an NUnit test
   calls `Assert.Pass`, `Assert.Ignore`, or `Assert.Inconclusive` after it.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
