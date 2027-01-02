@@ -222,8 +222,11 @@ recording into tests, one behavior each with its checks at the end (topic
 `writing-tests`, "Structure").
 
 - The locator comes from the node as the newest observation listed it: role and
-  name, label, placeholder, text, test id, in that order; the first that matches
-  the node alone wins. Twins are narrowed to the visible ones
+  name, label, placeholder, text, then test id; the first that matches the node
+  alone wins. The test id is read off the live node those queries reach, and only
+  when that node is certainly the one listed, so a node with only a test id and a
+  role `GetByRole` does not take gets no line. Twins are counted in the node's
+  own frame, and only within the first 50 matches. Twins are narrowed to the visible ones
   (`new RoleOptions { Visible = true }`), then under a container
   (`GetByRole("listitem").Filter("Offer B").GetByRole("button", "Reserve")`),
   then by position (`.Nth(1)`, with a comment). `locate` searches the main
