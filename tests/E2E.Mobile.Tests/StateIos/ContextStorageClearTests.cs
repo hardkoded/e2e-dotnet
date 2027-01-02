@@ -36,7 +36,11 @@ public sealed class ContextStorageClearTests : StateTestBase
         File.WriteAllText(token, "secret");
         Directory.CreateDirectory(Path.Combine(sim.GroupDir!, "Library", "Preferences"));
         File.WriteAllText(Path.Combine(sim.GroupDir!, "Library", "Preferences", $"{GroupId}.plist"), "user");
-        var defaults = new Dictionary<string, string> { [$"{GroupId}.plist"] = "user" };
+        var defaults = new Dictionary<string, string>
+        {
+            [$"{GroupId}.plist"] = "user",
+            ["com.example.app.plist"] = "user",
+        };
         var ios = CreateIosRunner(
             new Dictionary<string, FakeSimConfig>
             {
@@ -70,7 +74,7 @@ public sealed class ContextStorageClearTests : StateTestBase
     }
 
     [Fact]
-    public async Task Empties_the_apps_App_Groups_in_the_simulator_set_agent_device_cleared()
+    public async Task Empties_the_apps_preferences_and_App_Groups_in_the_simulator_set_agent_device_cleared()
     {
         if (OperatingSystem.IsWindows())
         {
