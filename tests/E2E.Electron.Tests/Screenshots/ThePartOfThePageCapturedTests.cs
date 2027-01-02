@@ -45,7 +45,7 @@ public sealed class ThePartOfThePageCapturedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Shows_the_agent_the_part_of_the_page_a_scrolled_zoomed_window_shows_one_image_pixel_per_CSS_pixel_on_a_dense_display()
+    public async Task Shows_the_agent_the_part_of_a_right_to_left_page_that_overflows_to_the_left_that_a_scrolled_zoomed_window_shows_one_image_pixel_per_CSS_pixel_on_a_dense_display()
     {
         var images = new List<ModelImage>();
         var calls = 0;
@@ -68,7 +68,7 @@ public sealed class ThePartOfThePageCapturedTests : IAsyncLifetime
             return ModelResponses.Done("passed", "Looked at the window.");
         });
         var page =
-            "<body style=\"margin:0;overflow-x:hidden\"><div style=\"height:2000px;background:rgb(255,0,0)\"></div><div style=\"height:2000px;background:rgb(0,128,0)\"></div></body>";
+            "<html dir=\"rtl\"><body style=\"margin:0;width:3000px\"><div style=\"height:2000px;background:rgb(255,0,0)\"></div><div style=\"height:2000px;background:linear-gradient(to left, rgb(0,128,0) 400px, rgb(0,0,255) 400px)\"></div></body></html>";
         await using var app = await PublicApp.LaunchAsync(
             $$"""
             require('electron').Menu.setApplicationMenu(null);
