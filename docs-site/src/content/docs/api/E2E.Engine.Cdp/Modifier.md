@@ -21,7 +21,7 @@ public enum Modifier
 
 One of the modifier keys. Upstream's `Modifier`.
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/Cdp/Input.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/Cdp/Keys.cs)
 
 ## Fields
 

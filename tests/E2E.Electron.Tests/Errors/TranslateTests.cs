@@ -45,6 +45,10 @@ public sealed class TranslateTests
             "NODE_STALE",
             Code(new InvalidOperationException("Runtime.evaluate: Inspected target navigated or closed"), false)
         );
+        Assert.Equal(
+            "NODE_STALE",
+            Code(new InvalidOperationException("Runtime.evaluate: Cannot find default execution context"), false)
+        );
         Assert.Equal("ENGINE_FAILURE", Code(new InvalidOperationException("something else"), false));
     }
 

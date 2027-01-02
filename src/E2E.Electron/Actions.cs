@@ -1662,7 +1662,7 @@ internal static class Actions
 
     /// <summary>Whether a failure says the node is no longer in the document. Upstream's <c>isGone</c>.</summary>
     private static bool IsGone(Exception cause) =>
-        cause is EngineException { Code: EngineErrorCodes.NodeStale } || ElectronErrors.Gone().IsMatch(cause.Message);
+        cause is EngineException { Code: EngineErrorCodes.NodeStale } || ElectronErrors.NodeGone(cause);
 
     private static async Task DragToAsync(Step step, LocatorAction.DragTo action)
     {

@@ -2,7 +2,25 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
+
 namespace E2E.Engine.Cdp;
+
+/// <summary>One of the modifier keys. Upstream's <c>Modifier</c>.</summary>
+public enum Modifier
+{
+    /// <summary>Alt.</summary>
+    Alt,
+
+    /// <summary>Control.</summary>
+    Control,
+
+    /// <summary>Meta.</summary>
+    Meta,
+
+    /// <summary>Shift.</summary>
+    Shift,
+}
 
 /// <summary>One key as a key event describes it. Upstream's <c>KeyDescription</c>.</summary>
 public sealed record KeyDescription(
@@ -149,11 +167,13 @@ public static class Keys
     /// <summary>Every key the keyboard has, by each name it is pressed by. Upstream's <c>KEY_LAYOUT</c>.</summary>
     public static IReadOnlyDictionary<string, KeyDescription> KeyLayout { get; } = BuildLayout();
 
+    private const int KeypadLocation = 3;
+
     /// <summary>
     /// Editing commands macOS Chromium only runs when the key event names them; <c>insert*</c> commands are left to <c>text</c>.
     /// Upstream's <c>MAC_EDITING_COMMANDS</c>.
     /// </summary>
-    public static IReadOnlyDictionary<string, string[]> MacEditingCommands { get; } =
+    private static IReadOnlyDictionary<string, string[]> MacEditingCommands { get; } =
         new Dictionary<string, string[]>
         {
             ["Backspace"] = ["deleteBackward"],
@@ -270,6 +290,140 @@ public static class Keys
             ["Meta+KeyV"] = ["paste"],
             ["Meta+KeyZ"] = ["undo"],
             ["Shift+Meta+KeyZ"] = ["redo"],
+        };
+
+    /// <summary><c>ControlOrMeta</c> is Meta on macOS and Control elsewhere. Upstream's <c>platformKey</c>.</summary>
+    internal static string PlatformKey(string key) =>
+        key == "ControlOrMeta" ? (OperatingSystem.IsMacOS() ? "Meta" : "Control") : key;
+
+    /// <summary>Whether a key name is one of the modifiers. Upstream's <c>isModifier</c>.</summary>
+    internal static bool IsModifier(string key) => TryModifier(key, out _);
+
+    /// <summary><see cref="IsModifier"/> with the modifier, as upstream's type guard narrows it. .NET-only name.</summary>
+    internal static bool TryModifier(string key, out Modifier modifier)
+    {
+        switch (key)
+        {
+            case "Alt":
+                modifier = Modifier.Alt;
+                return true;
+            case "Control":
+                modifier = Modifier.Control;
+                return true;
+            case "Meta":
+                modifier = Modifier.Meta;
+                return true;
+            case "Shift":
+                modifier = Modifier.Shift;
+                return true;
+            default:
+                modifier = default;
+                return false;
+        }
+    }
+
+    /// <summary>The <c>Input.*</c> modifiers bit mask. Upstream's <c>modifiersMask</c>.</summary>
+    internal static int ModifiersMask(IEnumerable<Modifier> modifiers)
+    {
+        var bits = 0;
+        foreach (var modifier in modifiers)
+        {
+            bits |= modifier switch
+            {
+                Modifier.Alt => 1,
+                Modifier.Control => 2,
+                Modifier.Meta => 4,
+                Modifier.Shift => 8,
+                _ => 0,
+            };
+        }
+
+        return bits;
+    }
+
+    /// <summary>
+    /// The key a name presses with <paramref name="modifiers"/> held. With <paramref name="anyCharacter"/>, a printable character
+    /// off the US layout is a key that types it. Throws <c>INVALID_ARGUMENT</c> for any other unknown name. Upstream's <c>describeKey</c>.
+    /// </summary>
+    internal static KeyDescription DescribeKey(string name, IReadOnlySet<Modifier> modifiers, bool anyCharacter)
+    {
+        var key = PlatformKey(name);
+        if (!KeyLayout.TryGetValue(key, out var description))
+        {
+            if (
+                !anyCharacter
+                || key.Length == 0
+                || !Rune.TryGetRuneAt(key, 0, out var rune)
+                || rune.Utf16SequenceLength != key.Length
+                || Rune.IsControl(rune)
+            )
+            {
+                throw new TestException("INVALID_ARGUMENT", "Unknown key name");
+            }
+
+            description = new KeyDescription(key, 0, 0, "", key, 0);
+        }
+
+        if (modifiers.Contains(Modifier.Shift) && description.Shifted is not null)
+        {
+            description = description.Shifted;
+        }
+
+        // A key pressed with Control, Alt, or Meta held types nothing.
+        return (ModifiersMask(modifiers) & 7) == 0 ? description : description with { Text = "" };
+    }
+
+    /// <summary>The <c>Input.dispatchKeyEvent</c> parameters of a key going down. Upstream's <c>keyDownParams</c>.</summary>
+    internal static object KeyDownParams(
+        KeyDescription key,
+        IReadOnlySet<Modifier> modifiers,
+        bool autoRepeat,
+        bool? macEditingCommands = null
+    )
+    {
+        string[] commands = [];
+        if (macEditingCommands ?? OperatingSystem.IsMacOS())
+        {
+            var chord = string.Join(
+                "+",
+                new[] { Modifier.Shift, Modifier.Control, Modifier.Alt, Modifier.Meta }
+                    .Where(modifiers.Contains)
+                    .Select(modifier => modifier.ToString())
+                    .Append(key.Code)
+            );
+            if (MacEditingCommands.TryGetValue(chord, out var named))
+            {
+                commands = [.. named.Where(command => !command.StartsWith("insert", StringComparison.Ordinal))];
+            }
+        }
+
+        return new
+        {
+            type = key.Text.Length == 0 && key.Code.Length != 0 ? "rawKeyDown" : "keyDown",
+            modifiers = ModifiersMask(modifiers),
+            windowsVirtualKeyCode = key.KeyCodeWithoutLocation,
+            code = key.Code,
+            key = key.Key,
+            text = key.Text,
+            unmodifiedText = key.Text,
+            commands,
+            autoRepeat,
+            location = key.Location,
+            isKeypad = key.Location == KeypadLocation,
+        };
+    }
+
+    /// <summary>The <c>Input.dispatchKeyEvent</c> parameters of a key going up. Upstream's <c>keyUpParams</c>.</summary>
+    internal static object KeyUpParams(KeyDescription key, IReadOnlySet<Modifier> modifiers) =>
+        new
+        {
+            type = "keyUp",
+            modifiers = ModifiersMask(modifiers),
+            key = key.Key,
+            windowsVirtualKeyCode = key.KeyCodeWithoutLocation,
+            code = key.Code,
+            location = key.Location,
+            isKeypad = key.Location == KeypadLocation,
         };
 
     /// <summary>Expands the layout into every name a key is pressed by: its code, its key, and its shifted key.</summary>
