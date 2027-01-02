@@ -331,6 +331,82 @@ public sealed class SessionTestLinesTests
         );
     }
 
+    /// <summary>
+    /// What upstream's table of matches answers where an <c>it</c> lists only role queries and test ids: a text, label, scoped, or
+    /// visible-only query finds nothing.
+    /// </summary>
+    private static Func<LocatorExpression, IReadOnlyList<SemanticNode>> Matches(params Fake[] live) =>
+        expression =>
+            expression switch
+            {
+                { Parent: not null } or { Visible: true } => [],
+                { Kind: "role" } => [.. live.Select(node => node.ToNode())],
+                { Kind: "testid" } =>
+                [
+                    .. live.Where(node => node.TestId == expression.Value!.Text).Select(node => node.ToNode()),
+                ],
+                _ => [],
+            };
+
+    [Fact]
+    public async Task Reads_the_test_id_off_a_live_container_the_engine_reads_the_text_inside_of_though_its_observation_shows_none()
+    {
+        var folders = new Fake("n60", "group", TestId: "folders", Y: 100);
+        var mail = new Fake("n62", "group", TestId: "mail", Y: 300);
+        var session = new TestLineHarness(
+            [folders, mail],
+            resolve: Matches(folders with { Text = "Inbox" }, mail with { Text = "Hello" })
+        );
+        Assert.Equal(
+            "Test line: await Screen.GetByTestId(\"mail\").TapAsync();",
+            NoteOf(await session.RunAsync("tap", """{ "target": "n62" }"""))
+        );
+    }
+
+    [Fact]
+    public async Task Prints_no_test_line_for_twin_rows_whose_live_text_adds_the_values_of_their_fields_rather_than_pick_one()
+    {
+        static Fake Row(string id, string testId, double y) =>
+            new(id, "row", "Users", "Admin", testId, Y: y, Children: [new Fake($"{id}-admin", Text: "Admin", Y: y)]);
+        var alice = Row("n68", "alice", 100);
+        var bob = Row("n69", "bob", 140);
+        var named = new TestLineHarness(
+            [alice, bob],
+            resolve: Matches(alice with { Text = "Alice Admin" }, bob with { Text = "Bob Admin" })
+        );
+        Assert.StartsWith(
+            "No test line: ",
+            NoteOf(await named.RunAsync("tap", """{ "target": "n68" }""")),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Tells_apart_cards_by_the_text_they_show_after_the_live_screen_swapped_them()
+    {
+        var alice = new Fake(
+            "n64",
+            "article",
+            Text: "Alice",
+            TestId: "alice",
+            Y: 100,
+            Children: [new Fake("n65", Text: "Alice", Y: 100)]
+        );
+        var bob = new Fake(
+            "n66",
+            "article",
+            Text: "Bob",
+            TestId: "bob",
+            Y: 140,
+            Children: [new Fake("n67", Text: "Bob", Y: 140)]
+        );
+        var session = new TestLineHarness([alice, bob], resolve: Matches(bob with { Y = 100 }, alice with { Y = 140 }));
+        Assert.Equal(
+            "Test line: await Screen.GetByTestId(\"alice\").TapAsync();",
+            NoteOf(await session.RunAsync("tap", """{ "target": "n64" }"""))
+        );
+    }
+
     [Fact]
     public async Task Finds_a_control_nothing_names_by_its_role_alone_and_says_when_a_node_has_nothing_to_find_it_by()
     {

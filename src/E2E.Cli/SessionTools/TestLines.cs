@@ -79,7 +79,7 @@ internal sealed class TestLineOptions
 /// repeats the action in a test, so a coding agent can write the test while it walks the flow instead of calling
 /// <c>locate</c> for every control afterwards. The locator comes from the target as the newest observation listed it, read
 /// before the action runs, since the action may remove it. It is tried in the order the skill recommends (role and name,
-/// label, placeholder, text, test id) against the live screen, as <c>locate</c> tries one: a locator that matches the target
+/// label, placeholder, text, then the live node's test id) against the live screen, as <c>locate</c> tries one: a locator that matches the target
 /// and nothing else is printed, one that matches its twins too is narrowed (to the nodes that render, under a container, or
 /// by position, in that order), and otherwise the result says why there is no line. The point tools print the line of the
 /// listed control they act on by id, or <c>Screen.TapAtAsync</c> for a bare tap, and say why there is none otherwise. The
@@ -96,6 +96,9 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
 
     /// <summary>Containers tried, nearest first, to narrow a locator that matches the target's twins too.</summary>
     private const int MaxContainers = 3;
+
+    /// <summary>The most matches a probe reads to tell twins apart. Upstream's <c>MAX_READ_MATCHES</c>.</summary>
+    private const int MaxReadMatches = 50;
 
     /// <summary>CSS pixels a match's center may sit outside the target's box and still be the target.</summary>
     private const double BoxSlack = 1;
@@ -368,9 +371,8 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             : "topic writing-tests, Structure";
 
     /// <summary>
-    /// The queries a node's own fields give, in the order the skill recommends: role and name, then label, placeholder, text,
-    /// and test id. Upstream's <c>nodeQueries</c>; its tree carries no test id, so it reads the id off the live node, where the
-    /// port's tree has it.
+    /// The queries a node's own fields give, in the order the skill recommends: role and name, label, placeholder, then text.
+    /// Upstream's <c>nodeQueries</c>. A test id is not one of them: it is read off the live node the queries reach.
     /// </summary>
     internal static IReadOnlyList<LocateArgs> NodeQueries(SemanticNode node, Func<string, string> redact)
     {
@@ -396,11 +398,6 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         foreach (var text in new[] { Clean(node.Text, redact), name }.OfType<string>().Distinct(StringComparer.Ordinal))
         {
             queries.Add(new LocateArgs { Text = text });
-        }
-
-        if (Clean(node.TestId, redact) is { } testId)
-        {
-            queries.Add(new LocateArgs { TestId = testId });
         }
 
         return queries;
@@ -1053,7 +1050,9 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
 
         (Located Located, Probe Probe)? twins = null;
         var queries = NodeQueries(listed.Node, _options.Redact);
-        var matched = false;
+        // The live node the queries reached, whose test id the observation may not list.
+        SemanticNode? match = null;
+        var matchCertain = false;
         foreach (var query in queries)
         {
             var located = Located.Of(SessionCatalog.LocateQuery(query));
@@ -1068,12 +1067,18 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
                 return Found.Of(located);
             }
 
-            if (probe.Index >= 0)
+            if (probe.Index < 0)
             {
-                matched = true;
+                continue;
             }
 
-            if (probe.Count > 1 && probe.Index >= 0 && (twins is null || (probe.Certain && !twins.Value.Probe.Certain)))
+            if (match is null || (probe.Certain && !matchCertain))
+            {
+                match = probe.Matches[probe.Index];
+                matchCertain = probe.Certain;
+            }
+
+            if (probe.Count > 1 && (twins is null || (probe.Certain && !twins.Value.Probe.Certain)))
             {
                 twins = (located, probe);
             }
@@ -1082,13 +1087,28 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         // A control nothing names is found by its role: alone when it is the only one, else told from the others of its role
         // as named twins are.
         (Located Located, Probe Probe)? byRole = null;
-        if (!matched && listed.Node.Role is { } nodeRole && Roles.Contains(nodeRole))
+        if (match is null && listed.Node.Role is { } nodeRole && Roles.Contains(nodeRole))
         {
             var located = Located.Of(SessionCatalog.LocateQuery(new LocateArgs { Role = nodeRole }));
             var probe = await Attempt(located.Expression).ConfigureAwait(false);
             if (probe is { Index: >= 0 })
             {
+                match = probe.Matches[probe.Index];
+                matchCertain = probe.Certain;
                 byRole = (located, probe);
+            }
+        }
+
+        var testId = matchCertain ? Clean(match?.TestId, _options.Redact) : null;
+        if (testId is not null)
+        {
+            var located = Located.Of(SessionCatalog.LocateQuery(new LocateArgs { TestId = testId }));
+            if (
+                await Attempt(located.Expression).ConfigureAwait(false) is { Count: 1 } probe
+                && probe.Matches[0].TestId == match?.TestId
+            )
+            {
+                return Found.Of(located);
             }
         }
 
@@ -1123,7 +1143,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             }
 
             return Found.None(
-                queries.Count == 0
+                queries.Count == 0 && testId is null
                     ? "the node has no name, text, placeholder, or test id to find it by"
                     : "no locator from its role and name, label, placeholder, text, or test id finds it on the live screen; try locate"
             );
@@ -1213,33 +1233,38 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         CancellationToken token
     )
     {
-        var matches = await ResolveAsync(resolve, expression, listed.Node, token).ConfigureAwait(false);
-        var count = matches.Count;
+        var nodes = await ResolveAsync(resolve, expression, listed.Node, token).ConfigureAwait(false);
+        var matches = nodes.Take(MaxReadMatches).ToList();
+        var count = nodes.Count;
         var target = listed.Node;
-        var self = Identity(target, _options.Redact);
+        // An engine may answer a locator with more text than its observation lists (a desktop container reads what it holds), so the text
+        // counts only where the observation shows one of its own.
+        var text = Clean(target.Text, _options.Redact);
+        var withText = text is not null && text != Clean(target.Name, _options.Redact);
+        var self = Identity(target, withText, _options.Redact);
         var alike = Enumerable
-            .Range(0, count)
-            .Where(index => Identity(matches[index], _options.Redact) == self)
+            .Range(0, matches.Count)
+            .Where(index => Identity(matches[index], withText, _options.Redact) == self)
             .ToList();
-        var twins = TwinsOf(within, target, _options.Redact);
-        if (alike.Count == twins.Count)
+        var twins = TwinsOf(within, target, withText, _options.Redact);
+        if (matches.Count == count && alike.Count == twins.Count)
         {
             var turn = twins.FindIndex(twin => ReferenceEquals(twin, target));
             var likes = alike.Select(index => matches[index]).ToList();
             if (twins.Count == 1 || MovedTogether(twins, likes))
             {
-                return new Probe(count, alike[turn], true);
+                return new Probe(count, alike[turn], true, matches);
             }
 
             var still = alike.Where(index => CenteredIn(matches[index], target)).ToList();
             if (still.Count == 1 && StayedPut(twins, likes))
             {
-                return new Probe(count, still[0], true);
+                return new Probe(count, still[0], true, matches);
             }
         }
 
-        var boxed = Enumerable.Range(0, count).Where(index => CenteredIn(matches[index], target)).ToList();
-        return new Probe(count, boxed.Count == 1 ? boxed[0] : -1, false);
+        var boxed = Enumerable.Range(0, matches.Count).Where(index => CenteredIn(matches[index], target)).ToList();
+        return new Probe(count, boxed.Count == 1 ? boxed[0] : -1, false, matches);
     }
 
     /// <summary>The node a ref names on the newest screen, with its ancestors, nearest first, and the screen's root.</summary>
@@ -1419,14 +1444,14 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>What a node reads as: its role, name, text, and placeholder, in the one-line form, through the ledger.</summary>
-    private static string Identity(SemanticNode node, Func<string, string> redact)
+    private static string Identity(SemanticNode node, bool withText, Func<string, string> redact)
     {
         string Field(string? value) => Clean(value, redact) ?? "";
         return string.Join(
             '\0',
             node.Role ?? "",
             Field(node.Name),
-            Field(node.Text),
+            withText ? Field(node.Text) : "",
             Field(node.Attributes?.GetValueOrDefault("placeholder"))
         );
     }
@@ -1435,14 +1460,19 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     private static List<SemanticNode> TwinsOf(
         IEnumerable<SemanticNode> roots,
         SemanticNode target,
+        bool withText,
         Func<string, string> redact
     )
     {
-        var self = Identity(target, redact);
+        var self = Identity(target, withText, redact);
+        var frame = target.FramePath ?? [];
         var twins = new List<SemanticNode>();
         void Walk(SemanticNode node)
         {
-            if (Identity(node, redact) == self)
+            if (
+                Identity(node, withText, redact) == self
+                && (node.FramePath ?? []).SequenceEqual(frame, StringComparer.Ordinal)
+            )
             {
                 twins.Add(node);
             }
@@ -1591,5 +1621,5 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     );
 
     /// <summary>What one locator matched: how many nodes, which of them is the target (-1 when none is placed as it), and whether that place is certain.</summary>
-    private sealed record Probe(int Count, int Index, bool Certain);
+    private sealed record Probe(int Count, int Index, bool Certain, IReadOnlyList<SemanticNode> Matches);
 }

@@ -337,6 +337,7 @@ public sealed class ProjectSnapshotTests
                 name,
                 refId: reference,
                 actions: ["Scroll"],
+                scrollAxes: ["vertical", "horizontal"],
                 children: [Node("button", $"{name} item", refId: $"{reference}b")]
             );
         var screen = Project(
@@ -422,9 +423,23 @@ public sealed class ProjectSnapshotTests
                 [
                     Node("table", "Filters", refId: "@s:e1", actions: ["Select"]),
                     Node("list", "Sidebar", refId: "@s:e2", actions: ["Select"]),
-                    Node("scrollarea", "Drawer", refId: "@s:e3", states: ["offscreen"], actions: ["Scroll"]),
-                    Node("scrollarea", "Archive", refId: "@s:e4", states: ["disabled"], actions: ["Scroll"]),
-                    Node("group", "Posts", refId: "@s:e5", actions: ["Scroll"]),
+                    Node(
+                        "scrollarea",
+                        "Drawer",
+                        refId: "@s:e3",
+                        states: ["offscreen"],
+                        actions: ["Scroll"],
+                        scrollAxes: ["vertical", "horizontal"]
+                    ),
+                    Node(
+                        "scrollarea",
+                        "Archive",
+                        refId: "@s:e4",
+                        states: ["disabled"],
+                        actions: ["Scroll"],
+                        scrollAxes: ["vertical", "horizontal"]
+                    ),
+                    Node("group", "Posts", refId: "@s:e5", actions: ["Scroll"], scrollAxes: ["vertical", "horizontal"]),
                 ]
             )
         );
@@ -449,6 +464,38 @@ public sealed class ProjectSnapshotTests
         var carousel = screen.Root.Children![0];
         var list = screen.Root.Children[1];
         Assert.Equal(new ScrollTargets(list.Ref.Id, carousel.Ref.Id), screen.ScrollTargets);
+    }
+
+    [Fact]
+    public void Swipes_the_innermost_pane_under_the_windows_center_past_a_sidebar_first_in_the_tree_and_a_wide_pane_its_scrolled_parent_clips()
+    {
+        static RawNode Pane(string name, string refId, double x, double width, params RawNode[] children) =>
+            Node(
+                "scrollarea",
+                name,
+                refId: refId,
+                actions: ["Scroll"],
+                scrollAxes: ["vertical"],
+                bounds: R(x, 100, width, 600),
+                children: children
+            );
+
+        var screen = Project(
+            Node(
+                "window",
+                "Mail",
+                bounds: R(100, 100, 800, 600),
+                children:
+                [
+                    Pane("Folders", "@s:e1", 100, 150),
+                    Pane("Messages", "@s:e2", 250, 650, Pane("Preview", "@s:e3", 400, 300)),
+                    Pane("Tags", "@s:e4", 750, 150, Pane("Tag strip", "@s:e5", 100, 650)),
+                ]
+            )
+        );
+        var binding = screen.Bindings[screen.ScrollTargets!.Vertical!];
+        Assert.Equal("@s:e3", binding.Ref);
+        Assert.Equal("Preview", binding.Name);
     }
 
     [Fact]

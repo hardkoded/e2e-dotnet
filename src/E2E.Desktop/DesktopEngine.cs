@@ -68,22 +68,10 @@ public static partial class DesktopEngine
 
     /// <summary>
     /// The engine a <c>DesktopTest</c> base class runs: one per run for each set of options, since a framework builds a test class instance per test
-    /// and core prepares an engine by its identity. It reserves no resource: a test class that overrides its options has an engine of its own beside
-    /// the others, on the same desktop. .NET-only: upstream's config holds one engine for the run.
+    /// and core prepares an engine by its identity. .NET-only: upstream's config holds one engine for the run.
     /// </summary>
     internal static Engine<DesktopWorkerData> ForTests(DesktopOptions options) =>
-        s_forTests.GetOrAdd(options, static key => WithoutReservation(Create(key)));
-
-    /// <summary><paramref name="engine"/> with the desktop left unreserved. .NET-only.</summary>
-    internal static Engine<DesktopWorkerData> WithoutReservation(Engine<DesktopWorkerData> engine) =>
-        engine with
-        {
-            Prepare = async prepare =>
-                await engine.Prepare!(prepare).ConfigureAwait(false) with
-                {
-                    ReservedResources = null,
-                },
-        };
+        s_forTests.GetOrAdd(options, static key => Create(key));
 
     /// <summary>The engine over a driver of the caller's making and a host of the caller's naming: the seam unit tests script. Upstream's <c>defineDesktop</c>.</summary>
     internal static Engine<DesktopWorkerData> Create(
@@ -123,12 +111,7 @@ public static partial class DesktopEngine
                 new DesktopSurface(resolved, platform, loadDriver).Prepare();
                 // One worker per target: two would share one screen and one app.
                 return Task.FromResult(
-                    new EnginePrepareResult<DesktopWorkerData>
-                    {
-                        Workers = [new DesktopWorkerData()],
-                        Limit = 1,
-                        ReservedResources = [Name],
-                    }
+                    new EnginePrepareResult<DesktopWorkerData> { Workers = [new DesktopWorkerData()], Limit = 1 }
                 );
             },
             Start = start => StartWorkerAsync(resolved, platform, loadDriver, host, start),

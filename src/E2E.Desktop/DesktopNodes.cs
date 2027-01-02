@@ -237,6 +237,49 @@ public static partial class DesktopNodes
     /// <summary>Roles the driver names by the text inside them when they have no name of their own. Upstream's <c>CONTENT_ROLES</c>.</summary>
     private static readonly HashSet<string> ContentRoles = ["row", "cell", "treeitem", "option", "listitem"];
 
+    /// <summary>Roles of a pane that lays out what it holds. Upstream's <c>LAYOUT_PANE_ROLES</c>.</summary>
+    private static readonly HashSet<string> LayoutPaneRoles =
+    [
+        "scrollarea",
+        "splitgroup",
+        "tabpanel",
+        "region",
+        "main",
+        "navigation",
+        "complementary",
+    ];
+
+    /// <summary>Roles that collect items. Upstream's <c>COLLECTION_ROLES</c>.</summary>
+    private static readonly HashSet<string> CollectionRoles =
+    [
+        "outline",
+        "table",
+        "list",
+        "listbox",
+        "grid",
+        "browser",
+        "tablist",
+        "menubar",
+        "toolbar",
+        "menu",
+    ];
+
+    /// <summary>The ARIA roles whose text a locator reads from inside them. Upstream's <c>SUBTREE_TEXT_ROLES</c>.</summary>
+    private static readonly HashSet<string> SubtreeTextRoles =
+    [
+        .. ContentRoles
+            .Concat(CollectionRoles)
+            .Concat(LayoutPaneRoles)
+            .Concat(["group", "window", "dialog", "sheet", "popover"])
+            .Select(role => RoleMap.GetValueOrDefault(role, role)),
+    ];
+
+    /// <summary>The ARIA roles whose text is what they show. Upstream's <c>SHOWN_TEXT_ROLES</c>.</summary>
+    private static readonly HashSet<string> ShownTextRoles =
+    [
+        .. TextRoles.Select(role => RoleMap.GetValueOrDefault(role, role)),
+    ];
+
     private enum Hiding
     {
         None,
@@ -304,6 +347,57 @@ public static partial class DesktopNodes
         return Label(string.Join(' ', texts));
     }
 
+    /// <summary>What a projected node shows by itself: a text field its value, a text its text. Upstream's <c>leafText</c>.</summary>
+    private static string? LeafText(SemanticNode node)
+    {
+        if (node.Role == "textbox")
+        {
+            return Label(node.Value);
+        }
+
+        return node.Role is not null && ShownTextRoles.Contains(node.Role) ? Label(node.Text) : null;
+    }
+
+    /// <summary>
+    /// A matched container with the text shown inside it as its text: static text, headings, and text field values, not password fields or
+    /// hidden nodes, which a node that is itself hidden keeps. With none, and for any other node, the node as it was. Only what a locator
+    /// answers reads this way, so <c>getByText</c> matches no container. Upstream's <c>withSubtreeText</c>.
+    /// </summary>
+    internal static SemanticNode WithSubtreeText(SemanticNode node)
+    {
+        if (node.Role is null || !SubtreeTextRoles.Contains(node.Role))
+        {
+            return node;
+        }
+
+        var hidden = node.States?.Hidden == true;
+        var texts = new List<string>();
+
+        void Collect(SemanticNode parent)
+        {
+            foreach (var child in parent.Children ?? [])
+            {
+                if (child.Role == "menubar" || (!hidden && child.States?.Hidden == true))
+                {
+                    continue;
+                }
+
+                if (LeafText(child) is { } shown)
+                {
+                    texts.Add(shown.Trim());
+                }
+                else
+                {
+                    Collect(child);
+                }
+            }
+        }
+
+        Collect(node);
+        var text = Label(string.Join(' ', texts));
+        return text is null ? node : node with { Text = text };
+    }
+
     /// <summary>A node the driver reports but nothing reads: a wrapper with no name, value, id, ref, or text of its own.</summary>
     private static bool Transparent(RawNode raw)
     {
@@ -359,8 +453,12 @@ public static partial class DesktopNodes
         var window = options.Origin ?? raw.Tree.Bounds ?? new Rect(0, 0, 0, 0);
         var bindings = new Dictionary<string, NodeBinding>(StringComparer.Ordinal);
         var bindingOrder = new List<string>();
-        string? scrollVertical = null;
-        string? scrollHorizontal = null;
+        string? firstVertical = null;
+        string? firstHorizontal = null;
+        string? centredVertical = null;
+        string? centredHorizontal = null;
+        var center = new Point(window.Width / 2, window.Height / 2);
+        var scrollersOffCenter = 0;
 
         // `hiddenAbove`: an ancestor is hidden, a wrapper left out included, so nothing under it is on screen; the resolver reads each node's own
         // state only. `Scrolled` when a scroll area is all that hides it, which a scroll into view of the node can undo, else `Other`.
@@ -489,20 +587,24 @@ public static partial class DesktopNodes
                 attributes["native-id-kind"] = node.NativeId.Kind;
             }
 
-            // A swipe on the window scrolls the first node the driver offers Scroll along the swipe's axis, which it scrolls only then and only while
-            // visible and enabled: a list with no scroll mechanism, a pane off screen, or a carousel for a swipe down would refuse it.
+            // A swipe on the window scrolls a node the driver offers Scroll along the swipe's axis, which it scrolls only then and only while
+            // visible and enabled: a list with no scroll mechanism, a pane off screen, or a carousel for a swipe down would refuse it. The innermost
+            // such node under the window's center wins, else the first; a node inside a scroller that clips the center is not under it.
             var disabled = HasState(node, "disabled");
             if (node.RefId is not null && node.AvailableActions?.Contains("Scroll") == true && !hidden && !disabled)
             {
-                IReadOnlyList<string> axes = node.ScrollAxes ?? ["vertical", "horizontal"];
-                if (scrollVertical is null && axes.Contains("vertical"))
+                IReadOnlyList<string> axes = node.ScrollAxes ?? [];
+                var centred = scrollersOffCenter == 0 && HoldsPoint(rect, center);
+                if (axes.Contains("vertical"))
                 {
-                    scrollVertical = id;
+                    firstVertical ??= id;
+                    centredVertical = centred ? id : centredVertical;
                 }
 
-                if (scrollHorizontal is null && axes.Contains("horizontal"))
+                if (axes.Contains("horizontal"))
                 {
-                    scrollHorizontal = id;
+                    firstHorizontal ??= id;
+                    centredHorizontal = centred ? id : centredHorizontal;
                 }
             }
 
@@ -616,6 +718,13 @@ public static partial class DesktopNodes
             // "Delete" buttons goes, the second must not take over its id, so each look-alike gets a new id every snapshot. A node whose children
             // the read cut off lists only some of them: one that looks unique may have a twin the read did not reach, so none takes an id.
             var cut = ChildrenCut(node) || wrapperCut;
+            var clipsCenter =
+                node.AvailableActions?.Contains("Scroll") == true && rect is not null && !HoldsPoint(rect, center);
+            if (clipsCenter)
+            {
+                scrollersOffCenter++;
+            }
+
             var children = new List<SemanticNode>();
             foreach (var child in kept)
             {
@@ -658,6 +767,11 @@ public static partial class DesktopNodes
                 );
             }
 
+            if (clipsCenter)
+            {
+                scrollersOffCenter--;
+            }
+
             if (placeholder is not null && !attributes.ContainsKey("placeholder"))
             {
                 attributes["placeholder"] = placeholder;
@@ -692,6 +806,8 @@ public static partial class DesktopNodes
         }
 
         var root = Project(raw.Tree, RootId, true, "", Hiding.None, RootId);
+        var vertical = centredVertical ?? firstVertical;
+        var horizontal = centredHorizontal ?? firstHorizontal;
         var title = Label(raw.Tree.Name) ?? Label(raw.Window?.Title);
         return new ProjectedScreen
         {
@@ -709,12 +825,13 @@ public static partial class DesktopNodes
             WindowId = raw.Window?.Id,
             // The window's accessibility root carries its title; the window server's is the app's name without Screen Recording permission.
             Title = title,
-            ScrollTargets =
-                scrollVertical is null && scrollHorizontal is null
-                    ? null
-                    : new ScrollTargets(scrollVertical, scrollHorizontal),
+            ScrollTargets = vertical is null && horizontal is null ? null : new ScrollTargets(vertical, horizontal),
         };
     }
+
+    /// <summary>Whether a projected box is there and holds the point. Upstream's <c>holds</c> on a projected rect.</summary>
+    private static bool HoldsPoint(BoundingBox? box, Point point) =>
+        box is not null && NodeChecks.Holds(new Rect(box.X, box.Y, box.Width, box.Height), point);
 
     /// <summary>
     /// A window's screen with the app's status items beside it: their <c>menubar</c> is the last child of the window, and their nodes keep
