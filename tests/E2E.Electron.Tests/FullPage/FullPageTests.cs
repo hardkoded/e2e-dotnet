@@ -45,14 +45,10 @@ public sealed class FullPageTests : IDisposable
 
     public void Dispose() => LaunchApp.RemoveDirectory(_directory);
 
-    [Fact]
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
     public async Task Paints_masks_at_their_elements_positions_on_a_scrolled_page_during_a_whole_page_comparison()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         await using var session = await StartAsync("1");
         var screen = session.Screen;
         var name = "scrolled-masks";
@@ -78,14 +74,10 @@ public sealed class FullPageTests : IDisposable
         await Expect.That(screen.GetByTestId("near")).Not.ToBeInViewportAsync();
     }
 
-    [Fact]
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
     public async Task Paints_masks_at_their_elements_positions_on_a_right_to_left_page_that_overflows_to_the_left_scrolled_by_a_fraction_of_a_CSS_pixel_on_a_150_percent_display_with_a_scrollbar_a_fraction_of_a_CSS_pixel_wide_during_a_whole_page_comparison()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         await using var session = await StartAsync("1.5");
         var screen = session.Screen;
         var name = "left-overflow-masks";

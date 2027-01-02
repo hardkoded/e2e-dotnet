@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.RegularExpressions;
+using E2E.Internal;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -124,7 +125,24 @@ internal static class WebObserve
             return 0;
         }
 
-        var session = await budget.WithinAsync(page.Context.NewCDPSessionAsync(page)).ConfigureAwait(false);
+        var opening = page.Context.NewCDPSessionAsync(page);
+        ICDPSession session;
+        try
+        {
+            session = await budget.WithinAsync(opening).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A session that arrives after the budget ran out is detached when it does.
+            _ = opening.ContinueWith(
+                static late => FrameUpright.DetachQuietlyAsync(late.Result),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion,
+                TaskScheduler.Default
+            );
+            throw;
+        }
+
         try
         {
             var metrics = (
@@ -144,46 +162,77 @@ internal static class WebObserve
     }
 
     /// <summary>
-    /// <paramref name="options"/> of a viewport capture, or, on a page that overflows to the left, options that take the part the viewport
-    /// shows out of the whole page: Playwright measures a viewport capture from the page's left edge, which such a page does not show.
+    /// <paramref name="shoot"/> with <paramref name="options"/> of a viewport capture, or, on a page that overflows to the left, with options
+    /// that take the part the viewport shows out of the whole page: Playwright measures a viewport capture from the page's left edge, which
+    /// such a page does not show. The whole page ends where a scrollbar starts, so a window that draws its scrollbars gets them back blank:
+    /// the image keeps the viewport's size.
     /// </summary>
-    public static async Task<PageScreenshotOptions> ShownRegionAsync(
+    public static async Task<byte[]> ShootShownAsync(
         IPage page,
         PageScreenshotOptions options,
-        OperationBudget budget
+        OperationBudget budget,
+        Func<PageScreenshotOptions, Task<byte[]>> shoot
     )
     {
-        if (options.FullPage == true || options.Clip is not null)
-        {
-            return options;
-        }
-
-        var overflow = await LeftOverflowAsync(page, budget).ConfigureAwait(false);
+        var overflow =
+            options.FullPage == true || options.Clip is not null
+                ? 0
+                : await LeftOverflowAsync(page, budget).ConfigureAwait(false);
         if (overflow <= 0)
         {
-            return options;
+            return await shoot(options).ConfigureAwait(false);
         }
 
         var shown = await budget
             .WithinAsync(
-                PageWorld.PageEvaluateAsync<BoundingBox>(
+                PageWorld.PageEvaluateAsync<ShownViewport>(
                     page,
-                    "() => ({ x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight })"
+                    "() => ({ x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight, ratio: window.devicePixelRatio })"
                 )
             )
             .ConfigureAwait(false);
-        return new PageScreenshotOptions(options)
-        {
-            FullPage = true,
-            Clip = new Clip
-            {
-                X = (float)(shown.X + overflow),
-                Y = (float)shown.Y,
-                Width = (float)shown.Width,
-                Height = (float)shown.Height,
-            },
-        };
+        var png = await shoot(
+                new PageScreenshotOptions(options)
+                {
+                    FullPage = true,
+                    Clip = new Clip
+                    {
+                        X = (float)(shown.X + overflow),
+                        Y = (float)shown.Y,
+                        Width = (float)shown.Width,
+                        Height = (float)shown.Height,
+                    },
+                }
+            )
+            .ConfigureAwait(false);
+        var scale = options.Scale == Microsoft.Playwright.ScreenshotScale.Css ? 1 : shown.Ratio;
+        return Padded(png, (int)Math.Floor(shown.Width * scale), (int)Math.Floor(shown.Height * scale));
     }
+
+    // The image on a white canvas of at least `width` by `height`.
+    private static byte[] Padded(byte[] png, int width, int height)
+    {
+        if (E2E.Pixels.ReadPngSize(png) is not { } size || (size.Width >= width && size.Height >= height))
+        {
+            return png;
+        }
+
+        var image = ImageOps.DecodePng(png);
+        var canvas = new RgbaImage(
+            Math.Max(width, image.Width),
+            Math.Max(height, image.Height),
+            new byte[Math.Max(width, image.Width) * Math.Max(height, image.Height) * 4]
+        );
+        Array.Fill(canvas.Data, (byte)255);
+        for (var row = 0; row < image.Height; row++)
+        {
+            Buffer.BlockCopy(image.Data, row * image.Width * 4, canvas.Data, row * canvas.Width * 4, image.Width * 4);
+        }
+
+        return ImageOps.EncodePng(canvas);
+    }
+
+    private sealed record ShownViewport(double X, double Y, double Width, double Height, double Ratio);
 
     /// <summary>
     /// Holds every readable frame of the page still for a screenshot, caret hidden and animations stopped. The main frame's failure is the
@@ -287,9 +336,10 @@ internal static class WebObserve
                 scroll = new Point(scrolled.X + overflow, scrolled.Y);
             }
 
-            options = await ShownRegionAsync(page, options, budget).ConfigureAwait(false);
             Task<byte[]> Shoot() =>
-                budget.WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options));
+                ShootShownAsync(page, options, budget, shown =>
+                    budget.WithinAsync(capture is null ? page.ScreenshotAsync(shown) : capture(page, shown))
+                );
             png = pageHold
                 ? await Shoot().ConfigureAwait(false)
                 : await ScreenshotCaret.WithHiddenCaretAsync(page, Shoot).ConfigureAwait(false);

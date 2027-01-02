@@ -9142,8 +9142,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     try
                     {
                         // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
-                        var shown = await WebObserve
-                            .ShownRegionAsync(
+                        Task<byte[]> Shoot() =>
+                            WebObserve.ShootShownAsync(
                                 page,
                                 new PageScreenshotOptions
                                 {
@@ -9152,18 +9152,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                     Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
                                     Timeout = budget.PlaywrightTimeout,
                                 },
-                                budget
-                            )
-                            .ConfigureAwait(false);
-                        Task<byte[]> Shoot() =>
-                            budget.WithinAsync(
-                                CaptureScreenshotWithFallbackAsync(
-                                    page,
-                                    shown,
-                                    budget,
-                                    cancellationToken,
-                                    static (candidate, options) => candidate.ScreenshotAsync(options)
-                                )
+                                budget,
+                                shown =>
+                                    budget.WithinAsync(
+                                        CaptureScreenshotWithFallbackAsync(
+                                            page,
+                                            shown,
+                                            budget,
+                                            cancellationToken,
+                                            static (candidate, options) => candidate.ScreenshotAsync(options)
+                                        )
+                                    )
                             );
                         png = pageHold
                             ? await Shoot().ConfigureAwait(false)
@@ -9205,10 +9204,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     },
                     screenshotOptions
                 );
-                options = await WebObserve.ShownRegionAsync(page, options, budget).ConfigureAwait(false);
-                return await budget
-                    .WithinAsync(
-                        CaptureScreenshotWithFallbackAsync(page, options, budget, cancellationToken, _seams.CapturePage)
+                return await WebObserve
+                    .ShootShownAsync(page, options, budget, shown =>
+                        budget.WithinAsync(
+                            CaptureScreenshotWithFallbackAsync(
+                                page,
+                                shown,
+                                budget,
+                                cancellationToken,
+                                _seams.CapturePage
+                            )
+                        )
                     )
                     .ConfigureAwait(false);
             }
