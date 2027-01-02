@@ -463,7 +463,7 @@ of either cancels the other, is a run error, and no test runs.
   (topic `running`).
 
 - **A hosted Expo device:** `ExpoSimulatorsOptions.SystemImage` is Android only: it picks the system image package the emulator boots (`system-images;android-36;google_apis;x86_64`), with or without `Device`, and is trimmed. A blank `SystemImage` fails the config load with `INVALID_CONFIG`, and a `SystemImage` on an iOS target fails the lease with `INVALID_CONFIG` before any session starts.
-- **Device tools:** a call made inside an attempt takes that attempt's own open surface; otherwise the only open surface; it throws `INVALID_STATE` when several are open outside an attempt, or when several are open and the calling attempt has none (topic `mobile`).
+- **Device tools:** a call made inside an attempt takes that attempt's own open surface, or the surface of the attempt's serial group when the calling attempt is a member; otherwise the only open surface; it throws `INVALID_STATE` when several are open outside an attempt, or when several are open and the calling attempt has no own surface or group (topic `mobile`).
 
 ## Choose test cases
 

@@ -217,6 +217,42 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
+    public async Task Routes_a_serial_group_member_to_the_surface_of_its_group_when_several_are_open()
+    {
+        var h = Harness.Create();
+        var tools = MobileTools.Create(h.Engine.Definition);
+
+        // Two parallel serial groups: each group's shared session is open.
+        await using var first = await h.Boot("ios", workerSlot: 0, attemptId: "group-1");
+        await using var second = await h.Boot("ios", workerSlot: 1, attemptId: "group-2");
+
+        // Two surfaces are open, so outside an attempt the tools refuse.
+        var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "alert", """{"action":"dismiss"}"""));
+        Assert.Equal("INVALID_STATE", idle.Code);
+
+        // A serial group member of group 1: its attempt id is the member's, prefixed by the group's id.
+        using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "group-1:member:0" }))
+        {
+            var raw = MobileTools.UnstableDeviceSession(h.Engine.Definition);
+            Assert.Equal(MobilePlatform.Ios, raw.Platform);
+            Assert.Equal(Harness.SessionFor("ios", 0), raw.Session);
+            Assert.Same(first.Client, raw.Client);
+
+            // The member calls a device tool, so the call goes to its group's device.
+            Assert.Equal("Alert dismissed.", await Run(tools, "alert", """{"action":"dismiss"}"""));
+            JsonAssert.Args("""{"platform":"ios","action":"dismiss"}""", h.Fake.LastArgs("command.alert"));
+        }
+
+        // A member of no open group still refuses.
+        using (var published = Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "group-3:member:0" }))
+        {
+            var none = Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(h.Engine.Definition));
+            Assert.Equal("INVALID_STATE", none.Code);
+            Assert.Contains("no mobile device is open for the calling attempt", none.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task Routes_to_the_only_open_surface_when_the_calling_attempt_has_no_own_surface()
     {
         var h = Harness.Create();
